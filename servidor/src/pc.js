@@ -36,6 +36,12 @@ const PC_ESPERA_VER_MS = 45 * 1000;        // ver_tarefa_pc segura até 45 s esp
 const PC_REAPROVEITAR_MS = 12 * 60 * 60 * 1000;
 const PESOS = ['leve', 'normal', 'forte'];
 
+// Convidados (por service binding, ver PcConvidadoHerbomel em index.js): cada um só enxerga UM PC.
+// id + nome do Windows; se o PC for ligado de novo com outro id, vale o nome do Windows (só se houver um só).
+export const PC_CONVIDADOS = {
+  herbomel: { id: 'pc3', nome: 'DESKTOP-8JQBN71', origem: 'App Claude da Herbomel' }
+};
+
 function hora(ms) {
   if (!ms) return 'nunca';
   return new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
@@ -327,7 +333,7 @@ export class ParteDoPC {
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
     // Aviso no celular (o mesmo canal ntfy do carro), se ele estiver configurado.
-    if (t.estado === 'feita' || t.estado === 'pergunta' || t.estado === 'erro') {
+    if (!t.convidado && (t.estado === 'feita' || t.estado === 'pergunta' || t.estado === 'erro')) {
       const quem = pc.apelido || pc.nome;
       const titulo = (t.estado === 'feita' ? 'tarefa pronta' : t.estado === 'pergunta' ? 'o Claude tem uma pergunta' : 'tarefa com erro') + ' — ' + quem;
       try { await this.c.avisarCelular(t.texto.slice(0, 80) + ' — ' + String(t.resposta || '').slice(0, 160), titulo); } catch (e) { /* sem aviso */ }
@@ -580,6 +586,7 @@ export class ParteDoPC {
       if (PESOS.includes(a.peso) && a.peso !== 'normal') t.peso = a.peso;
       if (a.tela === false || a.tela === 'false' || (!temTela && pasta === 'editor')) t.tela = false;
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
+      if (util.convidado) t.convidado = util.convidado;   // só vem de convidado() (não do Claude): sem aviso no celular
       const lista = await this.tarefas();
       const dono = this.usaTela(t) ? await this.telaDe(pc.id, lista) : null;
       if (dono) t.aguardando = true;
@@ -692,6 +699,69 @@ export class ParteDoPC {
     }
 
     return null; // não é ferramenta do PC
+  }
+
+  // ---------------------------------------------------------------- convidado (app da Herbomel)
+  // Só o PC do convidado: estado dele, tarefas nele, e ver/responder/cancelar/listar só tarefas dele.
+  async convidado(quem, acao, a, util) {
+    const cfg = Object.prototype.hasOwnProperty.call(PC_CONVIDADOS, quem) ? PC_CONVIDADOS[quem] : null;
+    if (!cfg) return { erro: 'Acesso recusado.' };
+    a = a && typeof a === 'object' ? a : {};
+    const lista = await this.pcs();
+    let pc = lista.find(p => p.id === cfg.id && semAcento(p.nome) === semAcento(cfg.nome));
+    if (!pc) {
+      const mesmos = lista.filter(p => semAcento(p.nome) === semAcento(cfg.nome));
+      if (mesmos.length === 1) pc = mesmos[0];
+    }
+    if (!pc) return { erro: 'O PC do Marco não está ligado ao sistema agora. Avise o Leonardo.' };
+    const nomePc = pc.apelido || 'PC do Marco';
+    const minha = async id => {
+      const t = (await this.tarefas()).find(x => x.id === String(id || ''));
+      return t && (t.pc || 'pc1') === pc.id ? t : null;
+    };
+    const limpar = r => {   // tira do resultado o que fala de outros PCs/conversas do Leonardo
+      if (r && typeof r === 'object' && !Array.isArray(r)) {
+        if (r.pc) r.pc = nomePc;
+        delete r.tarefas;
+      }
+      return r;
+    };
+    const u = { ...util, convidado: quem };
+
+    if (acao === 'estado') {
+      const { online, visto } = await this.online(pc.id);
+      const info = (await this.s.get('pcInfo:' + pc.id)) || {};
+      const tarefas = await this.tarefas();
+      const tela = await this.telaDe(pc.id, tarefas);
+      return {
+        pc: nomePc, online, ultimo_contato: hora(visto), claude_no_pc: info.claude || null, versao: info.versao || null,
+        tela_ocupada: !!tela, tarefas_abertas: tarefas.filter(t => (t.pc || 'pc1') === pc.id && ABERTAS.includes(t.estado)).length
+      };
+    }
+    if (acao === 'tarefa') {
+      const texto = String(a.texto || '').trim();
+      if (!texto) return { erro: 'Falta o texto da tarefa.' };
+      const origem = (cfg.origem + (a.quem ? ' · ' + String(a.quem).slice(0, 20) : '')).slice(0, 60);
+      return limpar(await this.ferramenta('tarefa_no_pc', {
+        texto, pc: pc.id, onde: 'geral', tela: a.tela === true, peso: PESOS.includes(a.peso) ? a.peso : 'normal',
+        origem, reaproveitar: a.reaproveitar === true
+      }, u));
+    }
+    if (['ver', 'responder', 'cancelar'].includes(acao)) {
+      const t = await minha(a.id);
+      if (!t) return { erro: 'Não achei essa tarefa no ' + nomePc + '.' };
+      if (acao === 'ver') return limpar(await this.ferramenta('ver_tarefa_pc', { id: t.id, esperar: a.esperar === true, completo: a.completo === true }, u));
+      if (acao === 'responder') return limpar(await this.ferramenta('responder_tarefa_pc', { id: t.id, texto: String(a.texto || '') }, u));
+      return limpar(await this.ferramenta('cancelar_tarefa_pc', { id: t.id }, u));
+    }
+    if (acao === 'listar') {
+      const n = Math.max(1, Math.min(Number(a.quantas) || 10, 30));
+      const doPc = (await this.tarefas()).filter(t => (t.pc || 'pc1') === pc.id);
+      const out = [];
+      for (const t of doPc.slice(-n).reverse()) out.push(limpar(await this.resumoTarefa(t)));
+      return { pc: nomePc, total: doPc.length, tarefas: out };
+    }
+    return { erro: 'Ação desconhecida.' };
   }
 }
 

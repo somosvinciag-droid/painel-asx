@@ -2,6 +2,7 @@
 // Também leva tarefas para o PC dele (pc.js: /pc/* e as ferramentas *_pc).
 import { ParteDoPC, PC_FERRAMENTAS, PC_INSTRUCOES } from './pc.js';
 import { ParteDoRobo, ROBO_FERRAMENTAS, ROBO_INSTRUCOES } from './robo.js';
+import { WorkerEntrypoint } from 'cloudflare:workers';
 //
 // Duas pontas:
 //  - /app/*        a central (app Painel ASX) manda o estado e os erros e busca comandos.
@@ -19,6 +20,12 @@ export default {
     // VAGAS: sem prefixo = 'asx' (o CARRO e o PC, exatamente como antes: a requisição passa intacta).
     // /d/<aparelho>/... = cofre próprio daquele aparelho (ex.: /d/redmi = o celular robô "Painel Redmi").
     const url = new URL(request.url);
+    // X-Painel-Convidado só existe em pedidos de DENTRO (PcConvidadoHerbomel, abaixo): de fora, sempre apagado.
+    if (request.headers.has('X-Painel-Convidado')) {
+      const h0 = new Headers(request.headers);
+      h0.delete('X-Painel-Convidado');
+      request = new Request(request, { headers: h0 });
+    }
     const m = url.pathname.match(/^\/d\/([a-z0-9-]{1,24})(\/.*)?$/);
     if (!m || m[1] === 'asx') {
       if (request.headers.has('X-Painel-Vaga')) {
@@ -36,6 +43,21 @@ export default {
     return env.CENTRAL.get(env.CENTRAL.idFromName(m[1])).fetch(novo);
   }
 };
+
+// Porta de CONVIDADO (app "Claude da Herbomel", do Marco): só por service binding (outro Worker da mesma conta
+// Cloudflare com entrypoint = "PcConvidadoHerbomel"); não existe endereço público para ela. Só enxerga e manda tarefas
+// para o PC do Marco (PC_CONVIDADOS em pc.js); nunca vê os outros PCs, o carro nem o link do conector.
+export class PcConvidadoHerbomel extends WorkerEntrypoint {
+  async pc(acao, args) {
+    const stub = this.env.CENTRAL.get(this.env.CENTRAL.idFromName('asx'));
+    const r = await stub.fetch('https://interno/convidado', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Painel-Convidado': 'herbomel' },
+      body: JSON.stringify({ acao: String(acao || ''), args: args && typeof args === 'object' ? args : {} })
+    });
+    return r.json();
+  }
+}
 
 const ONLINE_MS = 75 * 1000;     // sem contato ha mais disto = central offline
 const ESPERA_APP_MS = 20 * 1000; // quanto a central fica esperando comando por pedido
@@ -114,6 +136,12 @@ export class Central {
         if (p === '/app/jarvis') return await this.jarvis(request);
         if (p === '/app/arquivo' && vaga !== 'asx') return await this.robo.rotaArquivo(request, json);
         return json({ erro: 'rota desconhecida' }, 404);
+      }
+      if (p === '/convidado') {
+        const quem = request.headers.get('X-Painel-Convidado') || '';
+        if (!quem || vaga !== 'asx') return new Response('Não encontrado', { status: 404 });
+        const c = await request.json().catch(() => ({}));
+        return json(await this.pc.convidado(quem, String(c.acao || ''), (c && c.args) || {}, { sha256, iguais }));
       }
       if (p.startsWith('/pc/') && vaga === 'asx') return await this.pc.rota(request, p, { json, sha256, iguais });
       if (p.startsWith('/mcp/')) return await this.mcp(request, p.slice('/mcp/'.length).replace(/\/+$/, ''), vaga);
