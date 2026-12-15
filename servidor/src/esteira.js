@@ -1,0 +1,255 @@
+// Esteira das tarefas dos PCs (15/12/2026, plano aprovado pelo Leonardo).
+// Partes que não mexem no carro e rodam sem IA (não gastam crédito):
+//  1. classificar(): tipo da tarefa → limite de tempo e peso (arquivo 2 min leve, leitura de tela 8 min leve,
+//     tela que mexe 15 min, vídeo 30 min, manutenção do PC 5 min e nunca o modelo mais caro).
+//  2. conferirMapa(): a ficha é conferida antes de sair. Tarefa de tela cujo login fica em OUTRO PC volta com
+//     erro, para a conversa confirmar com o Leonardo (o servidor nunca troca de PC sozinho: "lei marcial").
+//  3. vigiar(): a cada 10 min (cron do Worker): pergunta parada 15 min e 2 h → aviso no celular; 24 h → encerra;
+//     gasto do dia > 1,5x a média de 7 dias → aviso; PC caiu com tarefa esperando → aviso; resumo às 22 h.
+//  4. painelHtml(): página só de leitura com cada PC (rodando, fila de tela, fila de arquivos, perguntas, gasto).
+// Ideias tiradas de orquestradores de código aberto de vários agentes (filas por recurso, limite de tempo e de
+// gasto por tarefa, "vigia" com sinal de vida, caixa única de perguntas para a pessoa). Nada foi copiado nem instalado.
+
+export const LIMITES_MIN = { arquivos: 2, leitura: 8, tela: 15, video: 30, manutencao: 5 };
+export const LIMITE_MAX_MIN = 45;     // o limite de sempre do agente (e o da continuação automática)
+
+function semAcento(x) {
+  return String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+// Manutenção do próprio PC (memória, disco, limpeza, drivers, inicialização, o agente). Nunca no Opus.
+const MANUTENCAO = /\b(memoria ram|\bram\b|limpeza|limpar (a )?(memoria|ram|disco|pc|temporari)|espaco (em|no) disco|\bdisco\b|desempenho|lentid|pc (esta )?lento|reinicia(r)? o (pc|computador|agente|conector)|driver|inicializacao|inicializar com o windows|startup|gerenciador de tarefas|processos? (abertos|pesados)|temperatura|agente do pc|conector do pc|claude no pc|windows update|antivirus|desfragment)/;
+// Tela que só lê (relatório, conferir, olhar) e não mexe em nada.
+const LEITURA = /\b(ler|leia|relatorio|confer|conferir|olhar|olhe|ver quanto|veja|checar|cheque|consult|listar|liste|quanto (gastou|gasta|vendeu)|saldo|metricas?|resultados?|print|captura|tirar foto da tela)/;
+const ACAO = /\b(publica|postar|poste|subir|suba|criar|crie|cria|alter|mudar|mude|muda|pausar|pause|ativar|ative|edit|configur|cadastr|envia|envie|enviar|responder|responda|preencher|preencha|trocar|troque|apagar|excluir|instalar|instale|comprar|pagar|agendar|agende|aprovar|aprove|cancelar|cancele|ligar|desligar)/;
+
+// Devolve { tipo, limite_min, peso, sem_opus, ajuste } a partir do pedido e dos campos que a conversa mandou.
+export function classificar({ texto, pasta, tela, peso, pesoDado }) {
+  const t = semAcento(texto);
+  let tipo;
+  if (pasta === 'editor') tipo = 'video';
+  else if (MANUTENCAO.test(t)) tipo = 'manutencao';
+  else if (!tela) tipo = 'arquivos';
+  else if (LEITURA.test(t) && !ACAO.test(t)) tipo = 'leitura';
+  else tipo = 'tela';
+  let p = PESOS_OK.includes(peso) ? peso : 'normal';
+  let ajuste = '';
+  if (tipo === 'manutencao') {
+    if (p !== 'leve' && !pesoDado) { p = 'leve'; ajuste = 'manutenção do PC vai no peso leve'; }
+    if (p === 'forte') { p = 'normal'; ajuste = 'manutenção do PC nunca vai no modelo mais caro'; }
+  } else if ((tipo === 'arquivos' || tipo === 'leitura') && !pesoDado) {
+    p = 'leve';
+    ajuste = (tipo === 'arquivos' ? 'tarefa de arquivo' : 'tarefa de tela que só lê') + ' vai no peso leve (mande peso = "normal" se precisar)';
+  }
+  let limite = LIMITES_MIN[tipo];
+  // Arquivo pesado de propósito (normal/forte) não para em 2 min: ganha o limite de tela.
+  if (tipo === 'arquivos' && p !== 'leve') limite = p === 'forte' ? LIMITES_MIN.video : LIMITES_MIN.tela;
+  if (tipo === 'leitura' && p !== 'leve') limite = LIMITES_MIN.tela;
+  if (p === 'forte' && tipo !== 'manutencao') limite = Math.max(limite, LIMITES_MIN.video);
+  return { tipo, limite_min: limite, peso: p, sem_opus: tipo === 'manutencao', ajuste };
+}
+const PESOS_OK = ['leve', 'normal', 'forte'];
+
+// Mapa de logins (o que cada PC tem logado no navegador). Só regras certas; o resto passa.
+// pc = parte do apelido do PC. Conferido nas anotações do Leonardo de 13 a 15/12/2026.
+export const MAPA_LOGINS = [
+  { assunto: 'Meta/Google Ads da Herbomel', pc: 'gabriela', se: t => /herbomel/.test(t) && /(meta|facebook|instagram|business|gerenciador|google ads|anunci|campanha)/.test(t) },
+  { assunto: 'Evo Garage (Meta, Instagram, Google Meu Negócio)', pc: 'gabriela', se: t => /\bevo\b|evo garage|evo garagem|funilaria/.test(t) },
+  { assunto: 'Meta do Contemporâneo', pc: 'gabriela', se: t => /(contemporaneo|salgadinho)/.test(t) && /(meta|facebook|instagram|business|gerenciador|anunci|campanha)/.test(t) },
+  { assunto: 'Shopee e TikTok Seller', pc: 'leonardo', se: t => /shopee|tiktok (seller|shop)|seller center/.test(t) },
+  { assunto: 'anúncios da Atlas/Helix', pc: 'leonardo', se: t => /\b(atlas|helix)\b/.test(t) && /(meta|facebook|business|gerenciador|anunci|campanha|discord)/.test(t) },
+  { assunto: 'Meta da Mineirita/Labevic', pc: 'leonardo', se: t => /(mineirita|labevic)/.test(t) && /(meta|facebook|instagram|business|gerenciador|anunci|campanha)/.test(t) },
+  { assunto: 'Cloudflare, Clarity e Canva', pc: 'leonardo', se: t => /cloudflare|clarity|\bcanva\b/.test(t) }
+];
+
+// null = pode mandar; senão { assunto, pc_certo } do login que está em OUTRO PC.
+export function conferirMapa(texto, pc, pcs) {
+  const t = semAcento(texto);
+  const achados = MAPA_LOGINS.filter(r => r.se(t));
+  if (!achados.length) return null;
+  const meu = semAcento(pc.apelido || pc.nome);
+  if (achados.some(r => meu.includes(r.pc))) return null;     // pelo menos um login é deste PC: passa
+  const r = achados[0];
+  const certo = pcs.find(p => semAcento(p.apelido || p.nome).includes(r.pc));
+  if (!certo) return null;
+  return { assunto: r.assunto, pc_certo: certo.apelido || certo.nome };
+}
+
+// Dia no fuso do Brasil (o mesmo de somarGasto).
+export function diaBR(ms = Date.now()) { return new Date(ms - 3 * 3600e3).toISOString().slice(0, 10); }
+export function horaBRnum(ms = Date.now()) { return new Date(ms - 3 * 3600e3).getUTCHours(); }
+
+function curto(x, n = 50) { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; }
+function idade(ms) {
+  const m = Math.round(ms / 60000);
+  return m < 60 ? m + ' min' : m < 48 * 60 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' dias';
+}
+
+export const VIGIA = { PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 10 * 60e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22 };
+
+// Roda a cada 10 min. P = ParteDoPC. Devolve o que fez (para os testes e o registro).
+export async function vigiar(P, agora = Date.now()) {
+  const s = P.s;
+  const v = (await s.get('pcVigia')) || { perg: {}, offline: {} };
+  v.perg = v.perg || {}; v.offline = v.offline || {};
+  const pcs = await P.pcs();
+  const nome = id => { const p = pcs.find(x => x.id === id); return p ? (p.apelido || p.nome) : id; };
+  const lista = await P.tarefas();
+  const avisos = [];
+  const feito = { avisadas: [], encerradas: [], gasto: null, offline: [], resumo: false };
+  let mudouLista = false;
+
+  // 1) Perguntas paradas esperando o Leonardo.
+  const vivas = new Set();
+  const novas15 = [], novas2h = [];
+  for (const t of lista) {
+    if (t.estado !== 'pergunta') continue;
+    vivas.add(t.id);
+    const desde = t.atualizado || t.criado || agora;
+    const x = v.perg[t.id] = v.perg[t.id] || {};
+    if (x.desde !== desde) { x.desde = desde; delete x.a1; delete x.a2; }
+    const parada = agora - desde;
+    if (parada >= VIGIA.ENCERRAR_MS) {
+      t.estado = 'cancelada';
+      t.resposta = 'Encerrada sozinha: ficou 24 h esperando resposta. O que já tinha sido feito continua feito. ' +
+        'Para continuar, mande uma tarefa nova. A pergunta era: ' + String(t.resposta || '').slice(0, 1500);
+      t.atualizado = agora;
+      delete t.aguardando; delete t.continuar; delete t.item;
+      mudouLista = true;
+      feito.encerradas.push(t.id);
+      delete v.perg[t.id];
+      P.avisarMudanca(t.id, t);
+    } else if (parada >= VIGIA.PERGUNTA_2_MS && !x.a2) {
+      x.a1 = x.a2 = agora; novas2h.push(t);
+    } else if (parada >= VIGIA.PERGUNTA_1_MS && !x.a1) {
+      x.a1 = agora; novas15.push(t);
+    }
+  }
+  for (const id of Object.keys(v.perg)) if (!vivas.has(id)) delete v.perg[id];
+  const linhaPerg = t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')';
+  if (novas15.length || novas2h.length) {
+    const todas = novas2h.concat(novas15);
+    avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você',
+      texto: todas.map(linhaPerg).join('\n') + '\nResponda pelo Claude (é só dizer o id).' });
+    feito.avisadas = todas.map(t => t.id);
+  }
+  if (feito.encerradas.length) {
+    avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)',
+      texto: lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')').join('\n') + '\nO que já foi feito continua feito.' });
+  }
+  if (mudouLista) await P.gravarTarefas(lista);
+
+  // 2) PC que caiu com tarefa esperando por ele.
+  for (const pc of pcs) {
+    const visto = (await s.get('pcVisto:' + pc.id)) || 0;
+    const abertas = lista.filter(t => (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado)).length;
+    if (agora - visto < VIGIA.OFFLINE_MS) { delete v.offline[pc.id]; continue; }
+    if (!abertas || v.offline[pc.id] === visto) continue;
+    v.offline[pc.id] = visto;
+    feito.offline.push(pc.id);
+    avisos.push({ titulo: (pc.apelido || pc.nome) + ' parou de responder',
+      texto: 'Sem sinal há ' + idade(agora - visto) + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. O agente volta sozinho em até 5 min se só ele caiu.' });
+  }
+
+  // 3) Gasto do dia acima do normal.
+  const gasto = (await s.get('pcGasto')) || {};
+  const hoje = diaBR(agora);
+  const antes = Object.keys(gasto).filter(d => d < hoje).sort().slice(-7);
+  const custoHoje = (gasto[hoje] && gasto[hoje].total && gasto[hoje].total.custo) || 0;
+  if (antes.length >= 3) {
+    const media = antes.reduce((a, d) => a + ((gasto[d].total && gasto[d].total.custo) || 0), 0) / antes.length;
+    const nivel = custoHoje >= VIGIA.GASTO_MIN_USD && media > 0 ? (custoHoje > 3 * media ? 2 : custoHoje > VIGIA.GASTO_X * media ? 1 : 0) : 0;
+    const ja = v.gastoDia === hoje ? (v.gastoNivel || 0) : 0;
+    if (nivel > ja) {
+      v.gastoDia = hoje; v.gastoNivel = nivel;
+      const caras = lista.filter(t => t.gasto && diaBR(t.criado) === hoje).sort((a, b) => b.gasto.custo_usd - a.gasto.custo_usd).slice(0, 3);
+      feito.gasto = { hoje: custoHoje, media: Math.round(media * 100) / 100, nivel };
+      avisos.push({ titulo: 'Gasto dos PCs alto hoje',
+        texto: 'Hoje: US$ ' + custoHoje.toFixed(2) + ' (' + Math.round(custoHoje / media * 100) + '% da média de US$ ' + media.toFixed(2) + ' por dia).' +
+          (caras.length ? '\nMais caras:\n' + caras.map(t => '• ' + curto(t.texto, 45) + ' — US$ ' + t.gasto.custo_usd.toFixed(2)).join('\n') : '') });
+    }
+  }
+
+  // 4) Resumo da noite (uma vez por dia, depois das 22 h).
+  if (horaBRnum(agora) >= VIGIA.RESUMO_HORA && v.resumoDia !== hoje) {
+    v.resumoDia = hoje;
+    const n = (gasto[hoje] && gasto[hoje].total && gasto[hoje].total.n) || 0;
+    const porPc = pcs.map(p => { const g = gasto[hoje] && gasto[hoje]['pc:' + p.id]; return g ? (p.apelido || p.nome) + ' ' + g.n + ' (US$ ' + g.custo.toFixed(2) + ')' : null; }).filter(Boolean);
+    const esperando = lista.filter(t => t.estado === 'pergunta').length;
+    feito.resumo = true;
+    avisos.push({ titulo: 'Resumo dos PCs hoje',
+      texto: n + ' tarefas, US$ ' + custoHoje.toFixed(2) + ' (equivalente).' + (porPc.length ? '\n' + porPc.join(' · ') : '') +
+        (esperando ? '\n' + esperando + ' esperando resposta sua.' : '\nNada esperando você.') });
+  }
+
+  v.rodou = agora;
+  await s.put('pcVigia', v);
+  for (const a of avisos) { try { await P.c.avisarCelular(a.texto, a.titulo); } catch (e) { /* segue */ } }
+  feito.avisos = avisos.length;
+  return feito;
+}
+
+// ---------------------------------------------------------------- painel (só leitura)
+
+function esc(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+export async function dadosPainel(P, agora = Date.now()) {
+  const pcs = await P.pcs();
+  const lista = await P.tarefas();
+  const gasto = (await P.s.get('pcGasto')) || {};
+  const hoje = diaBR(agora);
+  const antes = Object.keys(gasto).filter(d => d < hoje).sort().slice(-7);
+  const media = antes.length ? antes.reduce((a, d) => a + ((gasto[d].total && gasto[d].total.custo) || 0), 0) / antes.length : 0;
+  const out = [];
+  for (const pc of pcs) {
+    const visto = (await P.s.get('pcVisto:' + pc.id)) || 0;
+    const info = (await P.s.get('pcInfo:' + pc.id)) || {};
+    const minhas = lista.filter(t => (t.pc || 'pc1') === pc.id);
+    const rodando = minhas.filter(t => t.estado === 'rodando' || (t.estado === 'fila' && !t.aguardando));
+    const g = gasto[hoje] && gasto[hoje]['pc:' + pc.id];
+    out.push({
+      nome: pc.apelido || pc.nome, online: agora - visto < 75e3, visto, versao: info.versao || '',
+      tela: rodando.filter(t => P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
+      arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
+      fila_tela: minhas.filter(t => t.estado === 'fila' && t.aguardando).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
+      perguntas: minhas.filter(t => t.estado === 'pergunta').map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.atualizado || t.criado })),
+      gasto_hoje: g ? g.custo : 0, tarefas_hoje: g ? g.n : 0
+    });
+  }
+  const total = (gasto[hoje] && gasto[hoje].total) || { n: 0, custo: 0 };
+  return { pcs: out, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+}
+
+export function painelHtml(d) {
+  const quando = ms => esc(idade(d.agora - ms));
+  const itens = (arr, vazio, sufixo = '') => arr.length
+    ? '<ul>' + arr.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pedido) + ' <span class="q">há ' + quando(x.desde) + sufixo + '</span></li>').join('') + '</ul>'
+    : '<p class="vazio">' + vazio + '</p>';
+  const cartoes = d.pcs.map(p => `
+  <section class="pc">
+    <h2><span class="bola ${p.online ? 'on' : 'off'}"></span>${esc(p.nome)}</h2>
+    <p class="sub">${p.online ? 'ligado' : 'sem sinal há ' + quando(p.visto)} · ${p.tarefas_hoje} tarefas hoje · US$ ${p.gasto_hoje.toFixed(2)}</p>
+    <h3>Tela (uma por vez)</h3>${itens(p.tela, 'livre')}
+    ${p.fila_tela.length ? '<h3>Esperando a tela</h3>' + itens(p.fila_tela, '') : ''}
+    <h3>Arquivos (rodam juntos)</h3>${itens(p.arquivos, 'nada rodando')}
+    ${p.perguntas.length ? '<h3 class="alerta">Esperando você</h3>' + itens(p.perguntas, '') : ''}
+  </section>`).join('');
+  const pct = d.media7 > 0 ? ' (' + Math.round(d.hoje.custo / d.media7 * 100) + '% da média)' : '';
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--tx:#1d1d1b;--mu:#6b6a66;--li:#e4e2dc;--on:#1f9d55;--off:#c0392b;--al:#b7791f}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--tx:#f0efe9;--mu:#a3a19a;--li:#33322f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
+header{max-width:720px;margin:0 auto 12px}h1{font-size:22px;margin:0}header p{margin:4px 0 0;color:var(--mu)}
+.pc{max-width:720px;margin:0 auto 12px;background:var(--card);border:1px solid var(--li);border-radius:14px;padding:14px 16px}
+h2{font-size:19px;margin:0;display:flex;align-items:center;gap:8px}.sub{color:var(--mu);margin:2px 0 6px;font-size:14px}
+h3{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mu);margin:12px 0 4px}h3.alerta{color:var(--al)}
+ul{margin:0;padding-left:0;list-style:none}li{padding:6px 0;border-top:1px solid var(--li);font-size:15px}li:first-child{border-top:0}
+.id{font-family:ui-monospace,monospace;font-size:13px;color:var(--mu)}.q{color:var(--mu);font-size:13px;white-space:nowrap}
+.vazio{margin:0;color:var(--mu);font-size:15px}.bola{width:10px;height:10px;border-radius:50%;display:inline-block}.on{background:var(--on)}.off{background:var(--off)}
+</style></head><body>
+<header><h1>PCs agora</h1><p>Hoje: ${d.hoje.tarefas} tarefas · US$ ${Number(d.hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p></header>
+${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
+</body></html>`;
+}

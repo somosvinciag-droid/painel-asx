@@ -197,5 +197,127 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('rodando: resposta magra (sem o pedido inteiro) e com previsão', /falta ~6 min/.test(vc.previsao || '') && !('criada' in vc), vc);
   off = 0;
 }
+
+{ // 10 esteira: tipo → limite e peso
+  const P = await setup();
+  let r = await T(P, { texto: 'lista os arquivos da pasta Downloads', pc: L, tela: false });
+  let q = (await poll(P, K1)).o.tarefas.find(x => x.id === r.id);
+  conf('arquivo sem peso: vai leve com limite 2 min', q && q.peso === 'leve' && q.limite_min === 2 && /peso leve/.test(r.esteira || ''), { q, r });
+  r = await T(P, { texto: 'limpa a memória RAM do PC', pc: L, tela: false, peso: 'forte' });
+  q = (await poll(P, K1)).o.tarefas.find(x => x.id === r.id);
+  conf('manutenção pedida forte: cai para normal, sem Opus, limite 5 min', q && q.peso === 'normal' && q.sem_opus === true && q.limite_min === 5, q);
+  r = await T(P, { texto: 'confere o relatório de vendas na Loja Integrada', pc: L, tela: true });
+  q = (await poll(P, K1)).o.tarefas.find(x => x.id === r.id);
+  conf('tela que só lê: leve, 8 min', q && q.peso === 'leve' && q.limite_min === 8, q);
+  await res(P, K1, r.id);
+  r = await T(P, { texto: 'muda o frete da loja para 9,90', pc: L, tela: true });
+  q = (await poll(P, K1)).o.tarefas.find(x => x.id === r.id);
+  conf('tela que mexe: normal, 15 min', q && q.peso === 'normal' && q.limite_min === 15 && !q.sem_opus, q);
+  await res(P, K1, r.id);
+  r = await T(P, { texto: 'edita o vídeo do cliente', pc: L, onde: 'editor' });
+  q = (await poll(P, K1)).o.tarefas.find(x => x.id === r.id);
+  conf('vídeo: 30 min', q && q.limite_min === 30, q);
+  r = await T(P, { texto: 'organiza os arquivos do projeto', pc: L, tela: false, peso: 'normal' });
+  q = (await poll(P, K1)).o.tarefas.find(x => x.id === r.id);
+  conf('arquivo com peso normal escolhido: fica normal e não para em 2 min', q && q.peso === 'normal' && q.limite_min === 15, q);
+}
+{ // 11 continua sozinha uma vez quando bateu só o limite do tipo
+  const P = await setup();
+  const r = await T(P, { texto: 'copia as fotos para a pasta nova', pc: L, tela: false });
+  await poll(P, K1);
+  let x = await P.rota(req({ id: r.id, estado: 'pergunta', resposta: 'parei no limite', sessao: 'sessao-abc-123', limite_tipo: true }, K1), '/pc/resultado', U);
+  let q = (await poll(P, K1)).o.tarefas.find(y => y.id === r.id);
+  conf('1ª vez no limite: continua sozinha com 45 min, mesma sessão', x.o.continuou && q && q.tipo === 'continuar' && q.limite_min === 45 && q.sessao === 'sessao-abc-123' && (await ver(P, r.id)).estado !== 'pergunta', { x, q });
+  x = await P.rota(req({ id: r.id, estado: 'pergunta', resposta: 'parei de novo', limite_tipo: true }, K1), '/pc/resultado', U);
+  conf('2ª vez: fica a pergunta para o Leonardo', !x.o.continuou && (await ver(P, r.id)).estado === 'pergunta', x);
+  const r2 = await T(P, { texto: 'copia outra pasta', pc: L, tela: false });
+  await poll(P, K1);
+  x = await P.rota(req({ id: r2.id, estado: 'pergunta', resposta: 'dúvida de verdade', sessao: 'sessao-xyz-999' }, K1), '/pc/resultado', U);
+  conf('pergunta de verdade (sem limite_tipo): não continua sozinha', !x.o.continuou && (await ver(P, r2.id)).estado === 'pergunta', x);
+}
+{ // 12 ficha: mapa de logins
+  const P = await setup();
+  let r = await T(P, { texto: 'abre o Meta Business da Herbomel e confere a campanha', pc: L, tela: true });
+  conf('login de outro PC: não manda e pede confirmação', r.erro && /PC Gabriela/.test(r.erro) && (await P.tarefas()).length === 0, r);
+  r = await T(P, { texto: 'abre o Meta Business da Herbomel e confere a campanha', pc: L, tela: true, pc_confirmado: true });
+  conf('com pc_confirmado: manda para o PC escolhido (não troca)', r.id && r.pc.startsWith(L), r);
+  r = await T(P, { texto: 'abre o Meta Business da Herbomel e confere a campanha', pc: G, tela: true });
+  conf('no PC certo: passa direto', r.id && r.pc.startsWith(G), r);
+  r = await T(P, { texto: 'baixa o relatório da Herbomel para a pasta', pc: L, tela: false });
+  conf('tarefa sem tela não é barrada pelo mapa', !!r.id, r);
+  r = await T(P, { texto: 'muda o frete na Loja Integrada', pc: L, tela: true });
+  conf('login sem regra: passa', !!r.id, r);
+}
+{ // 13 vigia
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const r = await T(P, { texto: 'publica o post', pc: L, tela: true });
+  await poll(P, K1); await res(P, K1, r.id, 'pergunta');
+  avisos.length = 0;
+  let v = await P.vigiar();
+  conf('pergunta nova: sem aviso ainda', avisos.length === 0 && !v.avisadas.length, v);
+  off += 16 * 60e3; await poll(P, K1); await poll(P, K2);
+  v = await P.vigiar();
+  conf('15 min: um aviso no celular', avisos.length === 1 && /esperando você/.test(avisos[0]) && v.avisadas.includes(r.id), avisos);
+  v = await P.vigiar();
+  conf('não repete o aviso dos 15 min', avisos.length === 1, avisos);
+  off += 110 * 60e3; await poll(P, K1); await poll(P, K2);
+  v = await P.vigiar();
+  conf('2 h: segundo aviso', avisos.length === 2, avisos);
+  off += 23 * 3600e3; await poll(P, K1); await poll(P, K2);
+  v = await P.vigiar();
+  conf('24 h: encerra a pergunta e avisa', v.encerradas.includes(r.id) && (await ver(P, r.id)).estado === 'cancelada' && avisos.some(a => /encerradas/.test(a)), { v, avisos });
+  // PC caiu com tarefa esperando
+  avisos.length = 0;
+  const t2 = await T(P, { texto: 'lista arquivos', pc: G, tela: false });
+  off += 15 * 60e3; await poll(P, K1);
+  v = await P.vigiar();
+  conf('PC caiu com tarefa: avisa uma vez', v.offline.length === 1 && avisos.some(a => /PC Gabriela parou/.test(a)), { v, avisos });
+  v = await P.vigiar();
+  conf('não repete o aviso do PC caído', !v.offline.length, v);
+  off = 0;
+}
+{ // 14 vigia: gasto alto e resumo da noite
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo); };
+  await ligar(P, K1, 'Leonardo', L);
+  const g = {}; const dia = d => new Date(Date.now() - 3 * 3600e3 - d * 86400e3).toISOString().slice(0, 10);
+  for (let d = 1; d <= 5; d++) g[dia(d)] = { total: { n: 5, custo: 4, tokens: 1 } };
+  g[dia(0)] = { total: { n: 9, custo: 7, tokens: 1 } };
+  await P.s.put('pcGasto', g);
+  let v = await P.vigiar();
+  conf('gasto 1,75x a média: avisa', v.gasto && v.gasto.nivel === 1 && avisos.includes('Gasto dos PCs alto hoje'), v);
+  v = await P.vigiar();
+  conf('mesmo nível no mesmo dia: não repete', !v.gasto, v);
+  g[dia(0)].total.custo = 13; await P.s.put('pcGasto', g);
+  v = await P.vigiar();
+  conf('passou de 3x: avisa de novo', v.gasto && v.gasto.nivel === 2, v);
+  g[dia(0)].total.custo = 3; for (let d = 1; d <= 5; d++) g[dia(d)].total.custo = 1; await P.s.put('pcGasto', g);
+  await P.s.put('pcVigia', {});
+  v = await P.vigiar();
+  conf('gasto pequeno (< US$5): não avisa mesmo acima da média', !v.gasto, v);
+  const { vigiar: vg, horaBRnum } = await import('../src/esteira.js');
+  let noite = Date.now(); while (horaBRnum(noite) !== 22) noite += 3600e3;
+  v = await vg(P, noite);
+  conf('22 h: resumo da noite', v.resumo && avisos.includes('Resumo dos PCs hoje'), v);
+  v = await vg(P, noite + 600e3);
+  conf('resumo só uma vez por dia', !v.resumo, v);
+}
+{ // 15 duas filas e painel
+  const P = await setup();
+  await T(P, { texto: 'publica o post', pc: L, tela: true });
+  await T(P, { texto: 'muda o frete', pc: L, tela: true });
+  await T(P, { texto: 'lista arquivos', pc: L, tela: false });
+  await poll(P, K1); await poll(P, K2);
+  const e = await F(P, 'estado_pc', {});
+  const meu = e.pcs.find(p => p.apelido === L);
+  conf('estado_pc mostra as duas filas', meu.filas.tela === 2 && meu.filas.arquivos === 1 && meu.esperando_tela === 1, meu);
+  const html = await P.painel();
+  conf('painel mostra os PCs, a fila e não tem script', /PC do Leonardo/.test(html) && /Esperando a tela/.test(html) && !/<script/i.test(html), html.length);
+  await T(P, { texto: '<img src=x onerror=alert(1)>', pc: L, tela: false });
+  const html2 = await P.painel();
+  conf('painel escapa o texto das tarefas', !html2.includes('<img src=x') && html2.includes('&lt;img'), '');
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

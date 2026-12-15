@@ -26,14 +26,27 @@ export default {
         h.delete('X-Painel-Vaga');
         request = new Request(request, { headers: h });
       }
+      if (request.headers.has('X-Painel-Interno')) {
+        const h = new Headers(request.headers);
+        h.delete('X-Painel-Interno');
+        request = new Request(request, { headers: h });
+      }
       return env.CENTRAL.get(env.CENTRAL.idFromName('asx')).fetch(request);
     }
     url.pathname = m[2] || '/';
     const h = new Headers(request.headers);
     h.set('X-Painel-Vaga', m[1]);
     const corpo = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
-    const novo = new Request(url.toString(), { method: request.method, headers: h, body: corpo });
-    return env.CENTRAL.get(env.CENTRAL.idFromName(m[1])).fetch(novo);
+    h.delete('X-Painel-Interno');
+    const novo2 = new Request(url.toString(), { method: request.method, headers: h, body: corpo });
+    return env.CENTRAL.get(env.CENTRAL.idFromName(m[1])).fetch(novo2);
+  },
+
+  // Vigia dos PCs (wrangler.toml [triggers] crons): a cada 10 min, sem IA. O cabeçalho interno só existe aqui
+  // (o fetch de fora apaga ele), então ninguém de fora chama /pc/vigiar.
+  async scheduled(evento, env, ctx) {
+    const req = new Request('https://interno/pc/vigiar', { method: 'POST', headers: { 'X-Painel-Interno': '1' } });
+    ctx.waitUntil(env.CENTRAL.get(env.CENTRAL.idFromName('asx')).fetch(req));
   }
 };
 
@@ -115,12 +128,33 @@ export class Central {
         if (p === '/app/arquivo' && vaga !== 'asx') return await this.robo.rotaArquivo(request, json);
         return json({ erro: 'rota desconhecida' }, 404);
       }
+      if (p === '/pc/vigiar' && vaga === 'asx') {
+        if (request.headers.get('X-Painel-Interno') !== '1') return new Response('Não encontrado', { status: 404 });
+        return json(await this.pc.vigiar());
+      }
+      if (p.startsWith('/painel/') && vaga === 'asx' && request.method === 'GET') return await this.painel(p.slice('/painel/'.length).replace(/\/+$/, ''));
       if (p.startsWith('/pc/') && vaga === 'asx') return await this.pc.rota(request, p, { json, sha256, iguais });
       if (p.startsWith('/mcp/')) return await this.mcp(request, p.slice('/mcp/'.length).replace(/\/+$/, ''), vaga);
       return new Response('Não encontrado', { status: 404 });
     } catch (e) {
       return json({ erro: String((e && e.message) || e).slice(0, 300) }, 500);
     }
+  }
+
+  // Painel dos PCs (só leitura). Link próprio, derivado do link do conector: quem tem o painel NÃO usa as ferramentas.
+  async painel(token) {
+    const nada = () => new Response('Não encontrado', { status: 404 });
+    if (!/^[0-9a-f]{32}$/.test(token)) return nada();
+    const h = await this.ctx.storage.get('painelHash');
+    if (!h || !iguais(h, await sha256(token))) return nada();
+    return new Response(await this.pc.painel(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+  }
+
+  async linkPainel(request, token) {
+    const t = (await sha256('painel|' + token)).slice(0, 32);
+    const h = await sha256(t);
+    if ((await this.ctx.storage.get('painelHash')) !== h) await this.ctx.storage.put('painelHash', h);
+    return new URL(request.url).origin + '/painel/' + t;
   }
 
   // ------------------------------------------------------------------ central
@@ -412,7 +446,7 @@ export class Central {
   async ferramenta(nome, a, vaga = 'asx') {
     const s = this.ctx.storage;
     if (vaga !== 'asx') return this.robo.ferramenta(nome, a);
-    if (PC_FERRAMENTAS.some(f => f.name === nome)) return this.pc.ferramenta(nome, a, { sha256, iguais });
+    if (PC_FERRAMENTAS.some(f => f.name === nome)) return this.pc.ferramenta(nome, a, { sha256, iguais, painel: this.painelAgora });
     if (nome === 'estado_central') {
       const [visto, estado, registrado] = [await s.get('visto'), await s.get('estado'), await s.get('registrado')];
       return {
@@ -561,6 +595,7 @@ export class Central {
             respostas.push(erroMcp(id, -32602, 'Ferramenta desconhecida: ' + nome));
           } else {
             let r;
+            if (vaga === 'asx' && nome === 'estado_pc') this.painelAgora = await this.linkPainel(request, token);
             try { r = await this.ferramenta(nome, args, vaga); } catch (e) { r = { erro: 'falhou: ' + String((e && e.message) || e).slice(0, 200) }; }
             if (r && r.imagem) {
               respostas.push(okMcp(id, { content: [
