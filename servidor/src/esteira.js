@@ -23,9 +23,17 @@ const MANUTENCAO = /\b(memoria ram|\bram\b|limpeza|limpar (a )?(memoria|ram|disc
 const LEITURA = /\b(ler|leia|relatorio|confer|conferir|olhar|olhe|ver quanto|veja|checar|cheque|consult|listar|liste|quanto (gastou|gasta|vendeu)|saldo|metricas?|resultados?|print|captura|tirar foto da tela)/;
 const ACAO = /\b(publica|postar|poste|subir|suba|criar|crie|cria|alter|mudar|mude|muda|pausar|pause|ativar|ative|edit|configur|cadastr|envia|envie|enviar|responder|responda|preencher|preencha|trocar|troque|apagar|excluir|instalar|instale|comprar|pagar|agendar|agende|aprovar|aprove|cancelar|cancele|ligar|desligar)/;
 
+// 15/12 (conserto): frases de cuidado como "não mexa nos processos do agente Claude no PC" ou "não publique"
+// diziam o que NÃO fazer, mas contavam como o tipo da tarefa. A campanha da Herbomel virou "manutenção" (5 min)
+// e parou no clique de Publicar. Agora o que vem depois de "não/nunca/nem/sem" (até a vírgula ou o ponto) sai
+// antes de classificar.
+export function semNegacoes(t) {
+  return String(t || '').replace(/\b(nao|nunca|nem|jamais)\b[^.,;:!?\n]{0,120}/g, ' ');
+}
+
 // Devolve { tipo, limite_min, peso, sem_opus, ajuste } a partir do pedido e dos campos que a conversa mandou.
 export function classificar({ texto, pasta, tela, peso, pesoDado }) {
-  const t = semAcento(texto);
+  const t = semNegacoes(semAcento(texto));
   let tipo;
   if (pasta === 'editor') tipo = 'video';
   else if (MANUTENCAO.test(t)) tipo = 'manutencao';
@@ -85,9 +93,9 @@ function idade(ms) {
   return m < 60 ? m + ' min' : m < 48 * 60 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' dias';
 }
 
-export const VIGIA = { PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 10 * 60e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22 };
+export const VIGIA = { PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22 };
 
-// Roda a cada 10 min. P = ParteDoPC. Devolve o que fez (para os testes e o registro).
+// Roda a cada 1 min (15/12: antes 10 min; PC caído avisa em ~3 min). P = ParteDoPC. Devolve o que fez (para os testes e o registro).
 export async function vigiar(P, agora = Date.now()) {
   const s = P.s;
   const v = (await s.get('pcVigia')) || { perg: {}, offline: {} };
@@ -143,12 +151,18 @@ export async function vigiar(P, agora = Date.now()) {
   for (const pc of pcs) {
     const visto = (await s.get('pcVisto:' + pc.id)) || 0;
     const abertas = lista.filter(t => (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado)).length;
-    if (agora - visto < VIGIA.OFFLINE_MS) { delete v.offline[pc.id]; continue; }
+    if (agora - visto < VIGIA.OFFLINE_MS) {
+      if (v.offline[pc.id]) {        // 15/12: avisa também quando o PC volta
+        feito.voltou = (feito.voltou || []).concat(pc.id);
+        avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
+      }
+      delete v.offline[pc.id]; continue;
+    }
     if (!abertas || v.offline[pc.id] === visto) continue;
     v.offline[pc.id] = visto;
     feito.offline.push(pc.id);
     avisos.push({ titulo: (pc.apelido || pc.nome) + ' parou de responder',
-      texto: 'Sem sinal há ' + idade(agora - visto) + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. O agente volta sozinho em até 5 min se só ele caiu.' });
+      texto: 'Sem sinal há ' + idade(agora - visto) + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. Se só o agente caiu, ele volta sozinho em 1 a 2 min.' });
   }
 
   // 3) Gasto do dia acima do normal.

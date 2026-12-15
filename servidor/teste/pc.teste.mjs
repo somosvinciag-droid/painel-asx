@@ -250,7 +250,8 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
 }
 { // 13 vigia
   const P = novo(); const avisos = [];
-  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
+  // 15/12: o resumo das 22 h não entra aqui (o teste falhava quando rodava perto das 20 h).
+  P.c.avisarCelular = async (texto, titulo) => { if (!/^Resumo/.test(titulo)) avisos.push(titulo + ': ' + texto); };
   await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
   const r = await T(P, { texto: 'publica o post', pc: L, tela: true });
   await poll(P, K1); await res(P, K1, r.id, 'pergunta');
@@ -276,7 +277,30 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('PC caiu com tarefa: avisa uma vez', v.offline.length === 1 && avisos.some(a => /PC Gabriela parou/.test(a)), { v, avisos });
   v = await P.vigiar();
   conf('não repete o aviso do PC caído', !v.offline.length, v);
+  await poll(P, K2);
+  v = await P.vigiar();
+  conf('PC voltou: avisa uma vez', (v.voltou || []).length === 1 && avisos.some(a => /PC Gabriela voltou/.test(a)), { v, avisos });
+  v = await P.vigiar();
+  conf('não repete o aviso de volta', !(v.voltou || []).length, v);
+  // 15/12: PC caído avisa em ~3 min (antes só depois de 10 min + 10 min do vigia)
+  avisos.length = 0;
+  off += 3 * 60e3; await poll(P, K1);
+  v = await P.vigiar();
+  conf('PC sem sinal há 3 min com fila: já avisa', v.offline.length === 1 && avisos.some(a => /PC Gabriela parou/.test(a) && /1 a 2 min/.test(a)), { v, avisos });
   off = 0;
+}
+{ // 13b classificar: frases de cuidado não mudam o tipo (campanha Herbomel 15/12 virou "manutenção" de 5 min)
+  const { classificar } = await import('../src/esteira.js');
+  const pedido = 'Aprovação do Leonardo: "Pode publicar a campanha da Herbomel." No Chrome "Leonardo Amaral", abra o rascunho e clique em Publicar. ' +
+    'Não use o Edge nem o Windsor, e não mexa nos processos do agente "Claude no PC".';
+  let c = classificar({ texto: pedido, tela: true });
+  conf('publicar com "não mexa no agente Claude no PC": tela 15 min, não manutenção', c.tipo === 'tela' && c.limite_min === 15 && !c.sem_opus, c);
+  c = classificar({ texto: 'Relatório de HOJE das campanhas da Herbomel. SÓ LEITURA: não publique, não edite, não mude orçamento.', tela: true });
+  conf('relatório com "não publique": leitura leve 8 min', c.tipo === 'leitura' && c.limite_min === 8 && c.peso === 'leve', c);
+  c = classificar({ texto: 'reinicia o agente do PC', tela: false });
+  conf('manutenção de verdade continua manutenção', c.tipo === 'manutencao' && c.sem_opus, c);
+  c = classificar({ texto: 'Não use o Edge, publique a campanha', tela: true });
+  conf('negação para na vírgula: ação depois dela conta', c.tipo === 'tela', c);
 }
 { // 14 vigia: gasto alto e resumo da noite
   const P = novo(); const avisos = [];

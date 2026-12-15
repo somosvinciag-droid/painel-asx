@@ -42,7 +42,7 @@ export default {
     return env.CENTRAL.get(env.CENTRAL.idFromName(m[1])).fetch(novo2);
   },
 
-  // Vigia dos PCs (wrangler.toml [triggers] crons): a cada 10 min, sem IA. O cabeçalho interno só existe aqui
+  // Vigia dos PCs (wrangler.toml [triggers] crons): a cada 1 min, sem IA. O cabeçalho interno só existe aqui
   // (o fetch de fora apaga ele), então ninguém de fora chama /pc/vigiar.
   async scheduled(evento, env, ctx) {
     const req = new Request('https://interno/pc/vigiar', { method: 'POST', headers: { 'X-Painel-Interno': '1' } });

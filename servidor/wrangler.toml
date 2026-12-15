@@ -13,6 +13,6 @@ class_name = "Central"
 tag = "v1"
 new_sqlite_classes = ["Central"]
 
-# Vigia dos PCs (esteira 15/12/2026): a cada 10 min, sem IA. Para desligar, apague estas 2 linhas.
+# Vigia dos PCs (esteira 15/12/2026): a cada 1 min (antes 10), sem IA. Para desligar, apague estas 2 linhas.
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["* * * * *"]
