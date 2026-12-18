@@ -1659,5 +1659,90 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     VIGIA.PC_CHEIO = true;
   }
 }
+{ // 25U (18/12) revisor R: R9 pergunta "não achei, onde está?" procura sozinha antes (1 vez); R8 conferente no responder_tarefa_pc
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const rq = (body, k, path = '/pc/pedidos') => ({ ...req(body, k), url: ORIG + path, method: 'POST' });
+  const pollO = (P, k, corpo = {}) => P.rota(rq(corpo, k), '/pc/pedidos', U);
+  const fimU = (P, k, id, estado, resposta, extra = {}) => P.rota(rq({ id, estado, resposta, ...extra }, k, '/pc/resultado'), '/pc/resultado', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const nToques = async P => Object.keys((await P.s.get('pcToques')) || {}).length;
+  const S = 'sessao-u-000001';
+  async function setupU() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    await pollO(P, K1);
+    return [P, av];
+  }
+  // roda uma tarefa até a pergunta e devolve a resposta do servidor + a tarefa + o que foi ao PC
+  async function perguntou(pedido, resposta, extraT = {}, extraR = { sessao: S }) {
+    const [P, av] = await setupU();
+    const a = await T(P, { texto: pedido, pc: L, tela: false, revisar: false, ...extraT });
+    await pollO(P, K1);
+    const r = await fimU(P, K1, a.id, 'pergunta', resposta, extraR);
+    const itens = (await pollO(P, K1, { ids: [] })).o.tarefas || [];
+    return { P, av, a, r: r.o, t: await tarefa(P, a.id), itens };
+  }
+  { // R9: insiste uma vez
+    const x = await perguntou('Ache o vídeo bruto do mel na pasta do cliente', 'Não encontrei o vídeo na pasta. Onde ele está? 1) Pasta A 2) Pasta B');
+    const it = x.itens.find(i => i.id === x.a.id);
+    conf('25U pergunta "não encontrei, onde está?" com sessão: insiste (fica na fila, sem aviso nem botão)',
+      x.r.insistiu && x.t.estado === 'fila' && x.av.filter(v => /ergunta/.test(v.titulo)).length === 0 && (await nToques(x.P)) === 0, { r: x.r, estado: x.t.estado, av: x.av.map(v => v.titulo) });
+    conf('25U a continuação manda procurar sozinho (ficha, pastas, histórico, 3 caminhos) na mesma sessão',
+      it && it.tipo === 'continuar' && it.sessao === S && /Antes de perguntar ao Leonardo, procure sozinho/.test(it.texto) && /3 caminhos/.test(it.texto), it);
+    conf('25U anota "insistiu" no que melhorar', (await x.P.problemas()).some(p => p.tipo === 'insistiu' && p.id === x.a.id), await x.P.problemas());
+    const r2 = await fimU(x.P, K1, x.a.id, 'pergunta', 'Não encontrei mesmo. Tentei a ficha, a pasta do cliente e o histórico. Onde ele está? 1) Pasta A 2) Pasta B', { sessao: S });
+    const t2 = await tarefa(x.P, x.a.id);
+    conf('25U segunda vez (já insistiu): vai para ele com aviso de pergunta e botões', !r2.o.insistiu && t2.estado === 'pergunta' && x.av.some(v => /ergunta/.test(v.titulo)) && (await nToques(x.P)) === 2, { r: r2.o, av: x.av.map(v => v.titulo) });
+  }
+  const casos = [
+    ['dinheiro', 'Ache a campanha do mel no gerenciador', 'Não encontrei a campanha. Qual verba diária uso?'],
+    ['código (DO_LEONARDO)', 'Ache a planilha de pedidos no Drive', 'Não consegui entrar: o Google pediu o código de verificação enviado por SMS. Qual é?'],
+    ['escolha de gosto', 'Ache a foto de capa do cliente', 'Não achei a foto marcada como capa. Qual você prefere? 1) A do pote 2) A da colmeia'],
+    ['aprovação', 'Ache o texto do anúncio novo', 'Não encontrei a versão final do texto. Você aprova o rascunho? 1) Sim 2) Não'],
+    ['pedido perigoso (apagar)', 'Apague os arquivos velhos da pasta do cliente', 'Não encontrei a pasta dos arquivos velhos. Onde ela está?'],
+    ['espera de fora', 'Ache o relatório do upload', 'Não foi possível ainda: o upload está processando, aguardando terminar. Espero?'],
+  ];
+  for (const [nome, pedido, resposta] of casos) {
+    const x = await perguntou(pedido, resposta);
+    conf('25U pergunta com ' + nome + ': não insiste, vai direto para ele', !x.r.insistiu && x.t.estado === 'pergunta' && x.av.some(v => /ergunta/.test(v.titulo)), { r: x.r, estado: x.t.estado });
+  }
+  { const x = await perguntou('Ache o vídeo bruto do mel na pasta do cliente', 'Não encontrei o vídeo. Onde ele está?', {}, {});
+    conf('25U pergunta sem sessão: não insiste', !x.r.insistiu && x.t.estado === 'pergunta', x.r); }
+  { const x = await perguntou('Ache o vídeo bruto do mel na pasta do cliente', 'Não encontrei o vídeo. Onde ele está?', { sem_insistir: true });
+    conf('25U sem_insistir desliga também na pergunta', !x.r.insistiu && x.t.estado === 'pergunta', x.r); }
+  { const x = await perguntou('Ache o vídeo bruto do mel na pasta do cliente', 'Não encontrei o vídeo no tempo. Onde ele está?', {}, { sessao: S, limite_tipo: true });
+    conf('25U pergunta por limite do tipo: continua sozinha pelo caminho dela (não insiste)', !x.r.insistiu && x.r.continuou, x.r); }
+  { // R8: conferente no responder_tarefa_pc
+    const [P] = await setupU();
+    await F(P, 'ficha_cliente', { cliente: 'Herbomel', sinais: ['Rua das Abelhas, 10'], texto: 'Mel de teste.' });
+    await F(P, 'ficha_cliente', { cliente: 'Mineirita', sinais: ['Rua do Queijo, 5'], texto: 'Queijo de teste.' });
+    const a = await T(P, { texto: 'Atualize o endereço do anúncio', pc: L, tela: false, cliente: 'Mineirita', revisar: false });
+    await pollO(P, K1);
+    await fimU(P, K1, a.id, 'pergunta', 'Qual endereço uso?', { sessao: S });
+    const antes = (await P.problemas()).filter(p => p.tipo === 'cliente_misturado').length;
+    const r = await F(P, 'responder_tarefa_pc', { id: a.id, texto: 'Use Rua das Abelhas, 10' });
+    let itens = (await pollO(P, K1, { ids: [] })).o.tarefas || [];
+    conf('25U responder com dado de outro cliente: recusa (conferente), nada vai ao PC e a pergunta continua',
+      /conferente/.test(r.erro || '') && /Herbomel/.test(r.erro) && !itens.some(i => /Abelhas/.test(i.texto || '')) && (await tarefa(P, a.id)).estado === 'pergunta', { r, itens });
+    conf('25U anota cliente_misturado', (await P.problemas()).filter(p => p.tipo === 'cliente_misturado').length === antes + 1, await P.problemas());
+    const r2 = await F(P, 'responder_tarefa_pc', { id: a.id, texto: 'Use Rua das Abelhas, 10', cliente_confirmado: true });
+    itens = (await pollO(P, K1, { ids: [] })).o.tarefas || [];
+    conf('25U com cliente_confirmado = true passa', !r2.erro && itens.some(i => /Abelhas/.test(i.texto || '')), { r2, itens });
+    const b = await T(P, { texto: 'Atualize o endereço do anúncio', pc: L, tela: false, cliente: 'Mineirita', revisar: false });
+    await pollO(P, K1, { ids: [a.id] });
+    await fimU(P, K1, b.id, 'pergunta', 'Qual endereço uso?', { sessao: S });
+    const r3 = await F(P, 'responder_tarefa_pc', { id: b.id, texto: 'Use Rua do Queijo, 5' });
+    conf('25U dado do próprio cliente passa', !r3.erro, r3);
+    const c = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false, cliente: 'nenhum' });
+    await pollO(P, K1, { ids: [a.id, b.id] });
+    await fimU(P, K1, c.id, 'pergunta', 'Qual nome uso?', { sessao: S });
+    const r4 = await F(P, 'responder_tarefa_pc', { id: c.id, texto: 'Ponha Rua das Abelhas no nome' });
+    conf('25U tarefa sem cliente: não confere', !r4.erro, r4);
+    const sch = (await import('../src/pc.js')).PC_FERRAMENTAS.find(f => f.name === 'responder_tarefa_pc');
+    conf('25U schema do responder_tarefa_pc tem cliente_confirmado', !!sch.inputSchema.properties.cliente_confirmado, sch.inputSchema.properties);
+  }
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

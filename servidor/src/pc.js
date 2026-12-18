@@ -75,6 +75,11 @@ export function desistiu(resposta) { const r = semAcento(resposta); return DESIS
 const TEXTO_INSISTIR = 'Antes de dizer que não dá: tente mais 2 caminhos DIFERENTES dos que já tentou (ex.: outro menu, a busca, outra pasta, ' +
   'outro perfil do navegador já logado, outro jeito de chegar no mesmo lugar). Não faça nada que precise de senha, código, pagamento ou aceitar ' +
   'termos: isso é do Leonardo. Se ainda assim não der, termine listando os 3 caminhos que tentou e o que precisa do Leonardo. Seja direto.';
+// Revisor R (R9): "não achei, onde está?" vinha como pergunta direto para ele. Agora procura sozinho antes (1 vez).
+const TEXTO_INSISTIR_PERGUNTA = 'Antes de perguntar ao Leonardo, procure sozinho: ficha do cliente, pastas do cliente, histórico de tarefas e os 3 ' +
+  'caminhos diferentes. Só pergunte se os 3 falharem, dizendo o que tentou.';
+// Pergunta que é escolha dele (aprovar, gosto, qual prefere) não insiste, mesmo com "não achei".
+const ESCOLHA_DELE = /aprov|autoriz|\bprefer|\bgost|escolh|\bdecid|qual (voce|o leonardo) quer|\bpermiss|\blibera/;
 // 18/12: erro passageiro (rede, timeout, 429, 5xx, sobrecarga) → o servidor tenta de novo UMA vez sozinho, sem avisar.
 // NAO_RETENTAR: erro que é dele ou não passa sozinho (login, senha, permissão, saldo, pagamento, cartão, bloqueio).
 const PASSAGEIRO = /\btime ?out\b|timed out|\betimedout\b|tempo (esgotado|limite excedido)|\b429\b|too many requests|rate.?limit|limite de (taxa|requisic)|\b(http|status|erro|error|code|codigo)\s*:?\s*5\d\d\b|\b5\d\d\s+(internal|bad gateway|service unavailable|gateway timeout|overloaded)|internal server error|bad gateway|service unavailable|gateway timeout|overloaded|sobrecarregad|econnreset|econnrefused|econnaborted|enotfound|eai_again|socket hang up|connection (reset|refused|closed|aborted)|conexao (caiu|perdida|interrompida|recusada)|temporari\w* (unavailable|indisponivel)|queda de (rede|internet|conexao)|sem internet|network error|erro de rede|fetch failed|tente (novamente|de novo)|try again/;
@@ -709,7 +714,8 @@ export class ParteDoPC {
     // 18/12: erro passageiro (rede, timeout, 429, 5xx) → tenta de novo UMA vez sozinho, sem avisar.
     const retentar = this.deveRetentar(t, estado, pausou || cedeu);
     // 18/12: voltou "não consegui/não encontrei" → insiste UMA vez na mesma sessão antes de entregar.
-    const insistir = !retentar && this.deveInsistir(t, estado, pausou || cedeu);
+    // (a pergunta de limite do tipo segue o caminho dela: continua sozinha ou vai para ele)
+    const insistir = !retentar && this.deveInsistir(t, estado, pausou || cedeu || (estado === 'pergunta' && c.limite_tipo === true));
     // 18/12 (conserto 2): conferente no fim: a resposta traz nome ou dado de outro cliente?
     let conferente = null;
     if (t.cliente && t.estado !== 'cancelada' && !insistir && !retentar && !empurrado) {
@@ -741,12 +747,15 @@ export class ParteDoPC {
     }
     // Como a continuação por limite: fica "fila" e entregue = 0, então segura a vez da tela (não libera nem avisa).
     if (insistir) {
+      const perg = estado === 'pergunta';
       t.insistiu = Date.now();
       t.estado = 'fila';
-      t.progresso = (t.progresso || []).concat('Disse que não conseguiu: pedi para tentar mais 2 caminhos antes de entregar (uma vez só).').slice(-PC_MAX_LINHAS);
+      t.progresso = (t.progresso || []).concat(perg ? 'Perguntou onde está algo: pedi para procurar sozinho antes de perguntar (uma vez só).'
+        : 'Disse que não conseguiu: pedi para tentar mais 2 caminhos antes de entregar (uma vez só).').slice(-PC_MAX_LINHAS);
+      if (perg) await this.apagarToques(t.id);   // botões de uma pergunta anterior desta tarefa não valem mais
       await this.gravarTarefas(lista);
       await this.anotarProblema('insistiu', t);
-      await this.entregar(pc.id, this.itemContinuar(t, TEXTO_INSISTIR));
+      await this.entregar(pc.id, this.itemContinuar(t, perg ? TEXTO_INSISTIR_PERGUNTA : TEXTO_INSISTIR));
       return json({ ok: true, insistiu: true });
     }
     // 18/12: entregou "aguardando" algo de fora (e ainda há volta): a revisão fica para a entrega final.
@@ -821,9 +830,16 @@ export class ParteDoPC {
 
   // 18/12: insistir só em feita/erro que desistiu, com sessão, 1 vez; nunca em pausa/cedeu/revisor/cancelada,
   // editor, manutenção ou com sem_insistir (pedido do Leonardo para aceitar o "não dá" de primeira).
+  // Revisor R (R9): também pergunta "não achei, onde está?", se não tem dinheiro, nada perigoso nem escolha dele.
   deveInsistir(t, estado, parouSozinha) {
-    if (!['feita', 'erro'].includes(estado) || !['feita', 'erro'].includes(t.estado)) return false;
+    const ok = ['feita', 'erro', 'pergunta'];
+    if (!ok.includes(estado) || !ok.includes(t.estado)) return false;
     if (parouSozinha || t.rev || t.cancelou || t.insistiu || !t.sessao || t.sem_insistir) return false;
+    if (t.estado === 'pergunta') {
+      const r = semAcento(t.resposta);
+      if (temDinheiro(t.texto + '\n' + (t.resposta || '')) || TOQUE_PERIGO.test(semAcento(t.texto)) || TOQUE_PERIGO.test(r)) return false;
+      if (ESCOLHA_DELE.test(r) || pareceEsperando(t.resposta)) return false;
+    }
     // Revisor 24P (bug 3): "não foi possível ainda: aguardando análise" é espera de fora → a volta sozinha cuida
     // (insistir aqui podia subir o anúncio de novo, duplicado).
     if (t.estado === 'feita' && pareceEsperando(t.resposta) && this.podeVoltar(t)) return false;   // (erro não volta: insiste)
@@ -1419,6 +1435,14 @@ export class ParteDoPC {
       if (['fila', 'rodando'].includes(t.estado)) return { erro: 'Essa tarefa ainda está rodando. Espere acabar ou cancele.' };
       if (t.estado === 'cancelada') return { erro: 'Essa tarefa foi cancelada e não volta a rodar. Se o Leonardo quiser, mande uma tarefa nova.' };
       if (!(await this.pcs()).some(p => p.id === (t.pc || 'pc1'))) return { erro: 'O PC dessa tarefa não está mais ligado ao conector.' };
+      // Revisor R (R8): o conferente da tarefa nova vale também para a resposta / pedido a mais.
+      if (t.cliente && a.cliente_confirmado !== true && a.cliente_confirmado !== 'true') {
+        const outros = deOutros(await fichas(this.s), texto, t.cliente);
+        if (outros.length) {
+          await this.anotarProblema('cliente_misturado', t);
+          return { erro: 'Não mandei (conferente): a tarefa é da ' + t.cliente + ' mas traz dado de outro cliente: ' + outros.map(o => o.cliente + ' (' + o.achou + ')').join('; ') + '. Confira com o Leonardo. Se estiver certo, mande de novo com cliente_confirmado = true.' };
+        }
+      }
       const dono = await this.continuarComResposta(t, lista, texto);
       if (dono) return { ...(await this.resumoTarefa(t)), aviso: 'Resposta guardada. A tela desse PC está com outra tarefa (' + dono.id + '); esta continua sozinha quando a tela ficar livre.' };
       const fim = await this.esperarFim(t.id, PC_ESPERA_FERRAMENTA_MS);
@@ -1523,7 +1547,7 @@ export const PC_FERRAMENTAS = [
   { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC.', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, esquecer: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = tela/mouse/navegador; false = arquivos/terminal (editor: false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = gasta bem menos; padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = devolve o resultado do MESMO pedido neste PC nas últimas 12 h' }, pc_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou este PC para login de outro' }, cliente: { type: 'string', description: 'cliente da ficha ou "nenhum"' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' }, urgente: { type: 'boolean', description: 'true = fura a fila da tela (automático para pausar/desligar campanha); false desliga' }, sem_pausa: { type: 'boolean', description: 'não pausar quando gira em falso' }, sem_ceder: { type: 'boolean', description: 'não dar a vez na tela' }, sem_insistir: { type: 'boolean', description: 'aceita "não consegui" de primeira' }, sem_retentar: { type: 'boolean', description: 'erro passageiro não tenta de novo' }, sem_empurrao: { type: 'boolean', description: 'parada só avisa, sem empurrão' }, sem_voltar: { type: 'boolean', description: 'não volta para conferir o que ficou aguardando' }, sem_receita: { type: 'boolean', description: 'não usa nem guarda receita' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (automático para cliente/dinheiro); false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: 'ver_tarefa_pc', description: 'Estado de uma tarefa (pelo id). Rodando: espera até 45 s pelo fim e responde curto com a previsão.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, completo: { type: 'boolean', description: 'resposta e andamento inteiros' }, esperar: { type: 'boolean', description: 'false = não espera' } }, additionalProperties: true }, annotations: { readOnlyHint: true } },
-  { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela). Diga o id OU o número da pergunta (P1, P2…).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, numero: { type: 'string', description: 'número da pergunta, ex.: "P2" (o do aviso no celular e do perguntas_pc)' }, texto: { type: 'string' } }, required: ['texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela). Diga o id OU o número da pergunta (P1, P2…).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, numero: { type: 'string', description: 'número da pergunta, ex.: "P2" (o do aviso no celular e do perguntas_pc)' }, texto: { type: 'string' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' } }, required: ['texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'cancelar_tarefa_pc', description: 'Para a tarefa do id dado (só a que o Leonardo pediu para parar).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'listar_tarefas_pc', description: 'Últimas tarefas dos PCs (ou de um), com estado.', inputSchema: { type: 'object', properties: { quantas: { type: 'number' }, pc: campoPc }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'ficha_cliente', description: 'Ficha por cliente (objetivo, contas, PC/navegador, endereço, regras) guardada só no servidor. Sem cliente: lista. Com cliente: lê. Com texto/apelidos/sinais: salva. Os sinais (endereço, CEP, telefone, Perfil do Google, id de conta, site) são o que o conferente procura nas tarefas de OUTRO cliente.', inputSchema: { type: 'object', properties: { cliente: { type: 'string' }, texto: { type: 'string', description: 'até 2500 letras' }, apelidos: { type: 'array', items: { type: 'string' } }, sinais: { type: 'array', items: { type: 'string' } }, apagar: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
