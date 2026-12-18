@@ -81,6 +81,21 @@ const TEXTO_INSISTIR = 'Antes de dizer que não dá: tente mais 2 caminhos DIFER
 // Revisor R (R9): "não achei, onde está?" vinha como pergunta direto para ele. Agora procura sozinho antes (1 vez).
 const TEXTO_INSISTIR_PERGUNTA = 'Antes de perguntar ao Leonardo, procure sozinho: ficha do cliente, pastas do cliente, histórico de tarefas e os 3 ' +
   'caminhos diferentes. Só pergunte se os 3 falharem, dizendo o que tentou. Não publique, apague, pague, envie nem troque nada sem o Leonardo.';
+// 28Z (18/12, ~14 reclamações): "conta restrita", "não existe", "não encontrei" afirmados errado. Feita com conclusão
+// negativa (ou alerta grave) sem prova de que conferiu de mais de um jeito → UMA continuação pedindo para conferir.
+// CONFERIR_NEGATIVO.ligado = false desliga; sem_conferir = true na tarefa também.
+export const CONFERIR_NEGATIVO = { ligado: true, CABECA: 400 };
+const NEGATIVO = /\bnao (encontr\w*|achei|achou|achamos|localiz\w*|exist\w*|tem\b|ha\b|aparec\w*|consta\w*|esta (aparecendo|disponivel|la))|\bnenhum\w*|\binexistente|\b(restrit|bloquead|desativad|suspens|reprovad|banid|desabilitad)[ao]s?\b|\bsem (acesso|permiss)/;
+// "nenhum erro", "não encontrei nenhum problema", "sem falhas", "não há pendências" = negativo BOM (não confere).
+const NEGATIVO_BOM = /\b(nenhum|nenhuma|sem|nao (ha|tem|encontrei|achei|houve|teve|deu|apareceu|aparece|vi|existe|existem)( (nenhum|nenhuma|qualquer))?) (\w+ )?(erros?|problemas?|falhas?|pendencias?|bugs?|alertas?|avisos?|reclamac\w+|restric\w+|bloqueios?|divergenc\w+|inconsistenc\w+|conflitos?|duplicad\w+|mistura)\b/g;
+const PROVA_CONFERIU = /\bprint|captura de tela|screenshot|\b(conferi|procurei|busquei|pesquisei|olhei|verifiquei|chequei|tentei) (tambem|de novo|novamente|em|no|na|nos|nas|pel[oa]s?|por|outr)|recarreguei|\bde (2|3|dois|tres|outros? \w+) (jeitos|caminhos|formas|maneiras)|\bem (2|3|dois|tres) (lugares|telas|abas)|\b1\)[^\n]{0,200}\b2\)/;
+export function negativoSemProva(resposta) {
+  const r = semAcento(String(resposta || '').split(/\n\s*COMO FIZ:/i)[0]);
+  const cabeca = r.slice(0, CONFERIR_NEGATIVO.CABECA).replace(NEGATIVO_BOM, ' ');
+  return NEGATIVO.test(cabeca) && !PROVA_CONFERIU.test(r);
+}
+const TEXTO_CONFERIR = 'Antes de concluir, confira de outros 2 jeitos (outra busca, outra tela, recarregar) e diga onde olhou; se confirmar, ' +
+  'mande print como prova. Não publique, apague, pague, envie nem troque nada. Seja direto.';
 // Revisor V (V1): em pergunta, insistir SÓ quando é "onde está / qual pasta / qual arquivo / qual link / em que lugar";
 // nunca em pergunta que pede licença para mexer, com opções Sim/Não, nem em tarefa urgente.
 const PERG_ONDE = /\bonde (esta|estao|fica|ficam|ele|ela|eles|elas|encontro|acho|salv|guard)|\b(qual|quais|em qual|em que|que) (a |o )?(pasta|pastas|arquivo|arquivos|link|links|lugar|caminho|diretorio)\b|\bem que lugar\b/;
@@ -812,6 +827,16 @@ export class ParteDoPC {
       await this.entregar(pc.id, this.itemContinuar(t, perg ? TEXTO_INSISTIR_PERGUNTA : TEXTO_INSISTIR));
       return json({ ok: true, insistiu: true });
     }
+    // 28Z: feita com conclusão negativa/alerta grave sem prova → confere de outros 2 jeitos (uma vez), antes da revisão.
+    if (this.deveConferir(t, estado, pausou || cedeu || empurrado)) {
+      t.conferiuNegativo = Date.now();
+      t.estado = 'fila';
+      t.progresso = (t.progresso || []).concat('Concluiu algo negativo sem prova: pedi para conferir de outros 2 jeitos (uma vez só).').slice(-PC_MAX_LINHAS);
+      await this.gravarTarefas(lista);
+      await this.anotarProblema('conferir_negativo', t);
+      await this.entregar(pc.id, this.itemContinuar(t, TEXTO_CONFERIR));
+      return json({ ok: true, conferindo: true });
+    }
     // 18/12: entregou "aguardando" algo de fora (e ainda há volta): a revisão fica para a entrega final.
     const espera = t.estado === 'feita' && !t.rev && this.podeVoltar(t) && pareceEsperando(t.resposta);
     const aindaVolta = espera && (!t.voltar || t.voltar.vezes < VIGIA.VOLTAR_MIN.length);
@@ -901,6 +926,18 @@ export class ParteDoPC {
     if (t.estado === 'feita' && pareceEsperando(t.resposta) && this.podeVoltar(t)) return false;   // (erro não volta: insiste)
     if (t.pasta === 'editor' || t.tipo === 'manutencao' || t.tipo === 'video') return false;
     return desistiu(t.resposta);
+  }
+
+  // 28Z: conferir o negativo só em feita, com sessão, 1 vez; nunca depois do insistir, na revisão, editor, vídeo,
+  // manutenção, arquivo que só lista, parada do Leonardo (senha etc.), espera de fora, sem_conferir/sem_insistir/sem_ceder/sem_pausa.
+  deveConferir(t, estado, parouSozinha) {
+    if (!CONFERIR_NEGATIVO.ligado || estado !== 'feita' || t.estado !== 'feita') return false;
+    if (parouSozinha || t.rev || t.cancelou || t.insistiu || t.conferiuNegativo || !t.sessao) return false;
+    if (t.sem_conferir || t.sem_insistir || t.sem_ceder || t.sem_pausa) return false;
+    if (t.pasta === 'editor' || t.tipo === 'manutencao' || t.tipo === 'video') return false;
+    if (t.tipo === 'arquivos' && /\blist(a|e|ar|em|agem)\b/.test(semAcento(t.texto))) return false;
+    if (DO_LEONARDO.test(semAcento(t.resposta)) || (pareceEsperando(t.resposta) && this.podeVoltar(t))) return false;
+    return negativoSemProva(t.resposta);
   }
 
   // 18/12: retentar só erro que parece passageiro, 1 vez; nunca em pausa/cedeu/revisor/cancelada, urgente que já
@@ -1173,6 +1210,7 @@ export class ParteDoPC {
     if (t.rev) r.revisando = 'Revisão ' + t.rev.revisoes + ' de ' + REVISOR.MAX_REVISOES + (t.rev.fase === 'corrigir' ? ' (corrigindo)' : '');
     if (t.limite_min) r.limite_min = t.limite_min;
     if (t.aguardando) r.esperando_tela = 'Esperando a tela deste PC ficar livre (outra tarefa está usando a tela). Começa sozinha.';
+    if (t.conferiuNegativo && t.estado === 'feita' && !t.rev) r.conferido = true;   // 28Z: passou pela segunda volta (conferiu o negativo)
     if (t.retentou) r.retentou = 'Deu um erro passageiro às ' + hora(t.retentou) + ' (' + curto(t.erroPassageiro, 120) + ') e tentou de novo sozinho uma vez.';
     // 18/12: entregue "aguardando" algo de fora: quando o servidor confere de novo sozinho.
     if (t.voltar && t.voltar.em) { r.volta_em = hora(t.voltar.em); r.volta = 'Confere sozinho de novo na mesma sessão (volta ' + t.voltar.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + '): ' + t.voltar.oque; }
@@ -1453,6 +1491,7 @@ export class ParteDoPC {
       if (a.sem_ceder === true || a.sem_ceder === 'true') t.sem_ceder = true;   // 18/12: nunca dá a vez por tempo (vez justa)
       if (a.sem_insistir === true || a.sem_insistir === 'true' || /sem_insistir/i.test(texto)) t.sem_insistir = true;   // 18/12
       if (a.sem_retentar === true || a.sem_retentar === 'true' || /sem_retentar/i.test(texto)) t.sem_retentar = true;   // 18/12
+      if (a.sem_conferir === true || a.sem_conferir === 'true' || /sem_conferir/i.test(texto)) t.sem_conferir = true;   // 28Z
       if (a.sem_voltar === true || a.sem_voltar === 'true') t.sem_voltar = true;   // 18/12: não conferir sozinho depois
       if (a.sem_empurrao === true || a.sem_empurrao === 'true') t.sem_empurrao = true;   // 18/12: parada só avisa (sem empurrão)
       if (this.usaTela(t) && ehUrgente(a, texto)) t.urgente = true;

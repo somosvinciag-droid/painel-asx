@@ -2084,5 +2084,54 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     off = base;
   }
 }
+{ // 28Z (18/12) conferir antes de afirmar: feita negativa ("conta restrita", "não encontrei") sem prova confere 1 vez
+  const { CONFERIR_NEGATIVO, negativoSemProva, PC_INSTRUCOES } = await import('../src/pc.js');
+  const S = 'sessao-z-000001';
+  const fimZ = (P, k, id, resposta, extra = { sessao: S }) => P.rota(req({ id, estado: 'feita', resposta, ...extra }, k), '/pc/resultado', U);
+  async function rodar(pedido, resposta, extraT = {}, extraR) {
+    const P = await setup();
+    const a = await T(P, { texto: pedido, pc: L, tela: true, revisar: false, ...extraT });
+    await poll(P, a.pc === G ? K2 : K1);
+    const r = await fimZ(P, K1, a.id, resposta, extraR);
+    const itens = (await poll(P, K1, { ids: [] })).o.tarefas || [];
+    return { P, a, r: r.o, t: (await P.tarefas()).find(x => x.id === a.id), it: itens.find(i => i.id === a.id) };
+  }
+  conf('28Z sinal: restrita / não encontrei / não existe / sem permissão = negativo sem prova',
+    ['A conta de anúncios está restrita.', 'Não encontrei a campanha do mel.', 'Esse catálogo não existe no Gerenciador.', 'Fiquei sem permissão na página.'].every(negativoSemProva));
+  conf('28Z sinal: "nenhum erro encontrado", "não encontrei nenhum problema", "sem falhas" não contam',
+    !['Pronto. Nenhum erro encontrado no site.', 'Conferi o checkout: não encontrei nenhum problema.', 'Rodei os testes, sem falhas.', 'Pronto, renomeei 12 arquivos.'].some(negativoSemProva));
+  conf('28Z sinal: "conferi também em", "procurei em", print = tem prova',
+    !['A conta está restrita. Conferi também em Configurações da conta e no Suporte.', 'Não encontrei a campanha. Procurei na busca e no filtro de arquivadas.', 'A conta está restrita, mandei print.'].some(negativoSemProva));
+  conf('28Z ligado por constante', CONFERIR_NEGATIVO.ligado === true);
+  { const x = await rodar('Abra o Meta da loja e veja se a conta de anúncios está ok', 'A conta de anúncios está restrita.');
+    conf('28Z "conta restrita" sem prova: volta UMA vez na mesma sessão (não entrega)',
+      x.r.conferindo && x.t.estado === 'fila' && x.t.conferiuNegativo && x.it && x.it.tipo === 'continuar' && x.it.sessao === S && /confira de outros 2 jeitos/.test(x.it.texto) && /print como prova/.test(x.it.texto), { r: x.r, t: x.t.estado, it: x.it });
+    conf('28Z a continuação não manda publicar/apagar/pagar', /Não publique, apague, pague, envie nem troque nada/.test(x.it.texto), x.it.texto);
+    const r2 = await fimZ(x.P, K1, x.a.id, 'Continua restrita: o aviso aparece de novo.');
+    const v = await ver(x.P, x.a.id);
+    conf('28Z segunda resposta negativa: vira feita (não volta de novo) e leva conferido: true', !r2.o.conferindo && v.estado === 'feita' && v.conferido === true, { r: r2.o, v }); }
+  { const x = await rodar('Abra o Meta da loja e veja se a conta de anúncios está ok', 'A conta está restrita. Conferi também em Qualidade da conta e recarreguei a página.');
+    conf('28Z com "conferi também em": não volta', !x.r.conferindo && x.t.estado === 'feita' && !(await ver(x.P, x.a.id)).conferido, x.r); }
+  { const x = await rodar('Confira o site da loja', 'Pronto. Nenhum erro encontrado no checkout.');
+    conf('28Z "nenhum erro encontrado": não volta', !x.r.conferindo && x.t.estado === 'feita', x.r); }
+  { const P = await setup();
+    const e = await T(P, { texto: 'corta o video', pc: L, onde: 'editor' });
+    await poll(P, K1);
+    const r = await fimZ(P, K1, e.id, 'O bruto não existe na pasta.');
+    conf('28Z editor: não volta', !r.o.conferindo && (await ver(P, e.id)).estado === 'feita', r.o); }
+  { const x = await rodar('liste os arquivos da pasta x', 'Não tem nenhum vídeo na pasta.', { tela: false });
+    conf('28Z arquivo que só lista: não volta', !x.r.conferindo && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('Abra o Meta e veja a conta', 'A conta está bloqueada.', { sem_conferir: true });
+    conf('28Z sem_conferir = true desliga', !x.r.conferindo && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('Abra o Meta e veja a conta', 'A conta está bloqueada.', {}, {});
+    conf('28Z sem sessão: não volta (entrega)', !x.r.conferindo && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('Abra o Meta e veja a conta', 'Não encontrei a campanha: a página pede a senha.');
+    conf('28Z parada do Leonardo (senha): não volta', !x.r.conferindo && x.t.estado === 'feita', x.r); }
+  { CONFERIR_NEGATIVO.ligado = false;
+    const x = await rodar('Abra o Meta e veja a conta', 'A conta está suspensa.');
+    CONFERIR_NEGATIVO.ligado = true;
+    conf('28Z CONFERIR_NEGATIVO.ligado = false desliga', !x.r.conferindo && x.t.estado === 'feita', x.r); }
+  conf('28Z PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
