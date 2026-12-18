@@ -284,7 +284,23 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // depois a cada PERG_CADA_MS, no máximo PERG_MAX por pergunta (fora o da manhã). Encerrar (24 h) só acordado e 1 h
   // depois do "último aviso". Pergunta com dinheiro segue os 30 min. PERG_ACORDADO = false volta ao de antes (15 min,
   // 2 h, encerra com 24 h a qualquer hora).
-  PERG_ACORDADO: true, PERG_MANHA: 7, PERG_NOITE: 23, PERG_CADA_MS: 3 * 3600e3, PERG_MAX: 4, PERG_ULTIMO_MS: 3600e3 };
+  PERG_ACORDADO: true, PERG_MANHA: 7, PERG_NOITE: 23, PERG_CADA_MS: 3 * 3600e3, PERG_MAX: 4, PERG_ULTIMO_MS: 3600e3,
+  // 25T (fila sem vaga invisível): PC sem vaga (o agente diz livres = 0) com tarefa entregue esperando vaga há mais de
+  // 15 min → UM aviso por PC (no máximo 1 a cada 60 min), as que ocupam vaga sem passo novo são empurradas com metade
+  // do limite, e na entrega as continuações e urgentes vão na frente. Nunca muda tarefa de PC. Desligar: PC_CHEIO = false.
+  PC_CHEIO: true, PC_CHEIO_MS: 15 * 60e3, PC_CHEIO_REPETE_MS: 60 * 60e3 };
+
+// 25T: entregue ao PC e ainda não começou (esperando vaga no agente). Fila da tela (aguardando) não entra.
+export function esperandoVaga(t) { return t.estado === 'fila' && !!t.entregue && !t.comecou && !t.aguardando; }
+// As que esperam vaga num PC, da mais velha para a mais nova.
+export function filaVaga(lista, pcId) {
+  return lista.filter(t => (t.pc || 'pc1') === pcId && esperandoVaga(t)).sort((a, b) => (a.criado || 0) - (b.criado || 0));
+}
+// O agente disse há pouco que não tem vaga (agente antigo, sem o campo livres: nunca).
+export function pcCheio(info, agora = Date.now()) {
+  return VIGIA.PC_CHEIO !== false && !!info && typeof info.livres === 'number' && info.livres <= 0 &&
+    agora - (info.recebido || 0) < VIGIA.OFFLINE_MS;
+}
 
 export function textoEmpurrao(min) {
   return 'Você ficou ' + min + ' min sem passo novo. Pare o que está tentando, mude de caminho (outro botão, outra página, outro jeito) e siga. ' +
@@ -461,6 +477,18 @@ export async function vigiar(P, agora = Date.now()) {
   }
   if (mudouLista) await P.gravarTarefas(lista);
 
+  // 25T: PCs sem vaga com tarefa esperando vaga (e as vagas dos outros, só para informar).
+  const cheios = {}, vagas = {};
+  if (VIGIA.PC_CHEIO !== false) {
+    for (const pc of pcs) {
+      const info = await s.get('pcInfo:' + pc.id);
+      if (info && typeof info.livres === 'number' && info.livres > 0 && agora - (info.recebido || 0) < VIGIA.OFFLINE_MS) vagas[pc.id] = info.livres;
+      if (!pcCheio(info, agora)) continue;
+      const fila = filaVaga(lista, pc.id);
+      if (fila.length) cheios[pc.id] = { info, fila };
+    }
+  }
+
   // 1b) 18/12: tarefa rodando sem passo novo (travada ou num comando que não acaba) → aviso na hora, uma vez por parada.
   // 18/12 (empurrão): antes do aviso, se dá, pede UMA vez à própria tarefa que mude de caminho (P.empurrar); o aviso
   // só sai se, depois de mais metade do limite, ainda não houver passo novo.
@@ -480,7 +508,9 @@ export async function vigiar(P, agora = Date.now()) {
       travadas.push(t);
       continue;
     }
-    if (agora - ultimo < lim || v.trav[t.id] === ultimo) continue;
+    // 25T: com fila esperando vaga no PC, a que ocupa vaga sem passo novo é empurrada com metade do limite.
+    const cedo = !!cheios[t.pc || 'pc1'] && t.tipo !== 'manutencao' && P.podeEmpurrar && P.podeEmpurrar(t);
+    if (agora - ultimo < (cedo ? lim / 2 : lim) || v.trav[t.id] === ultimo) continue;
     v.trav[t.id] = ultimo;
     if (P.podeEmpurrar && P.podeEmpurrar(t)) { P.marcarEmpurrao(t, agora, ultimo); empurradas.push(t); continue; }
     travadas.push(t);
@@ -524,6 +554,20 @@ export async function vigiar(P, agora = Date.now()) {
       avisos.push({ titulo: 'Vez na tela', opcoes: { tarefa: dono.id }, texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
     }
     if (mudouVez) await P.gravarTarefas(lista);
+  }
+
+  // 1d) 25T: PC cheio com tarefa esperando vaga há mais de 15 min → um aviso por PC (no máximo 1 a cada 60 min).
+  v.cheio = v.cheio || {};
+  for (const [id, c] of Object.entries(cheios)) {
+    const velha = Math.min(...c.fila.map(t => t.entregue));
+    if (agora - velha < VIGIA.PC_CHEIO_MS || agora - (v.cheio[id] || 0) < VIGIA.PC_CHEIO_REPETE_MS) continue;
+    v.cheio[id] = agora;
+    const rod = typeof c.info.rodando === 'number' ? c.info.rodando : lista.filter(t => (t.pc || 'pc1') === id && t.estado === 'rodando').length;
+    const outros = pcs.filter(p => p.id !== id && vagas[p.id]).map(p => nome(p.id) + ' tem ' + vagas[p.id] + (vagas[p.id] === 1 ? ' vaga' : ' vagas'));
+    feito.cheio = (feito.cheio || []).concat(id);
+    avisos.push({ titulo: nome(id) + ' cheio', opcoes: { seq: 'cheio-' + id },
+      texto: nome(id) + ' cheio: ' + rod + ' rodando, ' + c.fila.length + ' esperando (a mais velha há ' + idade(agora - velha) + ').' +
+        (outros.length ? '\n' + outros.join(' · ') + ' (só para saber: nenhuma tarefa muda de PC sozinha).' : '') });
   }
 
   // 2) PC que caiu com tarefa esperando por ele.

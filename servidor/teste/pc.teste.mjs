@@ -1556,5 +1556,108 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   }
   off = 0;
 }
+
+{ // 25T: fila sem vaga invisível (prova R10 do revisor R). PC cheio (livres = 0) com tarefa esperando vaga.
+  const { VIGIA } = await import('../src/esteira.js');
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  async function setupT() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { if (!/^Resumo/.test(titulo)) av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    return [P, av];
+  }
+  const cheio = { rodando: 10, livres: 0 };
+  { // R10: 3 h na fila do PC cheio → avisos (1 por hora), a tarefa nunca muda de PC
+    const [P, av] = await setupT();
+    const pc1 = (await P.pcs()).find(p => p.apelido === L).id;
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    await poll(P, K1, { ids: [], ...cheio });
+    let primeiro = null;
+    for (let m = 0; m < 180; m += 5) {
+      off += 5 * 60e3;
+      await poll(P, K1, { ids: [a.id], ...cheio }); await poll(P, K2, { ids: [], rodando: 0, livres: 10 });
+      await P.vigiar();
+      if (!primeiro && av.length) primeiro = m + 5;
+    }
+    const t = await tarefa(P, a.id);
+    const c = av.filter(x => /cheio/.test(x.titulo));
+    conf('25T R10: PC cheio com tarefa esperando vaga avisa (1 por hora, não mais)', c.length === 3 && c.length === av.length && primeiro >= 15 && primeiro <= 20, { n: av.length, primeiro, t: av.map(x => x.titulo) });
+    conf('25T aviso diz rodando, esperando, a mais velha e as vagas do outro PC', /^PC do Leonardo cheio: 10 rodando, 1 esperando \(a mais velha há \d+ min\)\./.test(c[0].texto) && /PC Gabriela tem 10 vagas/.test(c[0].texto), c[0].texto);
+    conf('25T aviso sai com seq pc-cheio-<id do PC>', c[0].opcoes && c[0].opcoes.seq === 'pc-cheio-' + pc1, c[0].opcoes);
+    conf('25T tarefa nunca muda de PC (continua na fila do PC do Leonardo)', t.estado === 'fila' && (t.pc || 'pc1') === pc1, { estado: t.estado, pc: t.pc });
+    const r = await ver(P, a.id);
+    conf('25T ver_tarefa_pc mostra a posição na fila', r.fila === 'posição na fila: 1 de 1 (PC sem vaga)', r);
+    off = 0;
+  }
+  { // agente antigo (sem livres) e VIGIA.PC_CHEIO = false: nada muda
+    for (const caso of ['antigo', 'desligado']) {
+      const [P, av] = await setupT();
+      if (caso === 'desligado') VIGIA.PC_CHEIO = false;
+      const a = await T(P, { texto: 'Renomeie os arquivos da pasta Y', pc: L, tela: false });
+      const corpo = caso === 'antigo' ? { rodando: 10 } : cheio;
+      await poll(P, K1, { ids: [], ...corpo });
+      for (let m = 0; m < 60; m += 5) { off += 5 * 60e3; await poll(P, K1, { ids: [a.id], ...corpo }); await P.vigiar(); }
+      const r = await ver(P, a.id);
+      conf('25T ' + (caso === 'antigo' ? 'agente antigo sem livres' : 'PC_CHEIO = false') + ': sem aviso e sem posição', av.length === 0 && !r.fila, { av, fila: r.fila });
+      VIGIA.PC_CHEIO = true; off = 0;
+    }
+  }
+  { // posição N de M (a mais velha é a 1) e tarefa_no_pc também mostra
+    const [P] = await setupT();
+    const a = await T(P, { texto: 'Copie a pasta A', pc: L, tela: false });
+    await poll(P, K1, { ids: [], ...cheio });
+    const b = await T(P, { texto: 'Copie a pasta B', pc: L, tela: false });
+    await poll(P, K1, { ids: [a.id], ...cheio });
+    const ra = await ver(P, a.id), rb = await ver(P, b.id);
+    conf('25T posição na fila: 1 de 2 e 2 de 2', /^posição na fila: 1 de 2/.test(ra.fila) && /^posição na fila: 2 de 2/.test(rb.fila), [ra.fila, rb.fila]);
+    // nova tarefa com o PC esperando (long poll): a resposta do tarefa_no_pc já diz a posição
+    const espera = poll(P, K1, { ids: [a.id, b.id], ...cheio });
+    await new Promise(r => setTimeout(r, 5));
+    const c = await T(P, { texto: 'Copie a pasta C', pc: L, tela: false });
+    await espera;
+    conf('25T tarefa_no_pc mostra a posição quando o PC está sem vaga', /^posição na fila: 3 de 3/.test(c.fila || ''), c);
+    await and(P, K1, a.id);   // a começou (pegou vaga): sai da fila
+    const rb2 = await ver(P, b.id);
+    conf('25T a que começou sai da fila (a outra sobe)', /^posição na fila: 1 de 2/.test(rb2.fila) && !(await ver(P, a.id)).fila, rb2.fila);
+  }
+  { // empurrão mais cedo (metade do limite) só com fila esperando vaga; manutenção fica fora
+    const S = 'sessao-cheio-00001';
+    const passoS = (P, id) => P.rota(req({ id, linha: 'abrindo a pasta', sessao: S }, K1), '/pc/andamento', U);
+    for (const comFila of [true, false]) {
+      const [P] = await setupT();
+      const a = await T(P, { texto: 'Organize os arquivos da pasta Z', pc: L, tela: false, revisar: false });
+      await poll(P, K1, { ids: [], rodando: 10, livres: comFila ? 0 : 3 });
+      await passoS(P, a.id);
+      const b = await T(P, { texto: 'Liste os arquivos da pasta W', pc: L, tela: false });
+      await poll(P, K1, { ids: [a.id], rodando: 10, livres: comFila ? 0 : 3 });
+      const lim = (await import('../src/esteira.js')).limiteTravou(await tarefa(P, a.id));
+      off += lim / 2 + 60e3;
+      await poll(P, K1, { ids: [a.id, b.id], rodando: 10, livres: comFila ? 0 : 3 });
+      const v = await P.vigiar();
+      const emp = (v.empurradas || []).includes(a.id);
+      conf('25T ' + (comFila ? 'com fila: empurra na metade do limite' : 'sem fila: na metade do limite ainda não empurra'), emp === comFila, v);
+      off = 0;
+    }
+  }
+  { // na entrega, a continuação (resposta dele) vai na frente da tarefa nova de arquivos
+    const [P] = await setupT();
+    const a = await T(P, { texto: 'Organize as fotos da pasta K', pc: L, tela: false, revisar: false });
+    await poll(P, K1, { ids: [], ...cheio });
+    await P.rota(req({ id: a.id, estado: 'pergunta', resposta: 'Qual pasta? 1) K1 2) K2', sessao: 'sessao-ordem-0001' }, K1), '/pc/resultado', U);
+    const b = await T(P, { texto: 'Liste os arquivos da pasta N', pc: L, tela: false });
+    await F(P, 'responder_tarefa_pc', { id: a.id, texto: 'K1' });
+    const r = await poll(P, K1, { ids: [], ...cheio });
+    conf('25T entrega: continuação da resposta vai na frente da nova', ids(r).join(',') === 'continuar:' + a.id + ',nova:' + b.id, ids(r));
+    VIGIA.PC_CHEIO = false;
+    const a2 = await T(P, { texto: 'Organize as fotos da pasta Q', pc: L, tela: false, revisar: false });
+    await poll(P, K1, { ids: [], ...cheio });
+    await P.rota(req({ id: a2.id, estado: 'pergunta', resposta: 'Qual? 1) Q1 2) Q2', sessao: 'sessao-ordem-0002' }, K1), '/pc/resultado', U);
+    const b2 = await T(P, { texto: 'Liste os arquivos da pasta M', pc: L, tela: false });
+    await F(P, 'responder_tarefa_pc', { id: a2.id, texto: 'Q1' });
+    const r2 = await poll(P, K1, { ids: [], ...cheio });
+    conf('25T PC_CHEIO = false: ordem de chegada (como antes)', ids(r2).join(',') === 'nova:' + b2.id + ',continuar:' + a2.id, ids(r2));
+    VIGIA.PC_CHEIO = true;
+  }
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

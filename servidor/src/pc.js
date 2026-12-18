@@ -56,7 +56,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
+import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -230,7 +230,7 @@ export class ParteDoPC {
     vistos[h] = agora;
     await this.s.put(k, vistos);   // marca antes de mandar: dois avisos iguais ao mesmo tempo não saem os dois
     if (NTFY_SEQ.ligado !== false) {
-      const seq = o.tarefa ? seqNtfy(o.tarefa) : o.pc ? seqNtfy('agente-' + o.pc) : '';
+      const seq = o.tarefa ? seqNtfy(o.tarefa) : o.pc ? seqNtfy('agente-' + o.pc) : o.seq ? seqNtfy(o.seq) : '';   // 25T: { seq } livre
       if (seq) extra.seq = seq;
     }
     if (o.prioridade) extra.prioridade = o.prioridade;
@@ -546,9 +546,21 @@ export class ParteDoPC {
     if (!fila.length) return [];
     await this.s.put(k, []);
     const agora = Date.now();
-    const bons = fila.filter(x => agora - x.criado < PC_GUARDADA_MS);
+    let bons = fila.filter(x => agora - x.criado < PC_GUARDADA_MS);
     await this.marcarEntregues(bons, fila.filter(x => !bons.includes(x)));
+    if (VIGIA.PC_CHEIO !== false && bons.length > 1) bons = await this.ordenarEntrega(bons);
     return bons;
+  }
+
+  // 25T: na mesma entrega, continuações (resposta dele, tarefa já começada) e urgentes vão na frente das novas.
+  // Item cujo id aparece mais de uma vez (ex.: cancelar + continuar da mesma tarefa) fica onde está.
+  async ordenarEntrega(itens) {
+    const lista = await this.tarefas();
+    const n = {};
+    for (const x of itens) n[x.id] = (n[x.id] || 0) + 1;
+    const frente = x => n[x.id] === 1 && x.tipo !== 'cancelar' &&
+      (x.tipo === 'continuar' || !!(lista.find(t => t.id === x.id) || {}).urgente);
+    return itens.filter(frente).concat(itens.filter(x => !frente(x)));
   }
 
   // Anota a hora da entrega (para reentregar se o PC disser que não recebeu) e fecha as que venceram guardadas.
@@ -1056,6 +1068,12 @@ export class ParteDoPC {
       if (t.receitaUsada) m.receita = 'Usou ' + t.receitaUsada.n + ' receita(s) de "' + t.receitaUsada.chave + '" (como deu certo antes neste PC).';
       if (t.rev) m.revisando = 'Revisão ' + t.rev.revisoes + ' de ' + REVISOR.MAX_REVISOES + (t.rev.fase === 'corrigir' ? ' (corrigindo)' : '');
       if (t.aguardando) m.esperando_tela = true;
+      // 25T: PC sem vaga e esta esperando vaga → posição na fila (a mais velha é a 1).
+      if (esperandoVaga(t) && pcCheio(await this.s.get('pcInfo:' + (t.pc || 'pc1')))) {
+        const f = filaVaga(await this.tarefas(), t.pc || 'pc1');
+        const i = f.findIndex(x => x.id === t.id);
+        if (i >= 0) m.fila = 'posição na fila: ' + (i + 1) + ' de ' + f.length + ' (PC sem vaga)';
+      }
       if (t.retentou) m.retentou = 'Deu um erro passageiro e está tentando de novo sozinho (uma vez).';
       if (t.voltar) m.conferindo = 'Volta ' + t.voltar.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + ': conferindo se terminou: ' + curto(t.voltar.oque, 100);
       if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min; falta ~' + prev.falta_min + ' min';
