@@ -192,6 +192,68 @@ export function textoReceitas(lista) {
     '\n(É só uma dica: confira a tela antes de seguir; se mudou, tente outros caminhos.)';
 }
 
+// ---------------------------------------------------------------- o que melhorar (18/12, "melhoria contínua que se auto-pede")
+// O servidor anota sozinho o que deu errado com as tarefas (travou, erro, pergunta, login barrado…) com uma chave curta
+// (o lugar, ex. "meta:Herbomel", ou o tipo da tarefa) e junta numa lista curta para quem cuida do sistema ler (gasto_pc,
+// painel e uma linha no resumo das 22 h). Só o nome da ficha do cliente entra no texto. Desligar: PROBLEMAS = false.
+export const PROBLEMAS = true;
+export const PROBLEMAS_DIAS = 7, PROBLEMAS_MAX = 500;
+const NOMES_LUGAR = { 'google-ads': 'Google Ads', 'merchant-center': 'Merchant Center', 'meu-negocio': 'Google Meu Negócio', 'google-analytics': 'Google Analytics',
+  'loja-integrada': 'Loja Integrada', shopee: 'Shopee', 'tiktok-shop': 'TikTok Shop', 'mercado-livre': 'Mercado Livre', meta: 'Meta', cloudflare: 'Cloudflare',
+  clarity: 'Clarity', canva: 'Canva', 'google-drive': 'Google Drive' };
+const NOMES_TIPO = { tela: 'de tela', arquivos: 'de arquivos', leitura: 'de leitura de tela', video: 'de vídeo/editor', manutencao: 'de manutenção do PC' };
+// Chave curta: lugar (mesmo jeito das receitas, sem o cliente) ou tipo da tarefa; + ":" + nome da ficha quando há cliente.
+export function chaveProblema(t) {
+  const lugar = t.pasta === 'editor' ? null : (chaveReceita(t.texto || '') || null);
+  const base = lugar || (t.pasta === 'editor' ? 'video' : t.tipo || (t.tela === false ? 'arquivos' : 'tela'));
+  return t.cliente ? base + ':' + String(t.cliente).slice(0, 40) : base;
+}
+// "meta:Herbomel" → "em Meta (Herbomel)"; "tela" → "de tela"; "site:loja.com.br" → "em site loja.com.br".
+export function ondeProblema(chave) {
+  const p = String(chave || '').split(':');
+  let base, cli;
+  if (p[0] === 'site') { base = 'em site ' + (p[1] || ''); cli = p.slice(2).join(':'); }
+  else { base = NOMES_TIPO[p[0]] || 'em ' + (NOMES_LUGAR[p[0]] || p[0]); cli = p.slice(1).join(':'); }
+  return base + (cli ? ' (' + cli + ')' : '');
+}
+// Uma sugestão fixa por tipo: [o que acontece, o que fazer].
+export const SUGESTOES = {
+  travou: ['travam sem passo novo', 'revisar receita/caminho'],
+  empurrao: ['precisam de empurrão para mudar de caminho', 'revisar receita/caminho'],
+  erro: ['terminam com erro', 'ver a causa do erro e ajustar o pedido ou a receita'],
+  retentou: ['dão erro passageiro (rede ou site fora)', 'ver se o site ou a internet do PC está instável'],
+  insistiu: ['dizem "não consegui" de primeira', 'deixar o pedido mais claro ou guardar a receita'],
+  desistiu: ['não conseguem nem insistindo', 'ver o que falta para conseguir'],
+  pergunta: ['param com pergunta', 'pôr na ficha ou no pedido a resposta que se repete'],
+  login_outro_pc: ['são barradas pelo mapa de logins', 'conferir mapa de logins'],
+  cliente_misturado: ['fazem o conferente apitar (mistura de clientes)', 'revisar a ficha e os pedidos desse cliente'],
+  cedeu_vez: ['seguram a tela tempo demais', 'dividir em tarefas menores'],
+  pausou_repeticao: ['giram em falso e pausam sozinhas', 'revisar receita/caminho'],
+  voltou: ['terminam esperando algo de fora', 'pedir só depois que estiver pronto ou esperar menos']
+};
+// Os 5 mais frequentes dos últimos 7 dias (tipo + chave), do mais frequente para o menos.
+export function resumoProblemas(lista, agora = Date.now(), max = 5) {
+  if (!PROBLEMAS) return [];
+  const desde = agora - PROBLEMAS_DIAS * 86400e3;
+  const g = new Map();
+  for (const x of lista || []) {
+    if (!x || !(x.quando >= desde) || x.quando > agora) continue;
+    const k = x.tipo + '|' + x.chave;
+    const y = g.get(k) || { tipo: x.tipo, chave: x.chave, vezes: 0, ultimo: 0 };
+    y.vezes++; y.ultimo = Math.max(y.ultimo, x.quando);
+    g.set(k, y);
+  }
+  return [...g.values()].sort((a, b) => b.vezes - a.vezes || b.ultimo - a.ultimo).slice(0, max).map(y => {
+    const [oque, fazer] = SUGESTOES[y.tipo] || ['deram problema (' + y.tipo + ')', 'olhar com calma'];
+    return { tipo: y.tipo, chave: y.chave, vezes: y.vezes, texto: 'Tarefas ' + ondeProblema(y.chave) + ' ' + oque + ' (' + y.vezes + 'x): ' + fazer };
+  });
+}
+// Linha do resumo das 22 h: só itens com 3 ou mais, no máximo 2. '' = nada a dizer.
+export function linhaMelhorar(itens) {
+  const fortes = (itens || []).filter(x => x.vezes >= 3).slice(0, 2);
+  return fortes.length ? 'Para melhorar: ' + fortes.map(x => x.texto).join('; ') + '.' : '';
+}
+
 export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, DINHEIRO_MS: 30 * 60e3, DINHEIRO_MAX: 8, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
   // 18/12 (conserto 4): pausa sozinha a tarefa que gira em falso: 40 passos seguidos repetidos (linha genérica do
   // navegador, só "Usando ferramenta", conta meio passo, porque o agente não diz qual clique foi).
@@ -372,9 +434,11 @@ export async function vigiar(P, agora = Date.now()) {
     feito.empurradas = empurradas.map(t => t.id);
     await P.gravarTarefas(lista);
     for (const t of empurradas) await P.entregar(t.pc || 'pc1', { tipo: 'cancelar', id: t.id, criado: Date.now(), empurrao: true });
+    if (P.anotarProblema) for (const t of empurradas) await P.anotarProblema('empurrao', t);
   }
   if (travadas.length) {
     feito.travadas = travadas.map(t => t.id);
+    if (P.anotarProblema) for (const t of travadas) await P.anotarProblema('travou', t);
     const desde = t => t.empurrouEm && semPassoDesdeEmpurrao(t) ? (t.empurrouDe || t.empurrouEm) : (t.atualizado || t.criado);
     const tentou = travadas.some(semPassoDesdeEmpurrao);
     avisos.push({ titulo: travadas.length === 1 ? 'Tarefa sem passo novo' : travadas.length + ' tarefas sem passo novo', opcoes: umaSo(travadas),
@@ -400,6 +464,7 @@ export async function vigiar(P, agora = Date.now()) {
       dono.progresso = (dono.progresso || []).concat('Vai dar a vez na tela à tarefa ' + outra.id + ' (esperava há ' + idade(agora - (outra.paradoDesde || outra.criado)) + ') e continua sozinha depois.').slice(-40);
       mudouVez = true;
       feito.vez = (feito.vez || []).concat({ cedeu: dono.id, para: outra.id });
+      if (P.anotarProblema) await P.anotarProblema('cedeu_vez', dono);
       avisos.push({ titulo: 'Vez na tela', opcoes: { tarefa: dono.id }, texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
     }
     if (mudouVez) await P.gravarTarefas(lista);
@@ -459,10 +524,13 @@ export async function vigiar(P, agora = Date.now()) {
     }).filter(Boolean);
     feito.resumo = true;
     feito.prontas_hoje = prontas.length;
+    // 18/12 (o que melhorar): só quando algo se repetiu 3 vezes ou mais na semana (no máximo 2 itens).
+    const melhorar = P.problemas ? linhaMelhorar(resumoProblemas(await P.problemas(), agora)) : '';
+    if (melhorar) feito.melhorar = melhorar;
     avisos.push({ titulo: 'Resumo dos PCs hoje',
       texto: n + ' tarefas, US$ ' + custoHoje.toFixed(2) + ' (equivalente).' + (porPc.length ? '\n' + porPc.join(' · ') : '') +
         (porPcFeito.length ? '\n\n' + porPcFeito.join('\n\n') : '') + (erros ? '\n\n' + erros + ' com erro hoje.' : '') +
-        (esperando ? '\n' + esperando + ' esperando resposta sua.' : '\nNada esperando você.') });
+        (esperando ? '\n' + esperando + ' esperando resposta sua.' : '\nNada esperando você.') + (melhorar ? '\n\n' + melhorar : '') });
   }
 
   v.rodou = agora;
@@ -508,7 +576,8 @@ export async function dadosPainel(P, agora = Date.now()) {
     .sort((a, b) => b.custo - a.custo);
   const esperando = await P.esperandoVoce(lista, agora);
   const tempos = P.resumoTempos ? await P.resumoTempos(7, agora) : null;
-  return { pcs: out, esperando, clientes, tempos, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+  const melhorar = P.problemas ? resumoProblemas(await P.problemas(), agora) : [];
+  return { pcs: out, esperando, clientes, tempos, melhorar, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
 }
 
 export function painelHtml(d) {
@@ -545,6 +614,12 @@ export function painelHtml(d) {
     <p class="sub">Mediana: ${d.tempos.geral.trabalho_min} min trabalhando · ${d.tempos.geral.espera_min} min esperando a tela · ${esc(d.tempos.geral.ate_10_min)} em até 10 min</p>
     <ul>${d.tempos.por_tipo.map(x => '<li>' + esc(x.tipo) + ' <span class="q">' + x.tarefas + ' tarefas · ' + x.trabalho_min + ' min · espera ' + x.espera_min + ' min · ' + esc(x.ate_10_min) + ' até 10 min</span></li>').join('')}</ul>
   </section>` : '';
+  // 18/12: o que mais deu errado nos últimos 7 dias, com a sugestão fixa de cada tipo.
+  const mel = (d.melhorar || []).length ? `
+  <section class="pc">
+    <h2>O que melhorar (7 dias)</h2>
+    <ul>${d.melhorar.map(x => '<li>' + esc(x.texto) + '</li>').join('')}</ul>
+  </section>` : '';
   const pct = d.media7 > 0 ? ' (' + Math.round(d.hoje.custo / d.media7 * 100) + '% da média)' : '';
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
@@ -565,5 +640,6 @@ ${caixa}
 ${cli}
 ${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
 ${tm}
+${mel}
 </body></html>`;
 }

@@ -56,7 +56,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas } from './esteira.js';
+import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -344,6 +344,19 @@ export class ParteDoPC {
   }
 
   // 18/12 (receitas): por PC + chave (lugar + cliente), as últimas RECEITAS.GUARDAR entradas { quando, pedido, como_fiz }.
+  // 18/12 (melhoria contínua que se auto-pede): anota o que deu errado { quando, pc, tipo, chave, id } (7 dias, no
+  // máximo 500; os velhos saem). É só anotação: nunca lança erro. Desligar: PROBLEMAS = false em esteira.js.
+  async anotarProblema(tipo, t) {
+    try {
+      if (!PROBLEMAS || !t) return;
+      const agora = Date.now();
+      const l = ((await this.s.get('pcProblemas')) || []).filter(x => x && agora - x.quando < PROBLEMAS_DIAS * 86400e3);
+      l.push({ quando: agora, pc: t.pc || 'pc1', tipo: String(tipo), chave: chaveProblema(t), id: String(t.id || '') });
+      await this.s.put('pcProblemas', l.slice(-PROBLEMAS_MAX));
+    } catch (e) { /* só anotação */ }
+  }
+  async problemas() { try { return (await this.s.get('pcProblemas')) || []; } catch (e) { return []; } }
+
   async receitas() { return (await this.s.get('pcReceitas')) || {}; }
   async receitasPara(pcId, chave) {
     if (!RECEITAS.LIGADAS || !chave) return [];
@@ -579,6 +592,7 @@ export class ParteDoPC {
         if (t.estado === 'fila') t.estado = 'rodando';
         t.atualizado = Date.now();
         await this.gravarTarefas(lista);
+        await this.anotarProblema('pausou_repeticao', t);
         return json({ ok: true, cancelar: true });
       }
     }
@@ -660,6 +674,7 @@ export class ParteDoPC {
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Deu um erro passageiro: tentei de novo sozinho (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
+      await this.anotarProblema('retentou', t);
       await this.entregar(pc.id, t.sessao ? this.itemContinuar(t, textoRetentar(t.resposta)) : this.itemNova(t));
       return json({ ok: true, retentou: true });
     }
@@ -675,6 +690,7 @@ export class ParteDoPC {
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Disse que não conseguiu: pedi para tentar mais 2 caminhos antes de entregar (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
+      await this.anotarProblema('insistiu', t);
       await this.entregar(pc.id, this.itemContinuar(t, TEXTO_INSISTIR));
       return json({ ok: true, insistiu: true });
     }
@@ -705,8 +721,12 @@ export class ParteDoPC {
     }
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
+    // 18/12 (o que melhorar): erro, pergunta e "não consegui" mesmo depois de insistir.
+    if (t.estado === 'erro' || t.estado === 'pergunta') await this.anotarProblema(t.estado, t);
+    if (t.insistiu && ['feita', 'erro'].includes(t.estado) && desistiu(t.resposta)) await this.anotarProblema('desistiu', t);
     // 18/12 (receitas): feita de verdade (sem "aguardando" pendente, sem conferente apitando) → guarda como fez.
     if (t.estado === 'feita' && !(volta && volta.min) && !conferente) { try { await this.guardarReceita(pc.id, t); } catch (e) { /* sem receita */ } }
+    if (conferente) await this.anotarProblema('cliente_misturado', t);
     if (conferente) { try { await this.avisar(conferente + '\n' + t.texto.slice(0, 80) + ' (id ' + t.id + ')', 'Conferente: possível mistura de clientes'); } catch (e) { /* sem aviso */ } }
     // Aviso no celular (o mesmo canal ntfy do carro), se ele estiver configurado.
     if (t.estado === 'feita' || t.estado === 'pergunta' || t.estado === 'erro') {
@@ -809,6 +829,7 @@ export class ParteDoPC {
       t.atualizado = agora;
       t.progresso = (t.progresso || []).concat('Volta ' + v.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + ': conferindo se terminou o que estava esperando.').slice(-PC_MAX_LINHAS);
       ids.push(t.id);
+      await this.anotarProblema('voltou', t);
       const outros = lista.filter(x => x !== t);
       const dono = this.usaTela(t) ? await this.telaDe(id, outros) : null;
       const esperam = this.usaTela(t) && outros.some(x => (x.pc || 'pc1') === id && x.aguardando && x.estado === 'fila');
@@ -1220,6 +1241,7 @@ export class ParteDoPC {
       // Ficha conferida antes de sair: login de tela que fica em OUTRO PC volta para a conversa confirmar com ele.
       if (this.usaTela(t) && a.pc_confirmado !== true && a.pc_confirmado !== 'true') {
         const fora = conferirMapa(texto, pc, await this.pcs());
+        if (fora) await this.anotarProblema('login_outro_pc', t);
         if (fora && !fora.pc_certo) return { erro: 'Não mandei: o mapa de logins ainda não sabe em qual PC fica o login de ' + fora.assunto + '. Pergunte ao Leonardo em qual PC rodar. Se ele confirmar este PC, mande de novo com pc_confirmado = true.' };
         if (fora) return { erro: 'Não mandei: pelo mapa de logins, ' + fora.assunto + ' fica no "' + fora.pc_certo + '", não no "' + this.rotulo(pc) + '". Pergunte ao Leonardo em qual PC rodar. Se ele confirmar este PC, mande de novo com pc_confirmado = true. Não troque de PC sozinho.' };
       }
@@ -1246,6 +1268,7 @@ export class ParteDoPC {
         }
         if (ficha && mexe && a.cliente_confirmado !== true && a.cliente_confirmado !== 'true') {
           const outros = deOutros(todas, texto, ficha.nome);
+          if (outros.length) await this.anotarProblema('cliente_misturado', { ...t, cliente: ficha.nome });
           if (outros.length) return { erro: 'Não mandei (conferente): a tarefa é da ' + ficha.nome + ' mas traz dado de outro cliente: ' + outros.map(o => o.cliente + ' (' + o.achou + ')').join('; ') + '. Confira com o Leonardo. Se estiver certo, mande de novo com cliente_confirmado = true.' };
         }
         if (ficha) { t.cliente = ficha.nome; if (mexe) t.extra = textoFicha(ficha); }
@@ -1378,6 +1401,7 @@ export class ParteDoPC {
         .map(t => ({ id: t.id, quando: hora(t.criado), pedido: t.texto.slice(0, 70), custo_usd: t.gasto.custo_usd, tokens: t.gasto.tokens, rodadas: t.gasto.rodadas, modelo: t.gasto.modelo }));
       return {
         dias: dias.map(d => ({ dia: d, tarefas: todos[d].total.n, custo_usd: todos[d].total.custo, tokens: todos[d].total.tokens })),
+        melhorar: !PROBLEMAS ? 'desligado' : (m => m.length ? m : 'nada anotado nos últimos 7 dias')(resumoProblemas(await this.problemas())),
         tempos: (await this.resumoTempos(n)) || 'conta a partir de 18/12/2026 (mediana em minutos; espera = fila da tela; ate_10_min = tarefas com até 10 min de trabalho)',
         total: somado.total || { n: 0, custo: 0, tokens: 0 }, por_cliente: porCliente.length ? porCliente : 'conta a partir de 18/12/2026', por_grupo: grupos, mais_caras: caras,
         nota: 'Só as tarefas mandadas aos PCs (agente 1.8.0+). custo_usd = equivalente em dólar da API que o Claude Code informa; na assinatura Max não é cobrado assim, mas mostra o que pesa mais. Conversas do app e agentes extras não entram aqui.'
@@ -1419,7 +1443,7 @@ export const PC_INSTRUCOES =
   'continua a que parou só pelo limite de tempo, insiste antes do "não dá" (senha, código, captcha e pagamento ficam com ' +
   'ele), volta para conferir o que ficou aguardando, dá a vez na tela, empurra tarefa parada, pausa a que gira em falso ' +
   'perguntando "Continuo?", lembra pergunta parada (encerra com 24 h) e guarda receitas; você só acompanha. Campos sem_* ' +
-  'desligam um automático só naquela tarefa; use só se ele pedir. gasto_pc = gasto; estado_pc traz o link do painel. ' +
+  'desligam um automático só naquela tarefa; use só se ele pedir. gasto_pc = gasto e o que melhorar; estado_pc traz o link do painel. ' +
   'EDITOR TOLEDO: mudança no editor = tarefa (onde = "editor") só no ramo previa de %USERPROFILE%\\Editor Toledo\\repo ' +
   '(VERSAO, NOVIDADES.md, testes, push previa); com 100% dos testes a mesma tarefa libera (push previa:principal, ' +
   'py.bat --atualizar, seguranca.py integridade criar + conferir); falhou = não libera e conta. "volta" = py.bat --voltar. ' +

@@ -1200,5 +1200,97 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('tarefa_no_pc: mesmos campos, tipos, enum e required', JSON.stringify(tipos) === JSON.stringify(esperado) && JSON.stringify(t.required) === '["texto","tela"]', { tipos, req: t.required });
   conf('tarefa_no_pc: nenhuma descrição de campo passa de 100 letras', Object.values(t.properties).every(v => !v.description || v.description.length <= 100));
 }
+{ // 22K (18/12) o que melhorar: o servidor anota sozinho o que deu errado e faz uma lista curta (7 dias)
+  const E = await import('../src/esteira.js');
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const tem = async (tipo, id) => (await P.problemas()).find(x => x.tipo === tipo && (!id || x.id === id));
+  const fim = (k, id, estado, resposta, sessao) => P.rota(req({ id, estado, resposta, ...(sessao ? { sessao } : {}) }, k), '/pc/resultado', U);
+  // login_outro_pc
+  let r = await T(P, { texto: 'pausa a campanha da Herbomel no Facebook', pc: L, tela: true });
+  let x = await tem('login_outro_pc');
+  conf('mapa barrou: anota login_outro_pc com o lugar', r.erro && x && x.chave === 'meta' && x.pc === 'pc1' && typeof x.quando === 'number', x);
+  // travou (sem sessão: só aviso) e empurrão (com sessão)
+  const a = await T(P, { texto: 'confere o frete na loja integrada', pc: L, tela: true, revisar: false });
+  await poll(P, K1); await and(P, K1, a.id);
+  const b = await T(P, { texto: 'confere o estoque no google drive', pc: G, tela: true, revisar: false });
+  await poll(P, K2); await P.rota(req({ id: b.id, linha: 'abrindo', sessao: 'sessao-melhora-0001' }, K2), '/pc/andamento', U);
+  off += 9 * 60e3; await poll(P, K1, { ids: [a.id] }); await poll(P, K2, { ids: [b.id] });
+  let g = await P.vigiar();
+  conf('travou: anota com a chave do lugar', (g.travadas || []).includes(a.id) && (await tem('travou', a.id))?.chave === 'loja-integrada', { g, l: await P.problemas() });
+  conf('empurrão: anota', (g.empurradas || []).includes(b.id) && (await tem('empurrao', b.id))?.chave === 'google-drive', g);
+  off = 0;
+  // erro, retentou, insistiu + desistiu, pergunta
+  const c = await T(P, { texto: 'baixa a planilha x', pc: G, tela: false }); await poll(P, K2);
+  await fim(K2, c.id, 'erro', 'O arquivo não existe na pasta indicada.');
+  conf('erro: anota (chave = tipo arquivos)', (await tem('erro', c.id))?.chave === 'arquivos', await P.problemas());
+  const d = await T(P, { texto: 'baixa a planilha y', pc: G, tela: false }); await poll(P, K2);
+  r = await fim(K2, d.id, 'erro', 'API Error: 529 Overloaded.', 'sessao-melhora-0002');
+  conf('erro passageiro: anota retentou (e não erro ainda)', r.o.retentou && !!(await tem('retentou', d.id)) && !(await tem('erro', d.id)), r.o);
+  const e = await T(P, { texto: 'acha o relatório no painel da shopee', pc: L, tela: true, revisar: false }); await poll(P, K1, { ids: [] });
+  r = await fim(K1, e.id, 'feita', 'Não consegui encontrar o relatório.', 'sessao-melhora-0003');
+  conf('"não consegui": anota insistiu', r.o.insistiu && (await tem('insistiu', e.id))?.chave === 'shopee', r.o);
+  r = await fim(K1, e.id, 'feita', 'Não encontrei. Tentei menu, busca e outro perfil.', 'sessao-melhora-0003');
+  conf('insistiu e voltou "não consegui": anota desistiu', !!(await tem('desistiu', e.id)), await P.problemas());
+  const f = await T(P, { texto: 'confere a pasta z', pc: G, tela: false }); await poll(P, K2);
+  await fim(K2, f.id, 'pergunta', 'Qual pasta? 1) A 2) B');
+  conf('pergunta: anota', !!(await tem('pergunta', f.id)), await P.problemas());
+  // pausou_repeticao
+  const h = await T(P, { texto: 'baixe os relatórios do mês', pc: G, tela: false }); await poll(P, K2);
+  for (let i = 0; i < 41; i++) await P.rota(req({ id: h.id, linha: 'Rodando: passo igual' }, K2), '/pc/andamento', U);
+  conf('pausa por repetição: anota pausou_repeticao', !!(await tem('pausou_repeticao', h.id)), await P.problemas());
+  // cliente_misturado (antes de mandar): a chave leva só o nome da ficha
+  await F(P, 'ficha_cliente', { cliente: 'Herbomel', sinais: ['Rua das Abelhas, 10'] });
+  await F(P, 'ficha_cliente', { cliente: 'Mineirita', sinais: ['Rua do Queijo, 5'] });
+  r = await T(P, { texto: 'No Google Ads da Mineirita, ponha o local Rua das Abelhas, 10 na campanha', pc: L, tela: true });
+  x = await tem('cliente_misturado');
+  conf('conferente barrou: anota cliente_misturado com o nome da ficha', r.erro && x && x.chave === 'google-ads:Mineirita' && !/Abelhas/.test(JSON.stringify(await P.problemas())), x);
+  // anotarProblema nunca lança erro
+  const P2 = novo(); P2.s.get = async () => { throw new Error('quebrou'); };
+  let lancou = false; try { await P2.anotarProblema('erro', { id: 'x' }); await P2.anotarProblema('erro', null); } catch (z) { lancou = true; }
+  conf('anotarProblema nunca lança erro', !lancou);
+  // resumo: ordena por frequência, sugestão fixa, no máximo 5
+  const agora = Date.now(), m = 60e3;
+  const lista = [];
+  for (let i = 0; i < 4; i++) lista.push({ quando: agora - i * m, pc: 'pc2', tipo: 'travou', chave: 'meta:Herbomel', id: 't' + i });
+  for (let i = 0; i < 2; i++) lista.push({ quando: agora - i * m, pc: 'pc1', tipo: 'login_outro_pc', chave: 'meta', id: 'l' + i });
+  for (let i = 0; i < 3; i++) lista.push({ quando: agora - i * m, pc: 'pc1', tipo: 'desistiu', chave: 'shopee', id: 'd' + i });
+  for (const tp of ['erro', 'pergunta', 'voltou', 'cedeu_vez']) lista.push({ quando: agora, pc: 'pc1', tipo: tp, chave: 'tela', id: tp });
+  lista.push({ quando: agora - 8 * 86400e3, pc: 'pc1', tipo: 'erro', chave: 'velha', id: 'v1' });
+  lista.push({ quando: agora - 8 * 86400e3, pc: 'pc1', tipo: 'erro', chave: 'velha', id: 'v2' });
+  const rs = E.resumoProblemas(lista, agora);
+  conf('resumo: os 5 mais frequentes, do mais para o menos', rs.length === 5 && rs[0].vezes === 4 && rs[1].vezes === 3 && rs[2].vezes === 2 && rs.every((y, i) => !i || rs[i - 1].vezes >= y.vezes), rs);
+  conf('sugestão fixa: travou na Meta da Herbomel → revisar receita/caminho', /Meta \(Herbomel\)/.test(rs[0].texto) && /travam/.test(rs[0].texto) && /4x/.test(rs[0].texto) && /revisar receita\/caminho/.test(rs[0].texto), rs[0]);
+  conf('login_outro_pc → conferir mapa de logins; desistiu → ver o que falta', /conferir mapa de logins/.test(rs[2].texto) && /ver o que falta para conseguir/.test(rs[1].texto), rs);
+  conf('mais de 7 dias não entra no resumo', !rs.some(y => y.chave === 'velha'), rs);
+  conf('linha das 22 h: só itens com 3+, no máximo 2', /^Para melhorar: /.test(E.linhaMelhorar(rs)) && /Herbomel/.test(E.linhaMelhorar(rs)) && /Shopee/.test(E.linhaMelhorar(rs)) && !/mapa de logins/.test(E.linhaMelhorar(rs)) && E.linhaMelhorar(rs.slice(2)) === '', E.linhaMelhorar(rs));
+  // registro: velhos saem e no máximo 500
+  await P.s.put('pcProblemas', lista.concat(Array.from({ length: 520 }, (_, i) => ({ quando: agora - 60e3, pc: 'pc1', tipo: 'erro', chave: 'tela', id: 'n' + i }))));
+  await P.anotarProblema('erro', { id: 'novo', pc: 'pc1', texto: 'x', tela: false });
+  let l = await P.problemas();
+  conf('registro: itens com mais de 7 dias saem e fica no máximo 500', l.length === 500 && !l.some(y => y.chave === 'velha') && l[l.length - 1].id === 'novo', l.length);
+  // gasto_pc e painel
+  await P.s.put('pcProblemas', lista);
+  const gp = await F(P, 'gasto_pc', {});
+  conf('gasto_pc traz o campo melhorar', Array.isArray(gp.melhorar) && gp.melhorar[0].vezes === 4, gp.melhorar);
+  const html = await P.painel();
+  conf('painel: seção "O que melhorar (7 dias)"', /O que melhorar \(7 dias\)/.test(html) && /revisar receita\/caminho/.test(html), '');
+  // resumo das 22 h: com 3+ mostra; sem 3+ não mostra
+  let noite = Date.now(); while (E.horaBRnum(noite) !== 22) noite += 3600e3;
+  await P.s.put('pcVigia', {}); avisos.length = 0;
+  g = await E.vigiar(P, noite);
+  let rz = avisos.find(y => /^Resumo/.test(y)) || '';
+  conf('22 h com item 3+: linha "Para melhorar" (no máximo 2)', /Para melhorar: /.test(rz) && (rz.match(/\dx\)/g) || []).length === 2, rz);
+  await P.s.put('pcProblemas', lista.filter(y => y.tipo !== 'travou' && y.tipo !== 'desistiu'));
+  await P.s.put('pcVigia', {}); avisos.length = 0;
+  g = await E.vigiar(P, noite);
+  rz = avisos.find(y => /^Resumo/.test(y)) || '';
+  conf('22 h sem nada com 3+: sem a linha', rz && !/Para melhorar/.test(rz) && !g.melhorar, rz);
+  // ver também: depois de 8 dias o resumo esvazia
+  off += 8 * 86400e3;
+  conf('depois de 8 dias: gasto_pc diz que não há nada', (await F(P, 'gasto_pc', {})).melhorar === 'nada anotado nos últimos 7 dias');
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
