@@ -1881,5 +1881,122 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     off = base;
   }
 }
+{ // 27X (18/12) saúde dos logins + novidades na resposta
+  const E = await import('../src/esteira.js');
+  const { NOVIDADES } = await import('../src/pc.js');
+  const P = await setup();
+  const pcL = (await P.pcs()).find(p => p.apelido === L).id, pcG = (await P.pcs()).find(p => p.apelido === G).id;
+  const fim = (k, id, estado, resposta) => P.rota(req({ id, estado, resposta }, k), '/pc/resultado', U);
+  const passo = () => { off += 2000; };
+  // pareceDeslogado
+  conf('27X sinal: "pediu login" / "sessão expirou" / "não está logado" / "sign in" = deslogado',
+    ['A Shopee pediu login, preciso do Leonardo.', 'A sessão expirou no Seller Center.', 'O Meta não está logado neste perfil.', 'Parei na página Sign in do Google.'].every(E.pareceDeslogado));
+  conf('27X sinal: "não precisei fazer login", "já estava logado" e a linha COMO FIZ não contam',
+    !['Pronto. Não precisei fazer login, já estava logado.', 'Pronto, conferi os pedidos.\nCOMO FIZ: tela de login → conta salva → Pedidos', 'Não consegui abrir a pasta do vídeo.'].some(E.pareceDeslogado));
+  conf('27X ligado por constante (LOGINS = true) e NOVIDADES.ligado', E.LOGINS === true && NOVIDADES.ligado === true);
+  // 1) termina pergunta dizendo que pediu login → anota deslogado (sem barrar nada)
+  const a = await T(P, { texto: 'Abra a Shopee e confira os pedidos novos', pc: L, tela: true });
+  await poll(P, K1);
+  passo(); await fim(K1, a.id, 'pergunta', 'A Shopee pediu login (tela de login). Preciso do Leonardo para entrar. Continuo depois? 1) Sim 2) Não');
+  let lg = (await P.s.get('pcLogins')) || {};
+  conf('27X pergunta com "pediu login" → pcLogins deslogado (PC + lugar, com id)', lg[pcL + '|shopee'] && lg[pcL + '|shopee'].estado === 'deslogado' && lg[pcL + '|shopee'].id === a.id, lg);
+  await F(P, 'cancelar_tarefa_pc', { id: a.id });
+  // 2) nova tarefa no mesmo PC + lugar: passa, com aviso e linha no pedido
+  passo();
+  const b = await T(P, { texto: 'Na Shopee, responda as perguntas dos clientes', pc: L, tela: true });
+  conf('27X tarefa nova no lugar deslogado: não barra e devolve aviso curto com hh:mm e o PC',
+    !b.erro && /^Atenção: na última vez \(\d\d:\d\d\) o Shopee estava deslogado no PC do Leonardo\.$/.test(b.aviso_login || ''), b);
+  let itens = (await poll(P, K1, { ids: [] })).o.tarefas || [];
+  const itB = itens.find(i => i.id === b.id);
+  conf('27X o pedido que vai ao PC leva a linha "Da última vez este site estava deslogado…"', itB && itB.texto.includes('Da última vez este site estava deslogado: se pedir login, não insista; termine dizendo que precisa do Leonardo para entrar.'), itB);
+  // 3) feita sem sinal no OUTRO PC → ok; aviso do PC 1 traz "No PC Gabriela funcionou em dd/mm hh:mm" (só informação)
+  passo(); await fim(K1, b.id, 'erro', 'Parei: a sessão expirou de novo.');
+  const c = await T(P, { texto: 'Abra a Shopee e confira os pedidos novos', pc: G, tela: true, pc_confirmado: true });
+  await poll(P, K2);
+  conf('27X o outro PC (sem histórico) não recebe aviso', !c.aviso_login, c);
+  passo(); await fim(K2, c.id, 'feita', 'Pronto: 4 pedidos novos.');
+  lg = (await P.s.get('pcLogins')) || {};
+  conf('27X feita sem sinal → ok', lg[pcG + '|shopee'] && lg[pcG + '|shopee'].estado === 'ok' && !lg[pcG + '|shopee'].id, lg);
+  passo();
+  const d = await T(P, { texto: 'Shopee: confira o estoque', pc: L, tela: true });
+  conf('27X aviso cita o outro PC que funcionou (sem trocar de PC)', /No PC Gabriela funcionou em \d\d\/\d\d \d\d:\d\d\.$/.test(d.aviso_login || '') && /PC do Leonardo/.test(d.pc), d);
+  // 4) estado_pc e painel mostram a lista curta (deslogado primeiro)
+  const ep = await F(P, 'estado_pc', {});
+  conf('27X estado_pc.logins: deslogado primeiro, depois ok', Array.isArray(ep.logins) && /^Shopee no PC do Leonardo: deslogado/.test(ep.logins[0]) && ep.logins.some(x => /^Shopee no PC Gabriela: ok/.test(x)), ep.logins);
+  const html = await P.painel();
+  conf('27X painel tem a seção Logins', /Logins \(últimas vezes\)/.test(html) && /Shopee no PC do Leonardo: deslogado/.test(html));
+  // 5) feita sem sinal no PC 1 → ok, e a próxima não leva aviso
+  await poll(P, K1, { ids: [] });
+  passo(); await fim(K1, d.id, 'feita', 'Pronto, estoque conferido.');
+  passo();
+  const e = await T(P, { texto: 'Shopee: confira o estoque de novo', pc: L, tela: true });
+  conf('27X depois de dar certo, sem aviso', !e.aviso_login && (await P.s.get('pcLogins'))[pcL + '|shopee'].estado === 'ok', e);
+  await poll(P, K1, { ids: [] }); passo(); await fim(K1, e.id, 'feita', 'ok');
+  // 6) 24 h depois o deslogado vence
+  passo();
+  const f = await T(P, { texto: 'Abra a Shopee e veja as avaliações', pc: L, tela: true });
+  await poll(P, K1, { ids: [] }); passo(); await fim(K1, f.id, 'erro', 'Faça login para continuar: a Shopee mostrou a tela de login.');
+  off += 25 * 3600e3;
+  const g = await T(P, { texto: 'Abra a Shopee e veja as avaliações', pc: L, tela: true });
+  conf('27X deslogado de mais de 24 h: sem aviso', !g.aviso_login, g);
+  await poll(P, K1, { ids: [] }); passo(); await fim(K1, g.id, 'feita', 'ok');
+  // 7) tarefa só de arquivos e do editor não entram; erro sem sinal não muda nada
+  passo();
+  const h = await T(P, { texto: 'Copie o relatório da Shopee para a pasta Downloads', pc: L, tela: false });
+  await poll(P, K1, { ids: [] }); passo(); await fim(K1, h.id, 'erro', 'A Shopee pediu login.');
+  conf('27X tarefa sem tela não anota login', (await P.s.get('pcLogins'))[pcL + '|shopee'].estado === 'ok', await P.s.get('pcLogins'));
+  // 8) com ficha: chave "meta:herbomel", nome "Meta da Herbomel"; nada de dado de cliente além do nome da ficha
+  await F(P, 'ficha_cliente', { cliente: 'Herbomel', sinais: ['Rua das Abelhas, 10'], texto: 'Mel de teste.' });
+  passo();
+  const m = await T(P, { texto: 'Confira o relatório da campanha no Meta da Herbomel', pc: G, tela: true });
+  await poll(P, K2, { ids: [] }); passo(); await fim(K2, m.id, 'pergunta', 'O Business Suite está deslogado neste perfil. Preciso do Leonardo para entrar.');
+  lg = await P.s.get('pcLogins');
+  conf('27X chave com cliente (meta:herbomel) e só o nome da ficha guardado', lg[pcG + '|meta:herbomel'] && lg[pcG + '|meta:herbomel'].cliente === 'Herbomel' && !/Abelhas/.test(JSON.stringify(lg)), lg);
+  await F(P, 'cancelar_tarefa_pc', { id: m.id });
+  passo();
+  const m2 = await T(P, { texto: 'Confira o relatório da campanha no Meta da Herbomel', pc: G, tela: true });
+  conf('27X aviso com o nome do lugar e da ficha', /o Meta da Herbomel estava deslogado no PC Gabriela\./.test(m2.aviso_login || ''), m2);
+  await poll(P, K2, { ids: [] }); passo(); await fim(K2, m2.id, 'feita', 'ok');
+  // NOVIDADES
+  passo(); await F(P, 'estado_pc', {});
+  passo();
+  const n1 = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+  await poll(P, K1, { ids: [] }); passo(); await fim(K1, n1.id, 'feita', 'Renomeei 3 arquivos da pasta X sem problema nenhum, tudo certo e conferido um por um.');
+  passo();
+  let r = await F(P, 'perguntas_pc', {});
+  conf('27X perguntas_pc traz novidades: "<id> <PC>: feita — <resumo de 60>"', Array.isArray(r.novidades) && r.novidades.length === 1 && r.novidades[0].startsWith(n1.id + ' PC do Leonardo: feita — Renomeei') && r.novidades[0].split(' — ')[1].length <= 60, r.novidades);
+  passo(); r = await F(P, 'perguntas_pc', {});
+  conf('27X a mesma novidade não volta na chamada seguinte', !r.novidades, r.novidades);
+  // ver_tarefa_pc da própria tarefa: não repete ela como novidade
+  const n2 = await T(P, { texto: 'Liste os arquivos da pasta Y', pc: L, tela: false });
+  await poll(P, K1, { ids: [] }); passo(); await fim(K1, n2.id, 'erro', 'A pasta Y não existe.');
+  passo(); r = await ver(P, n2.id);
+  conf('27X ver_tarefa_pc não repete a própria tarefa como novidade', !r.novidades || !r.novidades.some(x => x.startsWith(n2.id)), r.novidades);
+  // erro aparece; máximo 5, as mais novas primeiro; outras ferramentas não trazem o campo (mas contam como "visto")
+  const ids7 = [];
+  for (let i = 0; i < 7; i++) ids7.push((await T(P, { texto: 'Copie o arquivo ' + i + ' para a pasta Z', pc: G, tela: false })).id);
+  await poll(P, K2, { ids: [] });
+  for (let i = 0; i < 7; i++) { passo(); await fim(K2, ids7[i], i === 6 ? 'erro' : 'feita', 'resultado ' + i); }
+  passo(); r = await F(P, 'estado_pc', {});
+  conf('27X estado_pc: no máximo 5, a mais nova primeiro, erro marcado', r.novidades && r.novidades.length === 5 && r.novidades[0] === ids7[6] + ' PC Gabriela: erro — resultado 6', r.novidades);
+  const n3 = await T(P, { texto: 'Copie o arquivo W para a pasta Z', pc: G, tela: false });
+  await poll(P, K2, { ids: [] }); passo(); await fim(K2, n3.id, 'feita', 'copiado');
+  passo(); r = await F(P, 'listar_tarefas_pc', {});
+  conf('27X listar_tarefas_pc não traz novidades', !('novidades' in r), Object.keys(r));
+  passo(); r = await F(P, 'perguntas_pc', {});
+  conf('27X o que outra ferramenta já mostrou conta como visto', !r.novidades, r.novidades);
+  const n4 = await T(P, { texto: 'Copie o arquivo V para a pasta Z', pc: G, tela: false });
+  await poll(P, K2, { ids: [] }); passo(); await fim(K2, n4.id, 'feita', 'copiado V');
+  passo(); r = await T(P, { texto: 'Copie o arquivo U para a pasta Z', pc: L, tela: false });
+  conf('27X tarefa_no_pc traz a novidade de outra tarefa (e não a própria)', r.novidades && r.novidades.length === 1 && r.novidades[0].startsWith(n4.id + ' PC Gabriela: feita') && r.novidades.every(x => !x.startsWith(r.id)), r.novidades);
+  NOVIDADES.ligado = false;
+  const n5 = await T(P, { texto: 'Copie o arquivo T para a pasta Z', pc: G, tela: false });
+  await poll(P, K2, { ids: [] }); passo(); await fim(K2, n5.id, 'feita', 'copiado T');
+  passo(); r = await F(P, 'perguntas_pc', {});
+  conf('27X NOVIDADES.ligado = false desliga', !r.novidades, r.novidades);
+  NOVIDADES.ligado = true;
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  conf('27X PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

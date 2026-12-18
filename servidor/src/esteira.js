@@ -259,6 +259,30 @@ export function resumoProblemas(lista, agora = Date.now(), max = 5) {
   });
 }
 // Linha do resumo das 22 h: só itens com 3 ou mais, no máximo 2. '' = nada a dizer.
+// 18/12 (27X, saúde dos logins; irritação 2 da pesquisa Q: Shopee/TikTok/Meta sem login, ~15 vezes).
+// Tarefa de tela que termina dizendo que o site pediu login fica anotada por PC + lugar (a mesma chave das receitas:
+// "meta:herbomel", "google-ads", "site:loja.com.br"); feita sem esse sinal marca "ok". A próxima tarefa para o mesmo
+// PC + lugar NÃO é barrada: só leva um aviso (na resposta e no pedido). Só a chave do lugar e o nome da ficha.
+// Desligar: LOGINS = false.
+export const LOGINS = true;
+export const LOGINS_DESLOGADO_MS = 24 * 3600e3, LOGINS_OK_OUTRO_MS = 72 * 3600e3, LOGINS_MAX = 200;
+const SINAL_DESLOGADO = /\bnao (esta|estava|estou|estavamos|ficou) (mais )?logad|\bdeslogad|\bsem login\b|pediu (o |um |para fazer )?(login|para (entrar|logar))|pedindo (o )?login|tela de (login|entrada|acesso)|pagina de login|sessao (expirou|expirada|encerrada)|(preciso|precisa|precisaria) (entrar|logar|fazer (o )?login|de login)|faca (o )?login|entrar na (sua )?conta|\bsign[ -]?in\b|\blog[ -]?in required|\bnot (signed|logged) in\b|\blogin necessario/;
+// A resposta mostra que o site não estava logado? (a linha "COMO FIZ:" e o que vem depois de "não/nunca" não contam)
+export function pareceDeslogado(resposta) {
+  const r = semAcento(String(resposta || '').replace(/^[\s>*_#-]*COMO FIZ\s*:.*$/gim, ' '));
+  if (/\bnao (esta|estava|estou|ficou) (mais )?logad|\bnao (consegui|deu para|da para) (logar|entrar na (sua )?conta|fazer (o )?login)/.test(r)) return true;
+  return SINAL_DESLOGADO.test(semNegacoes(r));
+}
+// Nome curto do lugar para as mensagens: "meta:herbomel" + ficha "Herbomel" → "Meta da Herbomel".
+export function nomeLogin(chave, cliente) {
+  const p = String(chave || '').split(':');
+  const base = p[0] === 'site' ? 'site ' + (p[1] || '') : (NOMES_LUGAR[p[0]] || p[0]);
+  return base + (cliente ? ' da ' + cliente : '');
+}
+export function horaMin(ms) { return new Date(ms - 3 * 3600e3).toISOString().slice(11, 16); }
+export function dataHora(ms) { const d = new Date(ms - 3 * 3600e3).toISOString(); return d.slice(8, 10) + '/' + d.slice(5, 7) + ' ' + d.slice(11, 16); }
+export const LINHA_DESLOGADO = '\n\nDa última vez este site estava deslogado: se pedir login, não insista; termine dizendo que precisa do Leonardo para entrar.';
+
 export function linhaMelhorar(itens) {
   const fortes = (itens || []).filter(x => x.vezes >= 3).slice(0, 2);
   return fortes.length ? 'Para melhorar: ' + fortes.map(x => x.texto).join('; ') + '.' : '';
@@ -698,7 +722,9 @@ export async function dadosPainel(P, agora = Date.now()) {
   const esperando = await P.esperandoVoce(lista, agora);
   const tempos = P.resumoTempos ? await P.resumoTempos(7, agora) : null;
   const melhorar = P.problemas ? resumoProblemas(await P.problemas(), agora) : [];
-  return { pcs: out, esperando, clientes, tempos, melhorar, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+  // 18/12 (27X): saúde dos logins (deslogado primeiro).
+  const logins = LOGINS && P.listaLogins ? await P.listaLogins(agora) : [];
+  return { pcs: out, esperando, clientes, tempos, melhorar, logins, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
 }
 
 export function painelHtml(d) {
@@ -741,6 +767,11 @@ export function painelHtml(d) {
     <h2>O que melhorar (7 dias)</h2>
     <ul>${d.melhorar.map(x => '<li>' + esc(x.texto) + '</li>').join('')}</ul>
   </section>` : '';
+  const lg = (d.logins || []).length ? `
+  <section class="pc">
+    <h2>Logins (últimas vezes)</h2>
+    <ul>${d.logins.map(x => '<li>' + (/: deslogado/.test(x) ? '<span style="color:var(--al)">' + esc(x) + '</span>' : esc(x)) + '</li>').join('')}</ul>
+  </section>` : '';
   const pct = d.media7 > 0 ? ' (' + Math.round(d.hoje.custo / d.media7 * 100) + '% da média)' : '';
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
@@ -761,6 +792,7 @@ ${caixa}
 ${cli}
 ${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
 ${tm}
+${lg}
 ${mel}
 </body></html>`;
 }

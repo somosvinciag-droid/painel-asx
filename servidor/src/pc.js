@@ -35,6 +35,9 @@ const ABERTAS = ['fila', 'rodando', 'pergunta'];
 const PC_ESPERA_VER_MS = 45 * 1000;        // ver_tarefa_pc segura até 45 s esperando o fim (menos conferidas)
 const PC_REAPROVEITAR_MS = 12 * 60 * 60 * 1000;
 const PESOS = ['leve', 'normal', 'forte'];
+// 18/12 (27X): "novidades" nas respostas de tarefa_no_pc, ver_tarefa_pc, perguntas_pc e estado_pc (o que terminou
+// desde a última chamada; no máximo 5; olha no máximo 12 h para trás).
+export const NOVIDADES = { ligado: true, MAX: 5, JANELA_MS: 12 * 3600e3, FERRAMENTAS: ['tarefa_no_pc', 'ver_tarefa_pc', 'perguntas_pc', 'estado_pc'] };
 const PC_AVISO_REPETIDO_MS = 10 * 60 * 1000;   // 18/12: mesmo aviso (título + texto) não sai 2 vezes em 10 min
 // 18/12 (muita notificação): os avisos de UMA tarefa saem com o mesmo sequence_id do ntfy ('pc-' + id), e o celular
 // mostra só o último estado de cada tarefa. false = cada aviso sai separado, como antes.
@@ -56,7 +59,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -418,6 +421,52 @@ export class ParteDoPC {
     t.receitaGuardada = Date.now();
     await this.salvarTarefa(t);
     return true;
+  }
+  // 18/12 (27X, saúde dos logins): { 'pc1|meta:herbomel': { estado: 'deslogado'|'ok', quando, id, cliente } }.
+  // Só tarefa de tela (não editor) com lugar conhecido. Nunca lança erro.
+  chaveLogin(t) {
+    if (!LOGINS || !t || !this.usaTela(t) || t.pasta === 'editor') return null;
+    return chaveReceita(t.texto || '', t.cliente) || null;
+  }
+  async logins() { try { return (await this.s.get('pcLogins')) || {}; } catch (e) { return {}; } }
+  async anotarLogin(pcId, t) {
+    try {
+      const chave = this.chaveLogin(t);
+      if (!chave || !['feita', 'erro', 'pergunta'].includes(t.estado)) return null;
+      const deslogado = pareceDeslogado(t.resposta);
+      if (!deslogado && t.estado !== 'feita') return null;   // erro/pergunta sem sinal de login: não diz nada do login
+      const l = await this.logins();
+      const k = pcId + '|' + chave;
+      l[k] = deslogado ? { estado: 'deslogado', quando: Date.now(), id: String(t.id || '') } : { estado: 'ok', quando: Date.now() };
+      if (t.cliente) l[k].cliente = String(t.cliente).slice(0, 40);
+      const ks = Object.keys(l);
+      if (ks.length > LOGINS_MAX) ks.sort((a, b) => l[a].quando - l[b].quando).slice(0, ks.length - LOGINS_MAX).forEach(x => delete l[x]);
+      await this.s.put('pcLogins', l);
+      return l[k].estado;
+    } catch (e) { return null; }
+  }
+  // Na hora de criar: o aviso curto (ou null) se este PC + lugar ficou deslogado nas últimas 24 h.
+  async avisoLogin(pc, t, agora = Date.now()) {
+    const chave = this.chaveLogin(t);
+    if (!chave) return null;
+    const l = await this.logins();
+    const x = l[pc.id + '|' + chave];
+    if (!x || x.estado !== 'deslogado' || agora - x.quando >= LOGINS_DESLOGADO_MS) return null;
+    const nome = nomeLogin(chave, t.cliente);
+    let aviso = 'Atenção: na última vez (' + horaMin(x.quando) + ') o ' + nome + ' estava deslogado no ' + (pc.apelido || pc.nome) + '.';
+    // Só informação: nunca troca de PC sozinho.
+    const pcs = await this.pcs();
+    const outro = Object.entries(l).filter(([k, v]) => k.endsWith('|' + chave) && !k.startsWith(pc.id + '|') && v.estado === 'ok' && agora - v.quando < LOGINS_OK_OUTRO_MS)
+      .map(([k, v]) => ({ p: pcs.find(p => p.id === k.split('|')[0]), v })).filter(o => o.p).sort((a, b) => b.v.quando - a.v.quando)[0];
+    if (outro) aviso += ' No ' + (outro.p.apelido || outro.p.nome) + ' funcionou em ' + dataHora(outro.v.quando) + '.';
+    return aviso;
+  }
+  async listaLogins(agora = Date.now(), max = 8) {
+    const l = await this.logins();
+    const pcs = await this.pcs();
+    return Object.entries(l).filter(([, v]) => agora - v.quando < (v.estado === 'deslogado' ? LOGINS_DESLOGADO_MS : LOGINS_OK_OUTRO_MS))
+      .map(([k, v]) => { const [pcId, chave] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)]; const p = pcs.find(x => x.id === pcId); return p ? { v, texto: nomeLogin(chave, v.cliente) + ' no ' + (p.apelido || p.nome) + ': ' + (v.estado === 'deslogado' ? 'deslogado' : 'ok') + ' (' + dataHora(v.quando) + ')' } : null; })
+      .filter(Boolean).sort((a, b) => ((b.v.estado === 'deslogado') - (a.v.estado === 'deslogado')) || (b.v.quando - a.v.quando)).slice(0, max).map(x => x.texto);
   }
   async salvarTarefa(t) {
     const lista = await this.tarefas();
@@ -790,6 +839,7 @@ export class ParteDoPC {
     }
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
+    await this.anotarLogin(pc.id, t);   // 18/12 (27X): saúde dos logins
     // 18/12 (o que melhorar): erro, pergunta e "não consegui" mesmo depois de insistir.
     if (t.estado === 'erro' || t.estado === 'pergunta') await this.anotarProblema(t.estado, t);
     if (t.insistiu && ['feita', 'erro'].includes(t.estado) && desistiu(t.resposta)) await this.anotarProblema('desistiu', t);
@@ -1175,7 +1225,19 @@ export class ParteDoPC {
   }
 
   async ferramenta(nome, a, util) {
+    const inicio = Date.now();
+    let visto = 0;
+    try { visto = (await this.s.get('pcVistoEm')) || 0; } catch (e) { visto = 0; }
     const r = await this._ferramenta(nome, a, util);
+    // 18/12 (27X): o que terminou (feita/erro) desde a última chamada de qualquer ferramenta do PC, para o chat contar
+    // ao Leonardo sem ele cobrar. Desligar: NOVIDADES.ligado = false.
+    try {
+      if (NOVIDADES.ligado && r && typeof r === 'object' && NOVIDADES.FERRAMENTAS.includes(nome)) {
+        const nov = await this.novidades(visto, r.id);
+        if (nov.length) r.novidades = nov;
+      }
+      await this.s.put('pcVistoEm', Math.max(inicio, Date.now()));
+    } catch (e) { /* só aviso */ }
     // 18/12: toda resposta das ferramentas do PC lembra, numa linha, o que está esperando o Leonardo (lista única).
     if (r && typeof r === 'object' && !['ligar_pc', 'perguntas_pc'].includes(nome)) {
       const e = await this.esperandoVoce();
@@ -1186,6 +1248,14 @@ export class ParteDoPC {
       }
     }
     return r;
+  }
+
+  async novidades(desde, menos, agora = Date.now()) {
+    const de = Math.max(desde || 0, agora - NOVIDADES.JANELA_MS);
+    const pcs = await this.pcs();
+    return (await this.tarefas()).filter(t => ['feita', 'erro'].includes(t.estado) && t.id !== menos && (t.atualizado || 0) > de)
+      .sort((x, y) => y.atualizado - x.atualizado).slice(0, NOVIDADES.MAX)
+      .map(t => { const p = pcs.find(x => x.id === (t.pc || 'pc1')); return t.id + ' ' + (p ? (p.apelido || p.nome) : (t.pc || 'pc1')) + ': ' + t.estado + ' — ' + curto(t.resposta || t.texto, 60); });
   }
 
   async _ferramenta(nome, a, util) {
@@ -1300,6 +1370,7 @@ export class ParteDoPC {
         ...(util && util.painel ? { painel: util.painel } : {}),
         esperando_codigo: pend.map(x => x.nome),
         tarefas_em_andamento: andando,
+        ...(LOGINS ? await (async () => { const l = await this.listaLogins(); return l.length ? { logins: l } : {}; })() : {}),
         dica: (lista.length > 1 ? 'Há mais de um PC: toda tarefa precisa do campo pc. Regra do Leonardo: no começo de cada conversa pergunte em qual PC ela roda e mande tudo só para ele. ' : '') + 'tela_ocupada = um Claude está usando a tela/navegador desse PC: outra tarefa de tela para ele espera a vez (não interrompe).'
       };
     }
@@ -1371,6 +1442,10 @@ export class ParteDoPC {
           if (usar.length) { t.receita = textoReceitas(usar); t.receitaUsada = { chave, n: usar.length, de: usar.map(x => x.quando) }; }
         }
       }
+      // 18/12 (27X, saúde dos logins): da última vez deslogado aqui → não barra; avisa e junta uma linha ao pedido.
+      let avLogin = null;
+      try { avLogin = await this.avisoLogin(pc, t); } catch (e) { avLogin = null; }
+      if (avLogin) t.extra = (t.extra || '') + LINHA_DESLOGADO;
       // 18/12 (conserto 3): revisor antes da entrega (entrega para cliente ou dinheiro).
       if (precisaRevisar(a, texto, tipo.tipo)) t.revisar = true;
       if (a.sem_pausa === true || a.sem_pausa === 'true') t.sem_pausa = true;
@@ -1381,6 +1456,7 @@ export class ParteDoPC {
       if (a.sem_empurrao === true || a.sem_empurrao === 'true') t.sem_empurrao = true;   // 18/12: parada só avisa (sem empurrão)
       if (this.usaTela(t) && ehUrgente(a, texto)) t.urgente = true;
       const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + tipo.limite_min + ' min.' : null;
+      const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}) };
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
       const lista = await this.tarefas();
       const dono = this.usaTela(t) ? await this.telaDe(pc.id, lista) : null;
@@ -1394,20 +1470,20 @@ export class ParteDoPC {
       lista.push(t);
       await this.gravarTarefas(lista);
       if (dono && t.urgente) {
-        return { ...(await this.resumoTarefa(t)), ...(nota ? { esteira: nota } : {}), aviso: 'Urgente: passou na frente da fila da tela do PC "' + this.rotulo(pc) + '".' + (cedendo ? ' Pedi para a tarefa ' + dono.id + ' dar a vez no próximo passo; ela continua sozinha depois.' : ' Começa assim que a tela ficar livre.') };
+        return { ...(await this.resumoTarefa(t)), ...ext, aviso: 'Urgente: passou na frente da fila da tela do PC "' + this.rotulo(pc) + '".' + (cedendo ? ' Pedi para a tarefa ' + dono.id + ' dar a vez no próximo passo; ela continua sozinha depois.' : ' Começa assim que a tela ficar livre.') };
       }
       if (dono) {
-        return { ...(await this.resumoTarefa(t)), ...(nota ? { esteira: nota } : {}), aviso: 'A tela do PC "' + this.rotulo(pc) + '" está sendo usada por outra tarefa (' + dono.id + ': ' + dono.texto.slice(0, 60) + '…). Esta NÃO interrompe a outra: espera na fila e começa sozinha quando a tela ficar livre. Não mande para outro PC por conta própria (cada conversa roda no PC que o Leonardo escolheu).' };
+        return { ...(await this.resumoTarefa(t)), ...ext, aviso: 'A tela do PC "' + this.rotulo(pc) + '" está sendo usada por outra tarefa (' + dono.id + ': ' + dono.texto.slice(0, 60) + '…). Esta NÃO interrompe a outra: espera na fila e começa sozinha quando a tela ficar livre. Não mande para outro PC por conta própria (cada conversa roda no PC que o Leonardo escolheu).' };
       }
       await this.entregar(pc.id, this.itemNova(t));
       const { online, visto } = await this.online(pc.id);
       if (!online) {
-        return { ...(await this.resumoTarefa(t)), ...(nota ? { esteira: nota } : {}), aviso: 'O PC "' + this.rotulo(pc) + '" está desligado ou sem internet (último contato: ' + hora(visto) + '). A tarefa fica guardada e começa quando ele ligar.' };
+        return { ...(await this.resumoTarefa(t)), ...ext, aviso: 'O PC "' + this.rotulo(pc) + '" está desligado ou sem internet (último contato: ' + hora(visto) + '). A tarefa fica guardada e começa quando ele ligar.' };
       }
       const fim = await this.esperarFim(t.id, PC_ESPERA_FERRAMENTA_MS);
       const atual = (await this.tarefas()).find(x => x.id === t.id) || t;
-      if (fim) return { ...(await this.resumoTarefa(atual)), ...(nota ? { esteira: nota } : {}) };
-      return { ...(await this.resumoTarefa(atual)), ...(nota ? { esteira: nota } : {}), aviso: 'Ainda rodando no PC (id ' + t.id + '). Não fique conferindo: quando acabar chega aviso no celular. Se precisar conferir, ver_tarefa_pc com o id espera até 45 s pelo fim; confira no máximo depois da previsão.' };
+      if (fim) return { ...(await this.resumoTarefa(atual)), ...ext };
+      return { ...(await this.resumoTarefa(atual)), ...ext, aviso: 'Ainda rodando no PC (id ' + t.id + '). Não fique conferindo: quando acabar chega aviso no celular. Se precisar conferir, ver_tarefa_pc com o id espera até 45 s pelo fim; confira no máximo depois da previsão.' };
     }
 
     if (nome === 'ver_tarefa_pc') {
