@@ -557,8 +557,10 @@ export async function vigiar(P, agora = Date.now()) {
   }
 
   // 1d) 25T: PC cheio com tarefa esperando vaga há mais de 15 min → um aviso por PC (no máximo 1 a cada 60 min).
+  // Só com ele acordado (7 h às 23 h de Brasília): PC cheio de madrugada não acorda ninguém.
   v.cheio = v.cheio || {};
-  for (const [id, c] of Object.entries(cheios)) {
+  const hCheio = horaBRnum(agora);
+  for (const [id, c] of Object.entries(hCheio >= VIGIA.PERG_MANHA && hCheio < VIGIA.PERG_NOITE ? cheios : {})) {
     const velha = Math.min(...c.fila.map(t => t.entregue));
     if (agora - velha < VIGIA.PC_CHEIO_MS || agora - (v.cheio[id] || 0) < VIGIA.PC_CHEIO_REPETE_MS) continue;
     v.cheio[id] = agora;

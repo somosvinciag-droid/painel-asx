@@ -1744,5 +1744,17 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   }
   off = 0;
 }
+{ // 26 (18/12) PC cheio de madrugada não avisa (só 7 h às 23 h)
+  const { horaBRnum } = await import('../src/esteira.js');
+  const P = novo(); const av = [];
+  P.c.avisarCelular = async (texto, titulo, opcoes) => { if (!/^Resumo/.test(titulo)) av.push({ texto, titulo, opcoes }); return { ok: true }; };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const base = off; while (horaBRnum(Date.now()) !== 1) off += 3600e3;
+  const a = await T(P, { texto: 'Renomeie os arquivos da pasta Y', pc: L, tela: false });
+  await poll(P, K1, { ids: [], rodando: 10, livres: 0 });
+  for (let m = 0; m < 60; m += 5) { off += 5 * 60e3; await poll(P, K1, { ids: [a.id], rodando: 10, livres: 0 }); await P.vigiar(); }
+  conf('PC cheio à 1 h da manhã: nenhum aviso', !av.some(x => /cheio/.test(x.titulo)), av.map(x => x.titulo));
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
