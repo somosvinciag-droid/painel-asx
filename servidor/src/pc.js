@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -273,7 +273,8 @@ export class ParteDoPC {
       if (chave.length < 32 || chave.length > 200) return json({ erro: 'chave curta' }, 400);
       const h = await sha256(chave);
       const lista = await this.pcs();
-      if (lista.some(x => iguais(x.hash, h))) return json({ ok: true, ligado: true });
+      const ja = lista.find(x => iguais(x.hash, h));
+      if (ja) { await this.notarDisco(ja, numDisco(c.disco_gb)); return json({ ok: true, ligado: true }); }   // 33BG
       // Código de 6 dígitos para o ligar_pc. Até 4 PCs esperando ao mesmo tempo (o mais velho sai).
       const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
       const codigo = String(n).padStart(6, '0');
@@ -596,7 +597,7 @@ export class ParteDoPC {
     if (t.paradoDesde) { t.paradoMs = (t.paradoMs || 0) + agora - t.paradoDesde; delete t.paradoDesde; }
     delete t.entregue; delete t.reentregas; delete t.aguardando; delete t.item; delete t.vivo;
     t.pc = para.id; t.movidaDe = velho; t.pc_confirmado = true;
-    if (t.extra) t.extra = t.extra.replace(LINHA_DESLOGADO, '');   // a linha falava do login do PC antigo
+    if (t.extra) t.extra = tirarLinhaDisco(t.extra.replace(LINHA_DESLOGADO, ''));   // a linha falava do login (33BG: e do disco) do PC antigo
     if (t.chaveReceita) {   // receitas são por PC
       delete t.receita; delete t.receitaUsada;
       const usar = await this.receitasPara(para.id, t.chaveReceita, t.cliente);
@@ -662,6 +663,24 @@ export class ParteDoPC {
   marcarUso(t) {   // 33BB: começo da espera por uso (para o cronômetro)
     if (!CRONO.USO_FORA || !ESPERA_USO.ligado || t.usoDesde || !this.usaTela(t)) return false;
     t.usoDesde = Date.now(); return true;
+  }
+  // 33BG: espaço livre do disco por PC ({ gb, em, avisado }). Abaixo de DISCO.MIN_GB: um aviso a cada 6 h + "o que melhorar".
+  async discoDe(pcId) { if (!DISCO.ligado) return null; try { return (await this.s.get('pcDisco:' + pcId)) || null; } catch (e) { return null; } }
+  async notarDisco(pc, gb) {
+    if (!DISCO.ligado || typeof gb !== 'number' || !pc) return null;
+    try {
+      const k = 'pcDisco:' + pc.id, agora = Date.now();
+      const ant = (await this.s.get(k)) || {};
+      const avisar = gb < DISCO.MIN_GB && !(agora - (ant.avisado || 0) < DISCO.AVISO_MS);
+      const d = { gb, em: agora, ...(avisar ? { avisado: agora } : ant.avisado ? { avisado: ant.avisado } : {}) };
+      await this.s.put(k, d);
+      if (avisar) {
+        const nome = String(pc.apelido || pc.nome || 'PC').slice(0, 40), rot = /^pc\b/i.test(nome) ? nome : 'PC ' + nome;
+        await this.anotarProblema('disco_cheio', { pc: pc.id, id: 'disco:' + pc.id + ':' + agora }, 'pc:' + nome);
+        try { await this.avisar(rot + ' com o disco quase cheio (' + gbTexto(gb) + ' GB livres). Tarefas de vídeo podem falhar.', 'Disco quase cheio', { seq: 'disco-' + pc.id, prioridade: 3 }); } catch (e) { /* sem aviso */ }
+      }
+      return d;
+    } catch (e) { return null; }
   }
   async problemas() { try { return (await this.s.get('pcProblemas')) || []; } catch (e) { return []; } }
 
@@ -1018,6 +1037,7 @@ export class ParteDoPC {
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
     // 28Y: tarefa que mudou para outro PC pelo botão: o PC antigo, se começou mesmo assim, para.
     if (!t && lista.some(x => x.id === id && x.movidaDe === pc.id)) return json({ ok: true, cancelar: true });
+    await this.notarDisco(pc, numDisco(c.disco_gb) ?? lerDisco(String(c.linha || '').slice(0, 300)));   // 33BG
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
     if (typeof c.sessao === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(c.sessao)) t.sessao = c.sessao;   // 18/12: se o agente mandar
     if (t.estado === 'cancelada' || ((t.pausada || t.ceder || t.empurrar) && t.estado === 'rodando')) {
@@ -1059,6 +1079,7 @@ export class ParteDoPC {
     const lista = await this.tarefas();
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
+    await this.notarDisco(pc, numDisco(c.disco_gb) ?? lerDisco(String(c.resposta ?? '').slice(0, 20000)));   // 33BG
     const estado = ['feita', 'erro', 'pergunta', 'cancelada'].includes(c.estado) ? c.estado : 'feita';
     // 29AH: o mesmo resultado chegando de novo (a resposta do 1º envio se perdeu e o agente mandou o fim guardado outra
     // vez) não mata a continuação nem soma o gasto 2 vezes. Só com gasto de verdade (tokens): rodada nova nunca tem o
@@ -1872,6 +1893,7 @@ export class ParteDoPC {
         pcs.push({
           id: pc.id, nome_windows: pc.nome, apelido: pc.apelido || null, principal: !!pc.principal,
           online, ultimo_contato: hora(visto), info: (await this.s.get('pcInfo:' + pc.id)) || null,
+          ...(DISCO.ligado ? { disco: await (async () => { const d = await this.discoDe(pc.id); return d ? { gb_livres: d.gb, visto: hora(d.em), baixo: d.gb < DISCO.MIN_GB } : null; })() } : {}),   // 33BG
           ...(await this.situacaoTela(pc.id, tarefas))
         });
       }
@@ -1960,6 +1982,8 @@ export class ParteDoPC {
       let avLogin = null;
       try { avLogin = await this.avisoLogin(pc, t); } catch (e) { avLogin = null; }
       if (avLogin) t.extra = (t.extra || '') + LINHA_DESLOGADO;
+      // 33BG: vídeo/editor para PC com o disco baixo visto há pouco → uma linha curta no pedido.
+      if (DISCO.ligado && ehVideo(t)) { const d = await this.discoDe(pc.id); if (d && d.gb < DISCO.MIN_GB && Date.now() - d.em < DISCO.RECENTE_MS) t.extra = (t.extra || '') + linhaDisco(d.gb); }
       // 18/12 (conserto 3): revisor antes da entrega (entrega para cliente ou dinheiro).
       if (precisaRevisar(a, texto, tipo.tipo)) t.revisar = true;
       if (a.sem_pausa === true || a.sem_pausa === 'true') t.sem_pausa = true;

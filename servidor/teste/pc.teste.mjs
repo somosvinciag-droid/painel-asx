@@ -4380,5 +4380,95 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BH PC_INSTRUCOES igual', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
   off = 0;
 }
+{ // 33BG (painel ao vivo: "disco C: com 0,00 GB livres", vídeo que não abre): o servidor lê o espaço livre do disco nas
+  // linhas de andamento e nas respostas, guarda por PC, avisa 1 vez a cada 6 h abaixo de 3 GB e põe uma linha na tarefa de vídeo.
+  const E = await import('../src/esteira.js');
+  const { DISCO, lerDisco } = E;
+  const casos = [['disco C: com 0,00 GB livres', 0], ['O disco tem 6 GB livres', 6], ['1,6 GB livres', 1.6], ['Check free space on C:', null], ['disco cheio', 0],
+    ['disco C: cheio', 0], ['sem espaço em disco', 0], ['Error: no space left on device', 0], ['There is not enough space on the disk.', 0],
+    ['O Google Drive tem 2 GB livres', null], ['o disco não está cheio', null], ['C: 0,5 GB livres, D: 200 GB livres', 0.5],
+    ['O disco tinha 1 GB livres, agora tem 20 GB livres', 20], ['Free: 512 MB', 0.5], ['Rodando 3 de 10 vídeos', null], ['Memória RAM: 2 GB livres', null]];
+  const errados = casos.filter(([t, v]) => lerDisco(t) !== v).map(([t, v]) => [t, v, lerDisco(t)]);
+  conf('33BG lê as frases de disco (e ignora nuvem, RAM, "não está cheio" e "Check free space")', !errados.length, errados);
+  conf('33BG a própria linha repetida pelo PC não conta como leitura nova', lerDisco(E.linhaDisco(1).trim()) === null, 0);
+  const P = await setup(); const av = [];
+  P.c.avisarCelular = async (t, ti, ex) => { av.push({ t, ti, ex }); };
+  const tar = async id => (await P.tarefas()).find(x => x.id === id);
+  const a = await T(P, { texto: 'organiza a pasta de brutos', tela: false, pc: L });
+  await poll(P, K1);
+  await P.rota(req({ id: a.id, linha: 'Verificando: disco C: com 0,00 GB livres' }, K1), '/pc/andamento', U);
+  const d1 = await P.discoDe('pc1');
+  conf('33BG andamento "0,00 GB livres": guarda por PC (gb e hora)', d1 && d1.gb === 0 && Date.now() - d1.em < 5000, d1);
+  conf('33BG um aviso ao celular com o texto certo', av.length === 1 && av[0].t === 'PC do Leonardo com o disco quase cheio (0 GB livres). Tarefas de vídeo podem falhar.' && av[0].ex && av[0].ex.prioridade === 3, av);
+  await P.rota(req({ id: a.id, linha: 'Agora 1,6 GB livres' }, K1), '/pc/andamento', U);
+  conf('33BG segundo valor baixo em menos de 6 h: guarda, sem novo aviso', (await P.discoDe('pc1')).gb === 1.6 && av.length === 1, av.length);
+  const es = await F(P, 'estado_pc', {});
+  const eL = es.pcs.find(x => x.apelido === L), eG = es.pcs.find(x => x.apelido === G);
+  conf('33BG estado_pc traz disco do PC (baixo) e null no outro', eL.disco && eL.disco.gb_livres === 1.6 && eL.disco.baixo === true && eG.disco === null, { eL: eL.disco, eG: eG.disco });
+  const mel = E.resumoProblemas(await P.problemas());
+  conf('33BG "o que melhorar" mostra o disco do PC do Leonardo', mel.some(y => y.tipo === 'disco_cheio' && /no PC do Leonardo pegaram o disco quase cheio/.test(y.texto)), mel);
+  const html = E.painelHtml(await E.dadosPainel(P));
+  conf('33BG painel mostra o disco na linha do PC (laranja quando baixo)', /disco <b class="al">1,6 GB livres<\/b>/.test(html), 0);
+  // Tarefa nova de vídeo/editor para o PC com disco baixo: uma linha curta no pedido.
+  const v = await T(P, { texto: 'Editar o vídeo novo da cliente no editor', onde: 'editor', pc: L });
+  const tv = await tar(v.id);
+  const linha = '\n\nAntes de começar: o disco tinha 1,6 GB livres; libere espaço só movendo arquivos temporários seus para a Lixeira (nunca apague arquivos do Leonardo).';
+  conf('33BG tarefa de vídeo nova: a linha do disco vai no extra e no pedido', tv.extra && tv.extra.endsWith(linha) && (tv.extra.match(/Antes de começar/g) || []).length === 1 && P.itemNova(tv).texto.includes(linha), tv.extra);
+  const n = await T(P, { texto: 'organiza a pasta de notas fiscais', tela: false, pc: L });
+  conf('33BG tarefa que não é de vídeo: sem a linha', !/Antes de começar: o disco/.test((await tar(n.id)).extra || ''), (await tar(n.id)).extra);
+  const g = await T(P, { texto: 'Editar o vídeo novo no editor', onde: 'editor', pc: G });
+  conf('33BG outro PC (sem leitura de disco): sem a linha', !/o disco tinha/.test((await tar(g.id)).extra || ''), 0);
+  // Outro PC: resposta com espaço bom → guarda, sem aviso.
+  await poll(P, K2);
+  await P.rota(req({ id: g.id, estado: 'feita', resposta: 'Feito. O disco tem 6 GB livres.' }, K2), '/pc/resultado', U);
+  conf('33BG resposta "6 GB livres" no PC Gabriela: guarda 6, sem aviso', (await P.discoDe('pc2')).gb === 6 && av.filter(x => /disco quase cheio/.test(x.t)).length === 1, { d: await P.discoDe('pc2'), av });
+  // Pergunta com disco cheio: lida também.
+  await poll(P, K1);
+  await P.rota(req({ id: n.id, estado: 'pergunta', resposta: 'There is not enough space on the disk. Movo os temporários? 1) Sim 2) Não' }, K1), '/pc/resultado', U);
+  conf('33BG pergunta com "not enough space" conta como 0 GB', (await P.discoDe('pc1')).gb === 0 && av.filter(x => /disco quase cheio/.test(x.t)).length === 1, await P.discoDe('pc1'));
+  // Mais de 2 h depois: a leitura é velha, a tarefa de vídeo vai sem a linha.
+  off += 2 * 3600e3 + 60e3;
+  const v2 = await T(P, { texto: 'Editar outro vídeo no editor', onde: 'editor', pc: L });
+  conf('33BG leitura com mais de 2 h: tarefa de vídeo sem a linha', !/o disco tinha/.test((await tar(v2.id)).extra || ''), (await tar(v2.id)).extra);
+  // Campo disco_gb (futuro) em /pc/registrar e /pc/andamento; texto no campo é ignorado.
+  await P.rota(req({ chave: K1, nome: 'Leonardo', disco_gb: 50 }), '/pc/registrar', U);
+  const d50 = await P.discoDe('pc1');
+  await P.rota(req({ id: a.id, linha: 'passo x', disco_gb: 'muito' }, K1), '/pc/andamento', U);
+  const dx = await P.discoDe('pc1');
+  await P.rota(req({ id: a.id, linha: 'passo y', disco_gb: 2.5 }, K1), '/pc/andamento', U);
+  conf('33BG disco_gb número em registrar e andamento; texto ignorado', d50.gb === 50 && dx.gb === 50 && (await P.discoDe('pc1')).gb === 2.5, { d50, dx });
+  conf('33BG ainda dentro das 6 h: sem segundo aviso', av.filter(x => /disco quase cheio/.test(x.t)).length === 1, av.length);
+  off += 4 * 3600e3;
+  await P.rota(req({ id: a.id, linha: 'Disco C: 0,8 GB livres' }, K1), '/pc/andamento', U);
+  conf('33BG passou 6 h: avisa de novo', av.filter(x => /disco quase cheio/.test(x.t)).length === 2 && /\(0,8 GB livres\)/.test(av.at(-1).t), av.at(-1));
+  // Mudou de PC: a linha do disco do PC antigo sai.
+  const tm = { extra: 'X' + linha };
+  conf('33BG tirarLinhaDisco tira só a linha do disco', E.tirarLinhaDisco(tm.extra) === 'X', E.tirarLinhaDisco(tm.extra));
+  off = 0;
+  // Madrugada: o aviso vai calado (prioridade 2).
+  { const Q = await setup(); const av2 = [];
+    Q.c.avisarCelular = async (t, ti, ex) => { av2.push({ t, ti, ex }); };
+    off = 17 * 3600e3;   // 03 h de Brasília
+    const b = await T(Q, { texto: 'organiza a pasta', tela: false, pc: G });
+    await poll(Q, K2);
+    await Q.rota(req({ id: b.id, linha: 'sem espaço em disco' }, K2), '/pc/andamento', U);
+    const x = av2.find(y => /disco quase cheio/.test(y.t));
+    conf('33BG de madrugada o aviso do disco vai calado', x && x.ex && x.ex.prioridade === 2 && /^PC Gabriela com o disco/.test(x.t), av2);
+    off = 0; }
+  // Desligado: não lê, não guarda, não avisa, não põe linha.
+  { DISCO.ligado = false;
+    const Q = await setup(); const av2 = [];
+    Q.c.avisarCelular = async (t, ti, ex) => { av2.push({ t, ti, ex }); };
+    const b = await T(Q, { texto: 'organiza a pasta', tela: false, pc: L });
+    await poll(Q, K1);
+    await Q.rota(req({ id: b.id, linha: 'disco C: com 0,00 GB livres', disco_gb: 0 }, K1), '/pc/andamento', U);
+    const vv = await T(Q, { texto: 'Editar o vídeo no editor', onde: 'editor', pc: L });
+    const es2 = await F(Q, 'estado_pc', {});
+    DISCO.ligado = true;
+    conf('33BG desligado (DISCO.ligado = false): nada guardado, sem aviso, sem linha', (await Q.s.get('pcDisco:pc1')) === undefined && !av2.some(y => /disco/.test(y.t)) &&
+      !/o disco tinha/.test(((await Q.tarefas()).find(x => x.id === vv.id).extra) || '') && es2.pcs.every(p => !('disco' in p)), av2); }
+  const { PC_INSTRUCOES: PI } = await import('../src/pc.js');
+  conf('33BG PC_INSTRUCOES não cresceu', PI.length === 2554, PI.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

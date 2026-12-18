@@ -282,7 +282,8 @@ export const SUGESTOES = {
   lenta: ['passam da meta de tempo', 'achar o passo lento (login, caminho, receita) e encurtar'],
   espera_uso: ['ficam esperando o PC achar que ninguém está mexendo no mouse/teclado', 'consertar o detector de uso no programa do PC (thread de instalação)'],
   sem_perguntar: ['batem o limite de tempo e continuaram sozinhas (pedido sem perguntar)', 'dar mais tempo ou dividir a tarefa'],
-  sem_tela: ['batem o limite de tempo e continuaram sozinhas (sem tela, com andamento novo)', 'dar mais tempo ou dividir a tarefa']
+  sem_tela: ['batem o limite de tempo e continuaram sozinhas (sem tela, com andamento novo)', 'dar mais tempo ou dividir a tarefa'],
+  disco_cheio: ['pegaram o disco quase cheio', 'liberar espaço no disco C: (vídeos velhos e arquivos temporários)']
 };
 
 // 32AV (reclamação "larguei tem 30 minutos, tá zoando?"; 3 tarefas paradas no PC Gabriela): quem decide esperar o uso
@@ -306,6 +307,44 @@ const USO_HUMANO = new RegExp([
   /\bidle\b/
 ].map(r => r.source).join('|'));
 export function falaDeEsperaUso(linha) { return ESPERA_USO.ligado !== false && USO_HUMANO.test(semAcento(linha)); }
+
+// 33BG (painel ao vivo: "disco C: com 0,00 GB livres", "O disco tem 6 GB livres", vídeo que não abre): o servidor lê o
+// espaço livre que aparece nas linhas de andamento e nas respostas/perguntas (ou no campo disco_gb, se o agente mandar),
+// guarda por PC, avisa UMA vez a cada 6 h quando fica abaixo de MIN_GB e, na tarefa nova de vídeo/editor para esse PC
+// (visto há menos de 2 h), junta uma linha curta pedindo para liberar espaço com cuidado. Desligar: DISCO.ligado = false.
+export const DISCO = { ligado: true, MIN_GB: 3, AVISO_MS: 6 * 3600e3, RECENTE_MS: 2 * 3600e3 };
+const DISCO_NUM = /(?:^|[^\d.,])(\d{1,6}(?:[.,]\d{1,3})?)\s*(gb|gib|mb|mib|tb)\s*(?:de espaco\s*)?(?:livres?|free|disponive(?:l|is))\b|\b(?:espaco livre|livres?|free space|free)\s*(?:em disco|no disco|(?:no |em )?c:)?\s*[:=]?\s*(\d{1,6}(?:[.,]\d{1,3})?)\s*(gb|gib|mb|mib|tb)\b/g;
+const DISCO_CHEIO = /\bdisco( c:?| \(c:\)| local)?( (esta|ficou|estava|ta))?( (totalmente|completamente))? cheio\b|\bsem espaco( livre)? (em|no|do) disco\b|\bespaco (em disco )?insuficiente (em|no) disco\b|\bno space left\b|\bnot enough (disk )?space\b|\bdisk (is )?full\b/g;
+// Nuvem, memória e placa de vídeo não são o disco do PC.
+const DISCO_FORA = /google drive|onedrive|one drive|dropbox|icloud|\bnuvem\b|\bcloud\b|\bram\b|memoria|\bvram\b|pendrive|placa de video|\bgpu\b/;
+const DISCO_ECO = /o disco tinha [\d.,]+ gb livres; libere/;   // a nossa própria linha repetida pelo PC não é leitura nova
+// O último valor dito (o estado mais novo); com "C:" logo antes, prefere esse. null = o texto não fala do espaço.
+export function lerDisco(texto) {
+  if (DISCO.ligado === false) return null;
+  const achou = [];
+  for (const linha of semAcento(texto).split(/\n+/)) {
+    if (!linha.trim() || DISCO_FORA.test(linha) || DISCO_ECO.test(linha)) continue;
+    const daLinha = [];
+    for (const m of linha.matchAll(DISCO_NUM)) {
+      const n = Number(String(m[1] || m[3]).replace(',', '.')), u = m[2] || m[4];
+      if (!isFinite(n)) continue;
+      const gb = /^t/.test(u) ? n * 1024 : /^m/.test(u) ? n / 1024 : n;
+      daLinha.push({ gb, i: m.index, c: /\bc:\s*\)?[^\d]{0,25}$/.test(linha.slice(Math.max(0, m.index - 30), m.index + 1)) });
+    }
+    for (const m of linha.matchAll(DISCO_CHEIO)) daLinha.push({ gb: 0, c: true, i: m.index });
+    achou.push(...daLinha.sort((a, b) => a.i - b.i));
+  }
+  if (!achou.length) return null;
+  const c = achou.filter(x => x.c);
+  const x = (c.length ? c : achou).at(-1);
+  return Math.round(x.gb * 100) / 100;
+}
+export function numDisco(v) { return typeof v === 'number' && isFinite(v) && v >= 0 && v < 1e6 ? Math.round(v * 100) / 100 : null; }
+export function gbTexto(gb) { return String(gb < 10 ? Math.round(gb * 10) / 10 : Math.round(gb)).replace('.', ','); }
+// Linha curta que vai no pedido da tarefa nova de vídeo/editor (marcador fixo no começo para tirar ao mudar de PC).
+export const DISCO_LINHA_INI = '\n\nAntes de começar: o disco tinha ';
+export function linhaDisco(gb) { return DISCO_LINHA_INI + gbTexto(gb) + ' GB livres; libere espaço só movendo arquivos temporários seus para a Lixeira (nunca apague arquivos do Leonardo).'; }
+export function tirarLinhaDisco(extra) { const i = String(extra || '').indexOf(DISCO_LINHA_INI); if (i < 0) return extra; const j = extra.indexOf('\n', i + 2); return extra.slice(0, i) + (j < 0 ? '' : extra.slice(j)); }
 // Os 5 mais frequentes dos últimos 7 dias (tipo + chave), do mais frequente para o menos.
 export function resumoProblemas(lista, agora = Date.now(), max = 5) {
   if (!PROBLEMAS) return [];
@@ -1121,6 +1160,7 @@ export async function dadosPainel(P, agora = Date.now()) {
     const prontas = minhas.filter(t => t.estado === 'feita' && !t.rev && !(t.voltar && t.voltar.em) && deHoje(t))
       .sort((a, b) => (b.atualizado || 0) - (a.atualizado || 0));
     const naTela = rodando.find(t => t.estado === 'rodando' && P.usaTela(t) && !(nAbas > 0 && t.aba));
+    const dsc = DISCO.ligado && P.discoDe ? await P.discoDe(pc.id) : null;   // 33BG
     out.push({
       nome: pc.apelido || pc.nome, online: agora - visto < 75e3, visto, versao: info.versao || '',
       abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
@@ -1133,7 +1173,8 @@ export async function dadosPainel(P, agora = Date.now()) {
       livres: typeof info.livres === 'number' && agora - (info.recebido || 0) < VIGIA.OFFLINE_MS ? info.livres : null,
       na_tela: naTela ? { id: naTela.id, pedido: curto(naTela.texto, 45), desde: naTela.comecou || naTela.criado } : null,
       prontas_n: prontas.length, erros_n: minhas.filter(t => t.estado === 'erro' && deHoje(t)).length,
-      prontas: prontas.slice(0, PAINEL.PRONTAS_MAX).map(t => ({ id: t.id, pedido: curto(t.texto, 60), quando: t.atualizado || t.criado }))
+      prontas: prontas.slice(0, PAINEL.PRONTAS_MAX).map(t => ({ id: t.id, pedido: curto(t.texto, 60), quando: t.atualizado || t.criado })),
+      disco: dsc ? { gb: dsc.gb, em: dsc.em, baixo: dsc.gb < DISCO.MIN_GB } : null
     });
   }
   const total = (gasto[hoje] && gasto[hoje].total) || { n: 0, custo: 0 };
@@ -1157,20 +1198,22 @@ export function painelHtml(d) {
     ? '<ul>' + arr.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pedido) + ' <span class="q">há ' + quando(x.desde) + sufixo + '</span></li>').join('') + '</ul>'
     : '<p class="vazio">' + vazio + '</p>';
   const pcs = d.pcs || [];
+  // 33BG: espaço livre do disco (em laranja quando está baixo).
+  const discoP = p => p.disco ? ' · disco <b' + (p.disco.baixo ? ' class="al"' : '') + '>' + esc(gbTexto(p.disco.gb)) + ' GB livres</b> <span class="q">há ' + quando(p.disco.em) + '</span>' : '';
   // 30AN: uma linha grande por PC no topo.
   const n = p => (p.tela || []).length + (p.abas || []).length + (p.arquivos || []).length;
   const topo = novo && pcs.length ? `
   <section class="pc topo">${pcs.map(p => `
     <div class="linha ${p.online ? 'on' : 'off'}">
       <div class="l1"><span class="bola ${p.online ? 'on' : 'off'}"></span><b>${esc(p.nome)}</b> <span class="st">${p.online ? 'ligado' : 'fora do ar' + (p.visto ? ' há ' + quando(p.visto) : '')}</span></div>
-      <div class="l2">rodando <b>${n(p)}</b> · fila <b>${(p.fila_tela || []).length}</b>${typeof p.livres === 'number' ? ' · livres <b>' + p.livres + '</b>' : ''}</div>
+      <div class="l2">rodando <b>${n(p)}</b> · fila <b>${(p.fila_tela || []).length}</b>${typeof p.livres === 'number' ? ' · livres <b>' + p.livres + '</b>' : ''}${discoP(p)}</div>
       ${p.na_tela ? '<div class="l3">Na tela: <b>' + esc(p.na_tela.pedido) + '</b> <span class="q">há ' + quando(p.na_tela.desde) + '</span></div>' : p.online ? '<div class="l3 mu">Tela livre</div>' : ''}
     </div>`).join('')}
   </section>` : '';
   const cartoes = pcs.map(p => `
   <section class="pc">
     <h2><span class="bola ${p.online ? 'on' : 'off'}"></span>${esc(p.nome)}</h2>
-    <p class="sub">${p.online ? 'ligado' : p.visto ? 'sem sinal há ' + quando(p.visto) : 'ainda não deu sinal'} · ${p.tarefas_hoje} tarefas hoje · US$ ${Number(p.gasto_hoje || 0).toFixed(2)}</p>
+    <p class="sub">${p.online ? 'ligado' : p.visto ? 'sem sinal há ' + quando(p.visto) : 'ainda não deu sinal'} · ${p.tarefas_hoje} tarefas hoje · US$ ${Number(p.gasto_hoje || 0).toFixed(2)}${discoP(p)}</p>
     <h3>Tela (uma por vez)</h3>${itens(p.tela, 'livre')}
     ${p.abas_n > 0 ? '<h3>Abas: ' + p.abas.length + ' de ' + p.abas_n + '</h3>' + itens(p.abas, 'nenhuma aba em uso') : ''}
     ${p.fila_tela.length ? '<h3>Esperando a tela</h3>' + itens(p.fila_tela, '') : ''}
