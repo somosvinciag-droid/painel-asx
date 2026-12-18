@@ -268,8 +268,15 @@ export const LOGINS = true;
 export const LOGINS_DESLOGADO_MS = 24 * 3600e3, LOGINS_OK_OUTRO_MS = 72 * 3600e3, LOGINS_MAX = 200;
 const SINAL_DESLOGADO = /\bnao (esta|estava|estou|estavamos|ficou) (mais )?logad|\bdeslogad|\bsem login\b|pediu (o |um |para fazer )?(login|para (entrar|logar))|pedindo (o )?login|tela de (login|entrada|acesso)|pagina de login|sessao (expirou|expirada|encerrada)|(preciso|precisa|precisaria) (entrar|logar|fazer (o )?login|de login)|faca (o )?login|entrar na (sua )?conta|\bsign[ -]?in\b|\blog[ -]?in required|\bnot (signed|logged) in\b|\blogin necessario/;
 // A resposta mostra que o site não estava logado? (a linha "COMO FIZ:" e o que vem depois de "não/nunca" não contam)
-export function pareceDeslogado(resposta) {
+// Revisor AC: login que deu certo ("consegui entrar na conta", "loguei", "entrou direto") não conta; e tarefa FEITA só
+// conta quando também diz que não conseguiu/parou (senão "conferi a página de login" ou "cliquei em Sign in" viravam
+// deslogado e a próxima tarefa recebia "não insista").
+const LOGIN_DEU_CERTO = /\b(consegui|conseguimos|conseguiu) (entrar|logar|acessar|fazer (o )?login)|\b(loguei|logou|logamos|entrei na (sua )?conta)\b|\bentrou direto\b|\bja estava logad|\bfiz (o )?login\b|\blogad[oa] com sucesso/;
+const FEITA_SEM_LOGIN = /\bnao (consegui|deu|foi possivel|pude)|\bparei\b|\bprecis\w* (do|que o) leonardo/;
+export function pareceDeslogado(resposta, estado) {
   const r = semAcento(String(resposta || '').replace(/^[\s>*_#-]*COMO FIZ\s*:.*$/gim, ' '));
+  if (LOGIN_DEU_CERTO.test(semNegacoes(r))) return false;
+  if (estado === 'feita' && !FEITA_SEM_LOGIN.test(r)) return false;
   if (/\bnao (esta|estava|estou|ficou) (mais )?logad|\bnao (consegui|deu para|da para) (logar|entrar na (sua )?conta|fazer (o )?login)/.test(r)) return true;
   return SINAL_DESLOGADO.test(semNegacoes(r));
 }
@@ -614,7 +621,8 @@ export async function vigiar(P, agora = Date.now()) {
     if (agora - visto < VIGIA.OFFLINE_MS) {
       if (v.offline[pc.id]) {        // 15/12: avisa também quando o PC volta
         feito.voltou = (feito.voltou || []).concat(pc.id);
-        if (!quieto) avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', opcoes: { pc: pc.id }, texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
+        // Revisor AC: de madrugada sai calado (prioridade 1): só troca o "parou de responder" (mesmo seq) no celular.
+        avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', opcoes: quieto ? { pc: pc.id, prioridade: 1 } : { pc: pc.id }, texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
       }
       delete v.offline[pc.id]; continue;
     }
@@ -641,15 +649,18 @@ export async function vigiar(P, agora = Date.now()) {
       const aviso = { titulo: 'Gasto dos PCs alto hoje',
         texto: 'Hoje: US$ ' + custoHoje.toFixed(2) + ' (' + Math.round(custoHoje / media * 100) + '% da média de US$ ' + media.toFixed(2) + ' por dia).' +
           (caras.length ? '\nMais caras:\n' + caras.map(t => '• ' + curto(t.texto, 45) + ' — US$ ' + t.gasto.custo_usd.toFixed(2)).join('\n') : '') };
-      if (quieto) { v.gastoGuardado = { dia: hoje, ...aviso }; feito.gastoGuardado = true; }   // V3: sai às 7 h
-      else { delete v.gastoGuardado; avisos.push(aviso); }
+      // Revisor AC: guarda por dia (o de ontem às 23 h não some quando hoje também fica alto de madrugada).
+      if (quieto) { v.gastoGuardado = [].concat(v.gastoGuardado || []).filter(g => g.dia !== hoje).concat({ dia: hoje, ...aviso }).slice(-2); feito.gastoGuardado = true; }   // V3: sai às 7 h
+      else { v.gastoGuardado = [].concat(v.gastoGuardado || []).filter(g => g.dia !== hoje); avisos.push(aviso); }
     }
   }
   if (v.gastoGuardado && !quieto) {   // V3: o gasto alto que caiu de madrugada sai na primeira volta acordado
-    const g = v.gastoGuardado; delete v.gastoGuardado;
-    const ontem = g.dia !== hoje;
-    avisos.push({ titulo: ontem ? 'Gasto dos PCs alto ontem' : g.titulo, texto: (ontem ? g.texto.replace(/^Hoje:/, 'Ontem:') : g.texto) + '\n(Guardado da madrugada.)' });
+    for (const g of [].concat(v.gastoGuardado)) {
+      const ontem = g.dia !== hoje;
+      avisos.push({ titulo: ontem ? 'Gasto dos PCs alto ontem' : g.titulo, texto: (ontem ? g.texto.replace(/^Hoje:/, 'Ontem:') : g.texto) + '\n(Guardado da madrugada.)' });
+    }
   }
+  if (!quieto || ![].concat(v.gastoGuardado || []).length) delete v.gastoGuardado;
 
   // 4) Resumo da noite (uma vez por dia, depois das 22 h).
   if (horaBRnum(agora) >= VIGIA.RESUMO_HORA && v.resumoDia !== hoje) {

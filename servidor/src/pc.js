@@ -433,7 +433,7 @@ export class ParteDoPC {
     try {
       const chave = this.chaveLogin(t);
       if (!chave || !['feita', 'erro', 'pergunta'].includes(t.estado)) return null;
-      const deslogado = pareceDeslogado(t.resposta);
+      const deslogado = pareceDeslogado(t.resposta, t.estado);
       if (!deslogado && t.estado !== 'feita') return null;   // erro/pergunta sem sinal de login: não diz nada do login
       const l = await this.logins();
       const k = pcId + '|' + chave;
@@ -1236,7 +1236,8 @@ export class ParteDoPC {
         const nov = await this.novidades(visto, r.id);
         if (nov.length) r.novidades = nov;
       }
-      await this.s.put('pcVistoEm', Math.max(inicio, Date.now()));
+      // Revisor AC: só conta como "visto" a ferramenta que mostra as tarefas (gasto_pc, ficha_cliente, responder… não).
+      if (NOVIDADES.FERRAMENTAS.includes(nome) || nome === 'listar_tarefas_pc') await this.s.put('pcVistoEm', Math.max(inicio, Date.now()));
     } catch (e) { /* só aviso */ }
     // 18/12: toda resposta das ferramentas do PC lembra, numa linha, o que está esperando o Leonardo (lista única).
     if (r && typeof r === 'object' && !['ligar_pc', 'perguntas_pc'].includes(nome)) {

@@ -1854,7 +1854,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     await pollO(P, K1);
     av.length = 0;
     await P.vigiar();
-    conf('27W V3 às 3 h: "PC voltou" não acorda ninguém', !av.some(x => /voltou/.test(x.titulo)), av.map(x => x.h + 'h ' + x.titulo));
+    conf('27W V3 às 3 h: "PC voltou" não acorda ninguém (revisor AC: sai calado, prioridade 1)', av.filter(x => /voltou/.test(x.titulo)).every(x => x.extra && x.extra.prioridade === 1), av.map(x => x.h + 'h ' + x.titulo));
     const g = {}; const dia = d => new Date(Date.now() - 3 * 3600e3 - d * 86400e3).toISOString().slice(0, 10);
     for (let d = 1; d <= 5; d++) g[dia(d)] = { total: { n: 5, custo: 4, tokens: 1 } };
     g[dia(0)] = { total: { n: 9, custo: 9, tokens: 1 } };
@@ -1997,6 +1997,92 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   NOVIDADES.ligado = true;
   const { PC_INSTRUCOES } = await import('../src/pc.js');
   conf('27X PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+{ // 28AC (18/12) revisor AC dos commits 6fa983e (madrugada quieta) e 9b87807 (logins + novidades)
+  const E = await import('../src/esteira.js');
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const ir = ms => { off += ms - Date.now(); };
+  const base = off;
+  // AC1: login que deu certo não conta como "deslogado"
+  conf('28AC AC1 "consegui entrar na conta" / "passei pela tela de login" / "Sign in … entrou direto" não é deslogado',
+    !['Pronto. Consegui entrar na conta da loja e pausei a campanha.', 'Pronto. Entrei na sua conta da Shopee e conferi.',
+      'Não estava logado, então loguei com a conta salva e conferi os pedidos.'].some(E.pareceDeslogado));
+  conf('28AC AC1 controle: "não consegui entrar na conta" e "pediu login" continuam deslogado',
+    ['Não consegui entrar na conta: pediu o código.', 'A Shopee pediu login, preciso do Leonardo.'].every(E.pareceDeslogado));
+  {
+    const P = await setup();
+    const pcL = (await P.pcs()).find(p => p.apelido === L).id;
+    const casos = [
+      ['Abra a Shopee e confira os pedidos novos', 'Pronto. Passei pela tela de login com a conta salva e conferi 4 pedidos.'],
+      ['Abra a Shopee e confira a página de login da loja', 'Pronto, conferi a página de login: o formulário está funcionando.'],
+      ['Abra a Shopee e veja se o botão Sign in aparece', 'Pronto, cliquei em Sign in com a conta salva e entrou direto.']
+    ];
+    for (const [pedido, resposta] of casos) {
+      const a = await T(P, { texto: pedido, pc: L, tela: true });
+      await poll(P, K1, { ids: [] }); off += 2000;
+      await P.rota(req({ id: a.id, estado: 'feita', resposta }, K1), '/pc/resultado', U);
+      const lg = (await P.s.get('pcLogins')) || {};
+      conf('28AC AC1 feita "' + resposta.slice(0, 40) + '…" → ok (não deslogado)', lg[pcL + '|shopee'] && lg[pcL + '|shopee'].estado === 'ok', lg);
+    }
+    const b = await T(P, { texto: 'Shopee: confira o estoque', pc: L, tela: true });
+    conf('28AC AC1 a próxima tarefa não leva aviso de deslogado à toa', !b.aviso_login, b);
+    await poll(P, K1, { ids: [] }); off += 2000;
+    await P.rota(req({ id: b.id, estado: 'feita', resposta: 'A Shopee pediu login e parei: não consegui conferir. Preciso do Leonardo.' }, K1), '/pc/resultado', U);
+    conf('28AC AC1 controle: feita que diz "pediu login … não consegui" → deslogado', ((await P.s.get('pcLogins')) || {})[pcL + '|shopee'].estado === 'deslogado');
+  }
+  // AC2: ferramenta que não mostra novidades não pode "gastar" as novidades
+  {
+    const P = await setup();
+    await F(P, 'estado_pc', {}); off += 2000;
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta K', pc: L, tela: false });
+    await poll(P, K1, { ids: [] }); off += 2000;
+    await P.rota(req({ id: a.id, estado: 'feita', resposta: 'Renomeei 3 arquivos.' }, K1), '/pc/resultado', U);
+    off += 2000; await F(P, 'gasto_pc', {});
+    off += 2000; await F(P, 'ficha_cliente', { cliente: 'Teste AC', texto: 'só teste' });
+    off += 2000; const r = await F(P, 'perguntas_pc', {});
+    conf('28AC AC2 gasto_pc / ficha_cliente não somem com a novidade (perguntas_pc ainda mostra)',
+      Array.isArray(r.novidades) && r.novidades.some(x => x.startsWith(a.id + ' ')), r.novidades);
+  }
+  // AC3: de madrugada o "voltou" sai calado (prioridade 1) e troca o "parou de responder" no celular
+  {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto, titulo, extra }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    await poll(P, K1); await poll(P, K2);
+    ir(hora(3));
+    await T(P, { texto: 'Liste os arquivos da pasta Z', pc: L, tela: false });
+    off += 10 * 60e3; await P.vigiar();
+    const parou = av.find(x => /parou de responder/.test(x.titulo));
+    await poll(P, K1); av.length = 0; await P.vigiar();
+    const volta = av.find(x => /voltou/.test(x.titulo));
+    conf('28AC AC3 às 3 h o "voltou" sai calado (prioridade 1) com o mesmo seq do "parou"',
+      parou && volta && volta.extra && volta.extra.prioridade === 1 && volta.extra.seq === parou.extra.seq, { parou, volta });
+    off = base;
+  }
+  // AC4: gasto alto guardado às 23 h de um dia não some quando o dia seguinte também fica alto de madrugada
+  {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto, titulo }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L);
+    const dia = (ms, d) => new Date(ms - 3 * 3600e3 - d * 86400e3).toISOString().slice(0, 10);
+    ir(hora(23) + 30 * 60e3);
+    const g = {};
+    for (let d = 1; d <= 5; d++) g[dia(Date.now(), d)] = { total: { n: 5, custo: 4, tokens: 1 } };
+    g[dia(Date.now(), 0)] = { total: { n: 9, custo: 9, tokens: 1 } };
+    await P.s.put('pcGasto', g);
+    await P.vigiar();
+    ir(hora(2));
+    g[dia(Date.now(), 0)] = { total: { n: 9, custo: 8, tokens: 1 } };
+    await P.s.put('pcGasto', g);
+    await P.vigiar();
+    conf('28AC AC4 de madrugada nada de gasto sai', !av.some(x => /Gasto/.test(x.titulo)), av.map(x => x.titulo));
+    ir(hora(7)); await poll(P, K1);
+    await P.vigiar(); await P.vigiar();
+    const gs = av.filter(x => /Gasto dos PCs alto/.test(x.titulo));
+    conf('28AC AC4 às 7 h saem os dois (ontem e hoje), uma vez cada',
+      gs.length === 2 && gs.some(x => /ontem/.test(x.titulo) && /^Ontem: US\$ 9\.00/.test(x.texto)) && gs.some(x => /hoje/.test(x.titulo) && /^Hoje: US\$ 8\.00/.test(x.texto)), gs);
+    off = base;
+  }
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
