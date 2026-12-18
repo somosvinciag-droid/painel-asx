@@ -695,3 +695,12 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   51. Pergunta guardada (4e2e898, 87b24d8): `VIGIA.GUARDA_SO_PERGUNTA` ignora "não ..." e "gastar crédito" no pedido.
   52. Disco (7768d29): `DISCO` (MIN_GB 3, aviso a cada 6 h), chave `pcDisco:<pc>`, campo `disco_gb`, linha na tarefa de vídeo.
   53. PC de outra pessoa (dd93f63): `PC_DONO`/`pcDele()`; campo `dele` no ajustar_pc; sem avisos, botão nem "melhorar".
+  54. Só leitura (f8baaaa): `VIGIA.SO_LEITURA_PERGUNTA`; pedido "só leitura/ler" deixa só a pergunta decidir se segura.
+  55. Revisor BL (93a0109): pausar/ativar/desligar campanha, anúncio ou conjunto na pergunta continua segurando.
+  56. Limite real (b450f34): previsão usa `costumaReal`; continuação sozinha vira `limite_min`
+      (`LIMITE_REAL.PREVISAO`, `LIMITE_REAL.CONTINUACAO`).
+  57. Bom dia da madrugada (5d4c7fc): uma linha "Sozinho de madrugada: ..." no mesmo bom dia (≤160 car.), contadores
+      `contarMadrugada` 23–7 h; painel mostra até o meio-dia. Desligar: `BOM_DIA.MADRUGADA = false`.
+  58. Interruptor sem publicar (deda4c6): `ajustar_pc { interruptor: "NOME.campo", valor }` (lista branca com faixas;
+      `valor: null` ou `voltar: true` volta ao padrão), chave `pcInterruptores`, aplicado nas portas de entrada e no
+      vigiar(); estado_pc/painel mostram só o que mudou. Desligar tudo: `INTERRUPTORES.ligado = false`.
