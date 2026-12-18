@@ -77,8 +77,8 @@ export const MAPA_LOGINS = [
   { assunto: 'Meta do Contemporâneo', pc: 'gabriela', se: t => /(contemporaneo|salgadinho)/.test(t) && falaDeMeta(t) },
   { assunto: 'Shopee e TikTok Seller', pc: 'leonardo', se: t => /shopee|tiktok (seller|shop)|seller center/.test(t) },
   { assunto: 'anúncios da Atlas/Helix', pc: 'leonardo', se: t => /\b(atlas|helix)\b/.test(t) && /(meta|facebook|business|gerenciador|anunci|campanha|discord)/.test(t) },
-  // 18/12: login do Meta da Labevic não confirmado → sempre pergunta o PC (pc: null).
-  { assunto: 'Meta da Labevic', pc: null, se: t => /labevic/.test(t) && falaDeMeta(t) },
+  // 18/12 01:41: ele confirmou: Meta da Labevic e da Atlas no PC do Leonardo; Meta da Herbomel no PC Gabriela; Google nos dois.
+  { assunto: 'Meta da Labevic', pc: 'leonardo', se: t => /labevic/.test(t) && falaDeMeta(t) },
   { assunto: 'Cloudflare, Clarity e Canva', pc: 'leonardo', se: t => /cloudflare|clarity|\bcanva\b/.test(t) }
 ];
 
