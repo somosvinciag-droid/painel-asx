@@ -552,5 +552,25 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const n = await T(P, { texto: 'confere se a campanha está pausada, não pause nada', pc: G, tela: true });
   conf('"não pause": não é urgente', !(await P.tarefas()).find(x => x.id === n.id).urgente, n);
 }
+{ // 16 cronômetro (reclamações 10 a 12)
+  const P = await setup();
+  const a = await T(P, { texto: 'copie a pasta x para y', pc: G, tela: false });
+  await poll(P, K2);
+  off += 60e3; await and(P, K2, a.id);          // 1 min até começar
+  off += 4 * 60e3; await res(P, K2, a.id);       // 4 min trabalhando
+  const v = await F(P, 'ver_tarefa_pc', { id: a.id, esperar: false });
+  conf('tarefa pronta mostra o tempo (espera x trabalho)', v.tempo && v.tempo.espera_min === 1 && v.tempo.trabalho_min === 4, v.tempo);
+  const b = await T(P, { texto: 'publica o post no site', pc: G, tela: true, revisar: false });
+  await poll(P, K2); await and(P, K2, b.id);
+  off += 2 * 60e3; await res(P, K2, b.id, 'pergunta');
+  off += 30 * 60e3; await F(P, 'responder_tarefa_pc', { id: b.id, texto: 'sim', esperar: false });
+  await poll(P, K2); off += 3 * 60e3; await res(P, K2, b.id);
+  const vb = await F(P, 'ver_tarefa_pc', { id: b.id, esperar: false });
+  conf('tempo parado na pergunta não conta como trabalho', vb.tempo && vb.tempo.esperando_voce_min === 30 && vb.tempo.trabalho_min === 5, vb.tempo);
+  const g = await F(P, 'gasto_pc', {});
+  conf('gasto_pc traz o cronômetro por tipo', g.tempos && g.tempos.geral.tarefas === 2 && g.tempos.por_tipo.length >= 1, g.tempos);
+  const html = await P.painel();
+  conf('painel mostra o tempo dos últimos 7 dias', /Tempo \(últimos 7 dias\)/.test(html), 0);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

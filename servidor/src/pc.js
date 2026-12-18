@@ -38,7 +38,7 @@ const PESOS = ['leve', 'normal', 'forte'];
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, LIMITE_MAX_MIN, soLeitura, VIGIA } from './esteira.js';
+import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -185,6 +185,7 @@ export class ParteDoPC {
     const prox = espera.find(t => t.urgente) || espera[0];   // 18/12: urgente passa na frente
     if (!prox) return;
     delete prox.aguardando;
+    if (prox.paradoDesde) { prox.paradoMs = (prox.paradoMs || 0) + Date.now() - prox.paradoDesde; delete prox.paradoDesde; }
     prox.atualizado = Date.now();
     prox.progresso = (prox.progresso || []).concat('A tela do PC ficou livre: começou agora.').slice(-PC_MAX_LINHAS);
     const cont = prox.continuar;
@@ -327,6 +328,7 @@ export class ParteDoPC {
     if (t.estado === 'cancelada' || ((t.pausada || t.ceder) && t.estado === 'rodando')) return json({ ok: true, cancelar: true });
     const linha = String(c.linha || '').slice(0, 300);
     t.progresso = (t.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
+    if (!t.comecou) t.comecou = Date.now();   // 18/12: cronômetro (espera x trabalho)
     // 18/12 (conserto 4): passo repetido conta; 40 seguidos sem nada novo → pausa sozinha (vira pergunta, nada se perde).
     if (!t.sem_pausa) {
       const chave = linha.trim().toLowerCase();
@@ -370,7 +372,7 @@ export class ParteDoPC {
     if (cedeu) {
       delete t.ceder;
       if (t.sessao) {
-        t.estado = 'fila'; t.aguardando = true;
+        t.estado = 'fila'; t.aguardando = true; t.paradoDesde = Date.now();
         t.continuar = 'Você foi interrompido para dar a vez a uma tarefa urgente na tela. Confira como a tela está e continue de onde parou até terminar. Seja direto.';
         t.progresso = (t.progresso || []).concat('Deu a vez a uma tarefa urgente: continua sozinha quando a tela ficar livre.').slice(-PC_MAX_LINHAS);
       } else {
@@ -403,6 +405,8 @@ export class ParteDoPC {
       t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min do tipo: continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
       continuou = true;
     }
+    if (t.estado === 'pergunta' && !t.pergDesde) t.pergDesde = Date.now();
+    if (t.estado === 'feita' || t.estado === 'erro') await this.anotarTempo(pc.id, t);
     await this.gravarTarefas(lista);
     if (continuou) {
       await this.entregar(pc.id, this.itemContinuar(t, 'Continue de onde parou e termine a tarefa. Seja direto.', LIMITE_MAX_MIN));
@@ -494,6 +498,33 @@ export class ParteDoPC {
     await this.s.put('pcGasto', todos);
   }
 
+  // 18/12 (reclamações 10 a 12: "nada foi medido"): cronômetro de cada tarefa que acabou.
+  // espera = até começar + tempo parado esperando a tela; voce = tempo parado numa pergunta; trabalho = o resto.
+  async anotarTempo(pcId, t) {
+    const fim = Date.now();
+    const comecou = t.comecou || fim;
+    const espera = Math.max(0, comecou - t.criado) + (t.paradoMs || 0);
+    const voce = t.pergMs || 0;
+    const trabalho = Math.max(0, fim - t.criado - espera - voce);
+    const tipo = t.tipo || (this.usaTela(t) ? 'tela' : 'arquivos');
+    const r = { dia: diaBR(fim), pc: pcId, tipo, espera: Math.round(espera / 1000), trabalho: Math.round(trabalho / 1000), voce: Math.round(voce / 1000), estado: t.estado };
+    t.tempo = { espera_min: Math.round(r.espera / 6) / 10, trabalho_min: Math.round(r.trabalho / 6) / 10, esperando_voce_min: Math.round(r.voce / 6) / 10 };
+    const todos = (await this.s.get('pcTempos')) || [];
+    todos.push(r);
+    await this.s.put('pcTempos', todos.slice(-400));
+  }
+
+  // Mediana por tipo nos últimos n dias + quantas ficaram em até 10 min de trabalho (meta dele: 5 a 10 min).
+  async resumoTempos(n = 7, agora = Date.now()) {
+    const desde = diaBR(agora - (n - 1) * 86400e3);
+    const lista = ((await this.s.get('pcTempos')) || []).filter(x => x.dia >= desde);
+    if (!lista.length) return null;
+    const med = arr => { const a = arr.slice().sort((x, y) => x - y); return Math.round(a[Math.floor(a.length / 2)] / 6) / 10; };
+    const grupo = arr => ({ tarefas: arr.length, trabalho_min: med(arr.map(x => x.trabalho)), espera_min: med(arr.map(x => x.espera)), ate_10_min: Math.round(100 * arr.filter(x => x.trabalho <= 600).length / arr.length) + '%' });
+    const tipos = [...new Set(lista.map(x => x.tipo))];
+    return { geral: grupo(lista), por_tipo: tipos.map(tp => ({ tipo: tp, ...grupo(lista.filter(x => x.tipo === tp)) })).sort((a, b) => b.tarefas - a.tarefas) };
+  }
+
   // Quanto costuma levar uma tarefa parecida (mesmo PC, pasta e tela), pela mediana das últimas 10 que acabaram.
   previsao(t, lista) {
     const parecidas = lista.filter(x => x !== t && (x.pc || 'pc1') === (t.pc || 'pc1') && x.pasta === t.pasta &&
@@ -573,6 +604,7 @@ export class ParteDoPC {
       onde: t.pasta,
       usa_tela: this.usaTela(t)
     };
+    if (t.tempo) r.tempo = t.tempo;
     if (t.origem) r.de_onde = t.origem;
     if (t.cliente) r.cliente = t.cliente;
     if (t.conferente) r.conferente = t.conferente;
@@ -857,12 +889,13 @@ export class ParteDoPC {
       if (t.estado === 'cancelada') return { erro: 'Essa tarefa foi cancelada e não volta a rodar. Se o Leonardo quiser, mande uma tarefa nova.' };
       if (!(await this.pcs()).some(p => p.id === (t.pc || 'pc1'))) return { erro: 'O PC dessa tarefa não está mais ligado ao conector.' };
       t.estado = 'fila';
+      if (t.pergDesde) { t.pergMs = (t.pergMs || 0) + Date.now() - t.pergDesde; delete t.pergDesde; }
       t.progresso = (t.progresso || []).concat('Leonardo respondeu: ' + texto.slice(0, 200)).slice(-PC_MAX_LINHAS);
       delete t.pausada; delete t.semNovo; delete t.vistos;
       t.atualizado = Date.now();
       const dono = this.usaTela(t) ? await this.telaDe(t.pc || 'pc1', lista.filter(x => x !== t)) : null;
       if (dono) {
-        t.aguardando = true;
+        t.aguardando = true; t.paradoDesde = Date.now();
         t.continuar = texto.slice(0, 4000);
         await this.gravarTarefas(lista);
         return { ...(await this.resumoTarefa(t)), aviso: 'Resposta guardada. A tela desse PC está com outra tarefa (' + dono.id + '); esta continua sozinha quando a tela ficar livre.' };
@@ -911,6 +944,7 @@ export class ParteDoPC {
         .map(t => ({ id: t.id, quando: hora(t.criado), pedido: t.texto.slice(0, 70), custo_usd: t.gasto.custo_usd, tokens: t.gasto.tokens, rodadas: t.gasto.rodadas, modelo: t.gasto.modelo }));
       return {
         dias: dias.map(d => ({ dia: d, tarefas: todos[d].total.n, custo_usd: todos[d].total.custo, tokens: todos[d].total.tokens })),
+        tempos: (await this.resumoTempos(n)) || 'conta a partir de 18/12/2026 (mediana em minutos; espera = fila da tela; ate_10_min = tarefas com até 10 min de trabalho)',
         total: somado.total || { n: 0, custo: 0, tokens: 0 }, por_cliente: porCliente.length ? porCliente : 'conta a partir de 18/12/2026', por_grupo: grupos, mais_caras: caras,
         nota: 'Só as tarefas mandadas aos PCs (agente 1.8.0+). custo_usd = equivalente em dólar da API que o Claude Code informa; na assinatura Max não é cobrado assim, mas mostra o que pesa mais. Conversas do app e agentes extras não entram aqui.'
       };
@@ -976,5 +1010,5 @@ export const PC_FERRAMENTAS = [
   { name: 'listar_tarefas_pc', description: 'Últimas tarefas dos PCs (ou de um), com estado.', inputSchema: { type: 'object', properties: { quantas: { type: 'number' }, pc: campoPc }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'ficha_cliente', description: 'Ficha por cliente (objetivo, contas, PC/navegador, endereço, regras) guardada só no servidor. Sem cliente: lista. Com cliente: lê. Com texto/apelidos/sinais: salva. Os sinais (endereço, CEP, telefone, Perfil do Google, id de conta, site) são o que o conferente procura nas tarefas de OUTRO cliente.', inputSchema: { type: 'object', properties: { cliente: { type: 'string' }, texto: { type: 'string', description: 'até 2500 letras' }, apelidos: { type: 'array', items: { type: 'string' } }, sinais: { type: 'array', items: { type: 'string' } }, apagar: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'perguntas_pc', description: 'Lista única do que espera o Leonardo em todos os PCs: perguntas paradas (com o texto) e tarefas sem passo novo.', inputSchema: sem, annotations: { readOnlyHint: true } },
-  { name: 'gasto_pc', description: 'Quanto as tarefas dos PCs gastaram: por dia, por cliente (com minutos), por PC, por tipo e as mais caras.', inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'padrão 7, máx. 31' } }, additionalProperties: true }, annotations: { readOnlyHint: true } }
+  { name: 'gasto_pc', description: 'Quanto as tarefas dos PCs gastaram e quanto tempo levaram: por dia, por cliente (com minutos), por PC, por tipo, cronômetro (trabalho x espera da tela) e as mais caras.', inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'padrão 7, máx. 31' } }, additionalProperties: true }, annotations: { readOnlyHint: true } }
 ];

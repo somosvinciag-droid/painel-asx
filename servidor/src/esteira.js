@@ -287,7 +287,8 @@ export async function dadosPainel(P, agora = Date.now()) {
     .map(([k, v]) => ({ cliente: k.slice(4), tarefas: v.n, custo: v.custo, minutos: Math.round((v.seg || 0) / 60) }))
     .sort((a, b) => b.custo - a.custo);
   const esperando = await P.esperandoVoce(lista, agora);
-  return { pcs: out, esperando, clientes, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+  const tempos = P.resumoTempos ? await P.resumoTempos(7, agora) : null;
+  return { pcs: out, esperando, clientes, tempos, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
 }
 
 export function painelHtml(d) {
@@ -317,6 +318,13 @@ export function painelHtml(d) {
     <h2>Por cliente hoje</h2>
     <ul>${d.clientes.map(c => '<li>' + esc(c.cliente) + ' <span class="q">' + c.tarefas + ' tarefas · ' + c.minutos + ' min · US$ ' + c.custo.toFixed(2) + '</span></li>').join('')}</ul>
   </section>` : '';
+  // 18/12: cronômetro dos últimos 7 dias (meta dele: 5 a 10 min por tarefa).
+  const tm = d.tempos ? `
+  <section class="pc">
+    <h2>Tempo (últimos 7 dias)</h2>
+    <p class="sub">Mediana: ${d.tempos.geral.trabalho_min} min trabalhando · ${d.tempos.geral.espera_min} min esperando a tela · ${esc(d.tempos.geral.ate_10_min)} em até 10 min</p>
+    <ul>${d.tempos.por_tipo.map(x => '<li>' + esc(x.tipo) + ' <span class="q">' + x.tarefas + ' tarefas · ' + x.trabalho_min + ' min · espera ' + x.espera_min + ' min · ' + esc(x.ate_10_min) + ' até 10 min</span></li>').join('')}</ul>
+  </section>` : '';
   const pct = d.media7 > 0 ? ' (' + Math.round(d.hoje.custo / d.media7 * 100) + '% da média)' : '';
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
@@ -336,5 +344,6 @@ ul{margin:0;padding-left:0;list-style:none}li{padding:6px 0;border-top:1px solid
 ${caixa}
 ${cli}
 ${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
+${tm}
 </body></html>`;
 }
