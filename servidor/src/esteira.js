@@ -238,7 +238,8 @@ export const SUGESTOES = {
   cliente_misturado: ['fazem o conferente apitar (mistura de clientes)', 'revisar a ficha e os pedidos desse cliente'],
   cedeu_vez: ['seguram a tela tempo demais', 'dividir em tarefas menores'],
   pausou_repeticao: ['giram em falso e pausam sozinhas', 'revisar receita/caminho'],
-  voltou: ['terminam esperando algo de fora', 'pedir só depois que estiver pronto ou esperar menos']
+  voltou: ['terminam esperando algo de fora', 'pedir só depois que estiver pronto ou esperar menos'],
+  lenta: ['passam da meta de tempo', 'achar o passo lento (login, caminho, receita) e encurtar']
 };
 // Os 5 mais frequentes dos últimos 7 dias (tipo + chave), do mais frequente para o menos.
 export function resumoProblemas(lista, agora = Date.now(), max = 5) {
@@ -258,6 +259,66 @@ export function resumoProblemas(lista, agora = Date.now(), max = 5) {
     return { tipo: y.tipo, chave: y.chave, vezes: y.vezes, texto: 'Tarefas ' + ondeProblema(y.chave) + ' ' + oque + ' (' + y.vezes + 'x): ' + fazer };
   });
 }
+// ---------------------------------------------------------------- tarefas lentas (18/12, "demorar 1 hora numa campanha de 5 min")
+// Tarefa de tela (ou do editor) que termina feita guarda a duração do TRABALHO (do primeiro passo ao fim, sem a fila da
+// tela nem o tempo parado numa pergunta) por PC + lugar (a mesma chave das receitas: "meta:herbomel", "google-ads"…;
+// sem lugar conhecido, o tipo). Passou da meta → anota "lenta" no "o que melhorar". gasto_pc e o painel mostram as 3
+// mais lentas dos últimos 7 dias (mediana, pior e se melhorou ou piorou contra os 7 dias anteriores); tarefa nova no
+// mesmo PC + lugar com 2 ou mais registros ganha costuma_levar ("≈ X min"). Desligar: LENTAS.ligado = false.
+export const LENTAS = { ligado: true, META_MIN: 15, META_VIDEO_MIN: 30, DIAS: 7, MAX: 300, MIN_COSTUMA: 2, TOP: 3 };
+// { chave, lugar } da tarefa: chave agrupa (com o cliente em minúsculas), lugar = true quando é um lugar de verdade
+// (não só o tipo). null = não conta (tarefa só de arquivos).
+export function chaveLenta(t, usaTela) {
+  if (!t) return null;
+  const editor = t.pasta === 'editor' || t.tipo === 'video';
+  if (!editor && !usaTela) return null;
+  const lugar = editor ? null : chaveReceita(t.texto || '', t.cliente);
+  if (lugar) return { chave: lugar, lugar: true };
+  const base = editor ? 'video' : (t.tipo || 'tela');
+  const c = semAcento(t.cliente).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return { chave: c ? base + ':' + c : base, lugar: false };
+}
+// Nome curto para as listas: "Meta (Herbomel)", "tela", "vídeo/editor (Labevic)". Só o nome da ficha.
+export function ondeLenta(t) {
+  const base = t.pasta === 'editor' || t.tipo === 'video' ? 'video' : (chaveReceita(t.texto || '') || t.tipo || 'tela');
+  return ondeProblema(t.cliente ? base + ':' + String(t.cliente).slice(0, 40) : base).replace(/^(em|de) /, '');
+}
+export function metaLenta(t) { return (t.pasta === 'editor' || t.tipo === 'video' ? LENTAS.META_VIDEO_MIN : LENTAS.META_MIN) * 60; }
+const mediana = arr => { const a = arr.slice().sort((x, y) => x - y); const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+const minutos = seg => Math.round(seg / 6) / 10;
+// Até TOP grupos (PC + lugar) com a maior mediana dos últimos DIAS; tendência contra os DIAS anteriores, se houver.
+export function resumoLentas(lista, nomesPc = {}, agora = Date.now()) {
+  if (!LENTAS.ligado) return [];
+  const dia = LENTAS.DIAS * 86400e3;
+  const g = new Map(), antes = new Map();
+  for (const x of lista || []) {
+    if (!x || !(x.quando <= agora)) continue;
+    const k = x.pc + '|' + x.chave;
+    if (x.quando >= agora - dia) { const y = g.get(k) || { pc: x.pc, onde: x.onde, seg: [] }; y.seg.push(x.seg); y.onde = x.onde; g.set(k, y); }
+    else if (x.quando >= agora - 2 * dia) antes.set(k, (antes.get(k) || []).concat(x.seg));
+  }
+  return [...g.entries()].map(([k, y]) => ({ k, y, med: mediana(y.seg), pior: Math.max(...y.seg) }))
+    .sort((a, b) => b.med - a.med || b.pior - a.pior).slice(0, LENTAS.TOP).map(({ k, y, med, pior }) => {
+      const r = { onde: y.onde, pc: nomesPc[y.pc] || y.pc, tarefas: y.seg.length, mediana_min: minutos(med), pior_min: minutos(pior) };
+      const ant = antes.get(k);
+      if (ant && ant.length) {
+        const m0 = mediana(ant);
+        r.antes_min = minutos(m0);
+        r.tendencia = med < m0 * 0.9 ? 'melhorou' : med > m0 * 1.1 ? 'piorou' : 'igual';
+      }
+      r.texto = r.onde + ' no ' + r.pc + ': mediana ' + r.mediana_min + ' min, pior ' + r.pior_min + ' min (' + r.tarefas + ' tarefa' + (r.tarefas > 1 ? 's' : '') + ')' +
+        (r.tendencia ? ', ' + r.tendencia + ' (antes ' + r.antes_min + ' min)' : '');
+      return r;
+    });
+}
+// Mediana do mesmo PC + lugar nos últimos DIAS, "≈ X min", ou null (menos de MIN_COSTUMA registros).
+export function costumaLevar(lista, pc, chave, agora = Date.now()) {
+  if (!LENTAS.ligado || !chave) return null;
+  const seg = (lista || []).filter(x => x && x.pc === pc && x.chave === chave && x.quando >= agora - LENTAS.DIAS * 86400e3 && x.quando <= agora).map(x => x.seg);
+  if (seg.length < LENTAS.MIN_COSTUMA) return null;
+  return '≈ ' + Math.max(1, Math.round(mediana(seg) / 60)) + ' min';
+}
+
 // Linha do resumo das 22 h: só itens com 3 ou mais, no máximo 2. '' = nada a dizer.
 // 18/12 (27X, saúde dos logins; irritação 2 da pesquisa Q: Shopee/TikTok/Meta sem login, ~15 vezes).
 // Tarefa de tela que termina dizendo que o site pediu login fica anotada por PC + lugar (a mesma chave das receitas:
@@ -735,7 +796,8 @@ export async function dadosPainel(P, agora = Date.now()) {
   const melhorar = P.problemas ? resumoProblemas(await P.problemas(), agora) : [];
   // 18/12 (27X): saúde dos logins (deslogado primeiro).
   const logins = LOGINS && P.listaLogins ? await P.listaLogins(agora) : [];
-  return { pcs: out, esperando, clientes, tempos, melhorar, logins, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+  const lentas = LENTAS.ligado && P.maisLentas ? await P.maisLentas(agora) : [];
+  return { pcs: out, esperando, clientes, tempos, melhorar, logins, lentas, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
 }
 
 export function painelHtml(d) {
@@ -778,6 +840,12 @@ export function painelHtml(d) {
     <h2>O que melhorar (7 dias)</h2>
     <ul>${d.melhorar.map(x => '<li>' + esc(x.texto) + '</li>').join('')}</ul>
   </section>` : '';
+  // 18/12 (lentas): os 3 lugares mais lentos dos últimos 7 dias.
+  const lt = (d.lentas || []).length ? `
+  <section class="pc">
+    <h2>Mais lentas (7 dias)</h2>
+    <ul>${d.lentas.map(x => '<li>' + (x.tendencia === 'piorou' ? '<span style="color:var(--al)">' + esc(x.texto) + '</span>' : esc(x.texto)) + '</li>').join('')}</ul>
+  </section>` : '';
   const lg = (d.logins || []).length ? `
   <section class="pc">
     <h2>Logins (últimas vezes)</h2>
@@ -803,6 +871,7 @@ ${caixa}
 ${cli}
 ${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
 ${tm}
+${lt}
 ${lg}
 ${mel}
 </body></html>`;

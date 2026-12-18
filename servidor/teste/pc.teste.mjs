@@ -2133,5 +2133,76 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('28Z CONFERIR_NEGATIVO.ligado = false desliga', !x.r.conferindo && x.t.estado === 'feita', x.r); }
   conf('28Z PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
+{ // 28AB (18/12) tarefas lentas: duração do trabalho por PC + lugar, "lenta" no o que melhorar, mais lentas, costuma_levar
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const P = await setup();
+  const base = off;
+  const pcL = (await P.pcs()).find(p => p.apelido === L).id, pcG = (await P.pcs()).find(p => p.apelido === G).id;
+  const fim = (k, id, estado = 'feita', resposta = 'Pronto.') => P.rota(req({ id, estado, resposta }, k), '/pc/resultado', U);
+  const ads = x => ({ texto: 'No Google Ads, ' + x, pc: L, tela: true, revisar: false });
+  const lentas = async () => ((await P.s.get('pcProblemas')) || []).filter(x => x.tipo === 'lenta');
+  conf('28AB ligado por constante (LENTAS.ligado) e metas 15/30 min', E.LENTAS.ligado === true && E.LENTAS.META_MIN === 15 && E.LENTAS.META_VIDEO_MIN === 30);
+  // 1) A usa a tela 20 min; B espera na fila esse tempo todo e depois trabalha 4 min
+  const a = await T(P, ads('troque as palavras-chave negativas'));
+  const b = await T(P, ads('confira os termos de pesquisa'));
+  conf('28AB B esperando a tela', !!b.esperando_tela || /fila/.test(b.aviso || ''), b);
+  await poll(P, K1, { ids: [] }); await and(P, K1, a.id);
+  off += 20 * 60e3; await fim(K1, a.id);
+  let d = (await P.s.get('pcDuracoes')) || [];
+  conf('28AB A feita: 1 registro (PC + lugar google-ads, ~20 min)', d.length === 1 && d[0].pc === pcL && d[0].chave === 'google-ads' && Math.abs(d[0].seg - 1200) <= 5, d);
+  conf('28AB A passou de 15 min: "lenta" anotada no o que melhorar', (await lentas()).length === 1 && (await lentas())[0].id === a.id && (await lentas())[0].chave === 'google-ads', await lentas());
+  const x1 = await T(P, ads('veja os anúncios reprovados'));
+  conf('28AB com 1 registro no lugar: sem costuma_levar', !('costuma_levar' in x1), x1);
+  await poll(P, K1, { ids: [] }); off += 60e3; await and(P, K1, b.id);
+  off += 4 * 60e3; await fim(K1, b.id);
+  d = (await P.s.get('pcDuracoes')) || [];
+  const rb = d.find(x => x.seg < 1000);
+  conf('28AB duração ignora a fila: B conta só os ~4 min de trabalho (não os ~25 min desde que foi pedida)', d.length === 2 && rb && Math.abs(rb.seg - 240) <= 5, d);
+  conf('28AB B abaixo da meta: nenhuma "lenta" nova', (await lentas()).length === 1, await lentas());
+  // 2) costuma_levar só com 2+ registros no mesmo PC + lugar
+  await F(P, 'cancelar_tarefa_pc', { id: x1.id });
+  const y = await T(P, ads('pause a palavra-chave "mel barato"'));
+  conf('28AB com 2 registros no lugar: costuma_levar "≈ 12 min" (mediana)', y.costuma_levar === '≈ 12 min', y);
+  const yg = await T(P, { ...ads('veja os termos'), pc: G });
+  const ya = await T(P, { texto: 'Copie a planilha do Google Ads para a pasta Z', pc: L, tela: false });
+  conf('28AB outro PC e tarefa sem tela: sem costuma_levar', !('costuma_levar' in yg) && !('costuma_levar' in ya), [yg, ya]);
+  for (const id of [y.id, yg.id]) await F(P, 'cancelar_tarefa_pc', { id });
+  await poll(P, K1, { ids: [] }); await and(P, K1, ya.id); off += 30 * 60e3; await fim(K1, ya.id);
+  conf('28AB tarefa só de arquivos não conta (nem vira "lenta")', ((await P.s.get('pcDuracoes')) || []).length === 2 && (await lentas()).length === 1);
+  // 3) editor: meta de 30 min (20 min não é lenta)
+  const v = await T(P, { texto: 'Corte o vídeo de teste em 3 partes', pc: L, onde: 'editor', revisar: false });
+  await poll(P, K1, { ids: [] }); await and(P, K1, v.id); off += 20 * 60e3; await fim(K1, v.id);
+  d = (await P.s.get('pcDuracoes')) || [];
+  conf('28AB editor: conta (vídeo/editor) e 20 min fica abaixo da meta de 30', d.length === 3 && d[2].chave === 'video' && (await lentas()).length === 1, d);
+  // 4) mais lentas em gasto_pc e no painel: top 3 por mediana, com pior e tendência contra a semana anterior
+  const agora = Date.now(), dia = 86400e3;
+  const reg = (q, pc, chave, onde, min) => ({ quando: q, pc, chave, onde, seg: min * 60, tipo: 'tela' });
+  await P.s.put('pcDuracoes', d.concat([
+    reg(agora - dia, pcG, 'meta:herbomel', 'Meta (Herbomel)', 26), reg(agora - 2 * dia, pcG, 'meta:herbomel', 'Meta (Herbomel)', 34), reg(agora - 3 * dia, pcG, 'meta:herbomel', 'Meta (Herbomel)', 41),
+    reg(agora - 9 * dia, pcG, 'meta:herbomel', 'Meta (Herbomel)', 20),
+    reg(agora - dia, pcL, 'shopee', 'Shopee', 25), reg(agora - 10 * dia, pcL, 'shopee', 'Shopee', 40),
+    reg(agora - dia, pcL, 'canva', 'Canva', 3), reg(agora - 20 * dia, pcL, 'clarity', 'Clarity', 90)
+  ]));
+  const gp = await F(P, 'gasto_pc', {});
+  const ml = gp.mais_lentas;
+  conf('28AB gasto_pc: mais_lentas com 3 itens, o mais lento primeiro (mediana e pior)', Array.isArray(ml) && ml.length === 3 && ml[0].startsWith('Meta (Herbomel) no PC Gabriela: mediana 34 min, pior 41 min (3 tarefas)'), ml);
+  conf('28AB tendência: piorou contra os 7 dias anteriores; melhorou quando caiu', /piorou \(antes 20 min\)$/.test(ml[0]) && ml[1].startsWith('Shopee no PC do Leonardo: mediana 25 min') && /melhorou \(antes 40 min\)$/.test(ml[1]), ml);
+  conf('28AB sem dado anterior: sem tendência; de mais de 14 dias não entra', ml[2].startsWith('vídeo/editor no PC do Leonardo: mediana 20 min') && !/antes/.test(ml[2]) && !ml.some(x => /Clarity/.test(x)), ml);
+  const html = await P.painel();
+  conf('28AB painel tem a seção Mais lentas (7 dias)', /Mais lentas \(7 dias\)/.test(html) && /Meta \(Herbomel\) no PC Gabriela: mediana 34 min/.test(html));
+  conf('28AB "lenta" aparece no o que melhorar de gasto_pc', Array.isArray(gp.melhorar) && gp.melhorar.some(x => x.tipo === 'lenta' && /passam da meta de tempo/.test(x.texto)), gp.melhorar);
+  // 5) desligado não mexe
+  E.LENTAS.ligado = false;
+  const antes = JSON.stringify(await P.s.get('pcDuracoes'));
+  const z = await T(P, ads('troque as palavras-chave negativas de novo'));
+  await poll(P, K1, { ids: [] }); await and(P, K1, z.id); off += 40 * 60e3; await fim(K1, z.id);
+  const gz = await F(P, 'gasto_pc', {});
+  conf('28AB desligado: sem registro, sem "lenta", sem costuma_levar e gasto_pc diz desligado',
+    JSON.stringify(await P.s.get('pcDuracoes')) === antes && (await lentas()).length === 1 && !('costuma_levar' in z) && gz.mais_lentas === 'desligado' && !/Mais lentas/.test(await P.painel()), [z, gz.mais_lentas]);
+  E.LENTAS.ligado = true;
+  conf('28AB PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

@@ -59,7 +59,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -1097,6 +1097,29 @@ export class ParteDoPC {
     const todos = (await this.s.get('pcTempos')) || [];
     todos.push(r);
     await this.s.put('pcTempos', todos.slice(-400));
+    if (t.estado === 'feita') await this.anotarDuracao(pcId, t, trabalho, fim);
+  }
+
+  // 18/12 (lentas): duração do trabalho por PC + lugar (14 dias, no máximo LENTAS.MAX); passou da meta → "lenta".
+  // Sem primeiro passo (comecou) não dá para saber quando começou: não conta. Nunca lança erro.
+  async anotarDuracao(pcId, t, trabalhoMs, agora = Date.now()) {
+    try {
+      if (!LENTAS.ligado || !t.comecou || t.duracaoAnotada) return;
+      const k = chaveLenta(t, this.usaTela(t));
+      if (!k) return;
+      const seg = Math.round(trabalhoMs / 1000);
+      const l = ((await this.s.get('pcDuracoes')) || []).filter(x => x && agora - x.quando < 2 * LENTAS.DIAS * 86400e3);
+      l.push({ quando: agora, pc: pcId, chave: k.chave, onde: ondeLenta(t), seg, tipo: t.tipo || 'tela' });
+      await this.s.put('pcDuracoes', l.slice(-LENTAS.MAX));
+      t.duracaoAnotada = true;
+      if (seg > metaLenta(t)) await this.anotarProblema('lenta', t);
+    } catch (e) { /* só anotação */ }
+  }
+  async duracoes() { try { return (await this.s.get('pcDuracoes')) || []; } catch (e) { return []; } }
+  async maisLentas(agora = Date.now()) {
+    if (!LENTAS.ligado) return [];
+    const nomes = Object.fromEntries((await this.pcs()).map(p => [p.id, p.apelido || p.nome]));
+    return resumoLentas(await this.duracoes(), nomes, agora);
   }
 
   // Mediana por tipo nos últimos n dias + quantas ficaram em até 10 min de trabalho (meta dele: 5 a 10 min).
@@ -1496,7 +1519,10 @@ export class ParteDoPC {
       if (a.sem_empurrao === true || a.sem_empurrao === 'true') t.sem_empurrao = true;   // 18/12: parada só avisa (sem empurrão)
       if (this.usaTela(t) && ehUrgente(a, texto)) t.urgente = true;
       const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + tipo.limite_min + ' min.' : null;
-      const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}) };
+      // 18/12 (lentas): mesmo PC + lugar com histórico → quanto costuma levar (mediana do trabalho, 7 dias).
+      let costuma = null;
+      try { const kl = LENTAS.ligado ? chaveLenta(t, this.usaTela(t)) : null; if (kl && kl.lugar) costuma = costumaLevar(await this.duracoes(), pc.id, kl.chave); } catch (e) { costuma = null; }
+      const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}), ...(costuma ? { costuma_levar: costuma } : {}) };
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
       const lista = await this.tarefas();
       const dono = this.usaTela(t) ? await this.telaDe(pc.id, lista) : null;
@@ -1614,6 +1640,7 @@ export class ParteDoPC {
       return {
         dias: dias.map(d => ({ dia: d, tarefas: todos[d].total.n, custo_usd: todos[d].total.custo, tokens: todos[d].total.tokens })),
         melhorar: !PROBLEMAS ? 'desligado' : (m => m.length ? m : 'nada anotado nos últimos 7 dias')(resumoProblemas(await this.problemas())),
+        mais_lentas: !LENTAS.ligado ? 'desligado' : (m => m.length ? m.map(x => x.texto) : 'nada medido nos últimos 7 dias')(await this.maisLentas()),
         tempos: (await this.resumoTempos(n)) || 'conta a partir de 18/12/2026 (mediana em minutos; espera = fila da tela; ate_10_min = tarefas com até 10 min de trabalho)',
         total: somado.total || { n: 0, custo: 0, tokens: 0 }, por_cliente: porCliente.length ? porCliente : 'conta a partir de 18/12/2026', por_grupo: grupos, mais_caras: caras,
         nota: 'Só as tarefas mandadas aos PCs (agente 1.8.0+). custo_usd = equivalente em dólar da API que o Claude Code informa; na assinatura Max não é cobrado assim, mas mostra o que pesa mais. Conversas do app e agentes extras não entram aqui.'
