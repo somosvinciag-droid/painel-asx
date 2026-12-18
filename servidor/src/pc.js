@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, LIBERADO, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -196,13 +196,13 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 // entre DOs/testes). valor null ou voltar = true = volta ao padrão do código. Desligar tudo: INTERRUPTORES.ligado = false.
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
-  ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO };
+  ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO };
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado'];
+  'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
 // PC_DONO.ligado (desligado, o PC de outra pessoa vira "dele" e ganha o botão de mandar tarefa de cliente para lá).
@@ -324,7 +324,32 @@ export class ParteDoPC {
   async interruptores() {
     let salvos = {};
     try { salvos = (await this.s.get(INTERRUPTORES.CHAVE)) || {}; } catch (e) { salvos = {}; }
-    return aplicarInterruptores(salvos);
+    const mudados = aplicarInterruptores(salvos);
+    await this.lerLiberados();   // 33CA: extras() (itemNova/itemContinuar) lê daqui, sem await
+    return mudados;
+  }
+
+  // 33CA: PC liberado para usar a tela (pcLiberado:<pc> = { ate }). Guarda em memória até quando vale cada um.
+  async lerLiberados() {
+    this.libAte = {};
+    if (!LIBERADO.ligado) return;
+    try {
+      for (const p of (await this.s.get('pcs')) || []) { const v = await this.s.get('pcLiberado:' + p.id); if (v && v.ate > Date.now()) this.libAte[p.id] = v.ate; }
+    } catch (e) { this.libAte = {}; }
+  }
+  async liberadoAte(id) {
+    if (!LIBERADO.ligado) return 0;
+    const v = await this.s.get('pcLiberado:' + id);
+    return v && v.ate > Date.now() ? v.ate : 0;
+  }
+  async liberarPc(id, horas) {
+    let h = Number(horas === undefined || horas === null ? LIBERADO.HORAS : horas);
+    if (!Number.isFinite(h)) h = LIBERADO.HORAS;
+    h = Math.min(LIBERADO.MAX_H, Math.max(LIBERADO.MIN_H, h));
+    const ate = Date.now() + Math.round(h * 3600e3);
+    await this.s.put('pcLiberado:' + id, { ate });
+    await this.lerLiberados();
+    return ate;
   }
 
   // ---------------------------------------------------------------- PCs ligados
@@ -899,6 +924,8 @@ export class ParteDoPC {
     if (m) x.limite_min = m;
     if (t.sem_opus) x.sem_opus = true;
     if (t.aba) x.aba = t.aba;   // 28AA: vaga de aba (só existe quando o agente disse abas > 0)
+    // 33CA: PC liberado → a tarefa de tela (fora de aba) pode usar a tela sem esperar o mouse ficar parado.
+    else if (LIBERADO.ligado && this.usaTela(t) && ((this.libAte || {})[t.pc || 'pc1'] || 0) > Date.now()) x.liberado = true;
     return x;
   }
 
@@ -923,7 +950,13 @@ export class ParteDoPC {
   }
 
   // 28AA: quantas abas o agente deste PC disse que sabe usar (0 = só a trava da tela, como antes).
-  async abasDoPc(id) { return ABAS.ligado ? abasN(await this.s.get('pcInfo:' + id)) : 0; }
+  // 33CA: depois de um SEM_ABA, 0 até pcSemAbas:<pc> vencer (as próximas não tentam aba de novo).
+  async abasDoPc(id) {
+    if (!ABAS.ligado) return 0;
+    if (ABAS.VOLTA_TELA && await this.semAbasAte(id)) return 0;
+    return abasN(await this.s.get('pcInfo:' + id));
+  }
+  async semAbasAte(id) { const v = await this.s.get('pcSemAbas:' + id); return v && v > Date.now() ? v : 0; }
 
   // 28AA: onde a tarefa t pode rodar agora (lista SEM t). { dono } = espera por essa; { aba } = vaga de aba;
   // {} = tela livre (ou não usa tela). Sem abas é o telaDe de antes. Com abas: o mesmo cliente + site não junta;
@@ -940,7 +973,7 @@ export class ParteDoPC {
     if (soNavegador(t)) {
       const abas = vivas.filter(x => x.aba);
       if (abas.length < n) return { aba: t.aba || grupoAba(t) };
-      if (!t.urgente) return { dono: abas[0], motivo: 'abas', n };
+      if (!t.urgente && !(await this.liberadoAte(id))) return { dono: abas[0], motivo: 'abas', n };   // 33CA: liberado → usa a trava da tela
     }
     const dono = vivas.find(x => !x.aba) || null;
     return dono ? { dono } : {};
@@ -1217,6 +1250,30 @@ export class ParteDoPC {
       return json({ ok: true, ignorado: true });
     }
     if (chaveFim) t.fimVisto = chaveFim; else delete t.fimVisto;
+    // 33CA: a tarefa estava numa aba e o Playwriter não deu (linha "SEM_ABA: <motivo>" ou campo sem_aba) → não é
+    // entrega: volta para a fila como tarefa de tela comum (sem aba), com o que já fez junto, e o PC fica sem abas por
+    // ABAS.CASTIGO_MS. Conta 1 volta automática, sem aviso no celular.
+    const linhaSemAba = String(c.resposta ?? '').match(/^[\s>*_#-]*SEM_ABA\s*:\**\s*(.*)$/im);
+    if (ABAS.ligado && ABAS.VOLTA_TELA && t.aba && !t.rev && t.antesPrint === undefined && estado !== 'cancelada' && !t.cancelou &&
+      ['fila', 'rodando'].includes(t.estado) && (linhaSemAba || c.sem_aba)) {
+      const motivo = curto(String((linhaSemAba && linhaSemAba[1]) || (typeof c.sem_aba === 'string' ? c.sem_aba : '') || 'o navegador em abas não funcionou').trim(), 200);
+      const parcial = String(c.resposta ?? '').replace(/^[\s>*_#-]*SEM_ABA\s*:.*$/gim, '').trim();
+      if (typeof c.sessao === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(c.sessao)) t.sessao = c.sessao;
+      const g0 = this.limparGasto(c.gasto);
+      if (g0) await this.somarGasto(pc.id, t, g0);
+      delete t.aba; delete t.item; delete t.ceder; delete t.cederVez; delete t.pausada; delete t.empurrar;
+      t.semAba = motivo;
+      contarAuto(t);
+      t.estado = 'fila'; t.aguardando = true; t.paradoDesde = Date.now(); t.atualizado = Date.now();
+      const feito = parcial ? '\nO que você já tinha feito (não refaça o que já está pronto):\n' + parcial.slice(0, 3000) : '';
+      if (t.sessao) t.continuar = ('O navegador em abas (Playwriter) não funcionou: ' + motivo + '. Continue agora pela tela normal (mouse, teclado e navegador), de onde parou, até terminar. Seja direto.' + feito).slice(0, 4000);
+      else if (feito) t.extra = (t.extra || '') + '\n\nUma tentativa anterior em aba parou (' + motivo + ').' + feito;
+      t.progresso = (t.progresso || []).concat('A aba do navegador não funcionou (' + motivo + '): voltou para a fila e roda pela tela normal.').slice(-PC_MAX_LINHAS);
+      await this.s.put('pcSemAbas:' + pc.id, Date.now() + ABAS.CASTIGO_MS);
+      await this.gravarTarefas(lista);
+      await this.liberarTela(pc.id);
+      return json({ ok: true, sem_aba: true });
+    }
     const antes = t.atualizado;   // 18/12 (empurrão): a parada do empurrão não conta como passo novo
     // Revisor 24P (bug 7): o "cancelada" do empurrão que chega DEPOIS do plano B (que já mandou a continuação) não
     // mata a continuação. Só vale uma vez e nunca para cancelamento do Leonardo, pausa ou ceder.
@@ -1771,8 +1828,11 @@ export class ParteDoPC {
     const minhas = (tarefas || []).filter(t => (t.pc || 'pc1') === id);
     const fila = minhas.filter(t => t.aguardando && t.estado === 'fila').length;
     const abas = await this.textoAbas(id, tarefas);   // 28AA
+    const off = ABAS.ligado && ABAS.VOLTA_TELA ? await this.semAbasAte(id) : 0, lib = await this.liberadoAte(id);   // 33CA
     return {
       ...(abas ? { abas } : {}),
+      ...(off ? { abas_off_ate: hora(off) } : {}),
+      ...(lib ? { liberado_ate: hora(lib) } : {}),
       tela_ocupada: !!dono,
       tela_ocupada_por: dono ? { id: dono.id, pedido: dono.texto.slice(0, 80), de_onde: dono.origem || null, desde: hora(dono.criado) } : null,
       esperando_tela: fila,
@@ -2020,7 +2080,7 @@ export class ParteDoPC {
         const resto = lista.filter(x => x !== pc);
         if (pc.principal && resto.length) resto[0].principal = true;
         await this.s.put('pcs', resto);
-        await this.s.delete(['pcVisto:' + pc.id, 'pcInfo:' + pc.id, 'pcFila:' + pc.id]);
+        await this.s.delete(['pcVisto:' + pc.id, 'pcInfo:' + pc.id, 'pcFila:' + pc.id, 'pcLiberado:' + pc.id, 'pcSemAbas:' + pc.id]);   // 33CA: liberado e castigo vão junto
         // As tarefas abertas daquele PC acabam aqui (não ficam para um PC novo, nem "fila" para sempre).
         const tarefas = await this.tarefas();
         let fechadas = 0, semVolta = false;
@@ -2036,11 +2096,25 @@ export class ParteDoPC {
         if (fechadas || semVolta) await this.gravarTarefas(tarefas);
         return { ok: true, mensagem: 'Esqueci o PC "' + this.rotulo(pc) + '"' + (fechadas ? ' e fechei ' + fechadas + ' tarefa(s) aberta(s) dele' : '') + '. Para ligar de novo, abra "Ligar conector do PC" nele.' };
       }
+      // 33CA: liberado = true → pode usar a tela sem esperar o mouse parar (horas, padrão 3, de 0,5 a 12); false desliga.
+      let lib = {};
+      if (a.liberado !== undefined) {
+        if (!LIBERADO.ligado) return { erro: 'PC liberado está desligado no código (LIBERADO.ligado = false).' };
+        if (!pcDele(pc)) return { erro: 'Não liberei: o PC "' + this.rotulo(pc) + '" é de outra pessoa.' };
+        if (a.liberado === false || a.liberado === 'false') {
+          await this.s.delete('pcLiberado:' + pc.id); await this.lerLiberados();
+          lib = { liberado: false, mensagem: 'PC "' + this.rotulo(pc) + '" não está mais liberado: as tarefas voltam a esperar ele largar o mouse.' };
+        } else {
+          const ate = await this.liberarPc(pc.id, a.horas);
+          lib = { liberado_ate: hora(ate), mensagem: 'PC "' + this.rotulo(pc) + '" liberado para usar a tela até ' + hora(ate) + ' (vence sozinho).' };
+          await this.liberarTela(pc.id);   // navegador que esperava aba cheia pode pegar a tela agora
+        }
+      }
       if (typeof a.apelido === 'string') pc.apelido = a.apelido.trim().slice(0, 40);
       if (a.principal === true) lista.forEach(x => { x.principal = x === pc; });
       if (typeof a.dele === 'boolean') pc.dele = a.dele;   // 33BI
       await this.s.put('pcs', lista);
-      return { ok: true, pc: this.rotulo(pc), principal: !!pc.principal, ...(pcDele(pc) ? {} : { de_outra_pessoa: true }) };
+      return { ok: true, pc: this.rotulo(pc), principal: !!pc.principal, ...(pcDele(pc) ? {} : { de_outra_pessoa: true }), ...lib };
     }
 
     if (nome === 'estado_pc') {
@@ -2078,6 +2152,12 @@ export class ParteDoPC {
       const e = await this.escolher(a.pc, true);
       if (e.erro) return e;
       const pc = e.pc;
+      // 33CA: liberar_pc = true → libera este PC por LIBERADO.HORAS antes de enfileirar (só PC dele).
+      if (a.liberar_pc === true || a.liberar_pc === 'true') {
+        if (!LIBERADO.ligado) return { erro: 'PC liberado está desligado no código (LIBERADO.ligado = false). Mande sem liberar_pc.' };
+        if (!pcDele(pc)) return { erro: 'Não mandei: o PC "' + this.rotulo(pc) + '" é de outra pessoa e não pode ser liberado. Mande sem liberar_pc.' };
+        await this.liberarPc(pc.id);
+      }
       const pasta = a.onde === 'editor' ? 'editor' : 'geral';
       // tela é obrigatório (o padrão "sim" segurava a tela com tarefa só de arquivos, e o contrário deixava passar
       // tarefa de tela sem esperar a vez). Tarefa do editor (vídeo) não usa a tela, salvo se disser tela = true.
@@ -2347,8 +2427,8 @@ const campoPc = { type: 'string', description: 'apelido ("PC do Leonardo", "PC G
 export const PC_FERRAMENTAS = [
   { name: 'ligar_pc', description: 'Liga um PC do Leonardo ao conector com o código de 6 dígitos da janela "Ligar conector do PC".', inputSchema: { type: 'object', properties: { codigo: { type: 'string' }, apelido: { type: 'string', description: 'ex.: "PC do Leonardo"' }, principal: { type: 'boolean' }, novo: { type: 'boolean', description: 'outro PC com o mesmo nome do Windows (com o OK dele)' }, trocar: { type: 'boolean', description: 'mesmo PC, chave nova (com o OK dele)' } }, required: ['codigo'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'estado_pc', description: 'PCs ligados (online, versão, tela ocupada) e tarefas em andamento.', inputSchema: sem, annotations: { readOnlyHint: true } },
-  { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC. interruptor + valor: liga/desliga um conserto sem publicar (lista fixa; valor null volta ao padrão).', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, dele: { type: 'boolean', description: 'false = PC de outra pessoa (não avisa o celular dele)' }, esquecer: { type: 'boolean' }, interruptor: { type: 'string', description: 'NOME.campo, ex.: SILENCIO.ligado' }, valor: { type: ['boolean', 'number', 'null'] } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = tela/mouse/navegador; false = arquivos/terminal (editor: false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = gasta bem menos; padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = devolve o resultado do MESMO pedido neste PC nas últimas 12 h' }, pc_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou este PC para login de outro' }, cliente: { type: 'string', description: 'cliente da ficha ou "nenhum"' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' }, urgente: { type: 'boolean', description: 'true = fura a fila da tela (automático para pausar/desligar campanha); false desliga' }, sem_pausa: { type: 'boolean', description: 'não pausar quando gira em falso' }, sem_ceder: { type: 'boolean', description: 'não dar a vez na tela' }, sem_insistir: { type: 'boolean', description: 'aceita "não consegui" de primeira' }, sem_retentar: { type: 'boolean', description: 'erro passageiro não tenta de novo' }, sem_empurrao: { type: 'boolean', description: 'parada só avisa, sem empurrão' }, sem_voltar: { type: 'boolean', description: 'não volta para conferir o que ficou aguardando' }, sem_receita: { type: 'boolean', description: 'não usa nem guarda receita' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (automático para cliente/dinheiro); false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+  { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC. interruptor + valor: liga/desliga um conserto sem publicar (lista fixa; valor null volta ao padrão). liberado = true quando ele diz que o PC está liberado (usa a tela sem esperar o mouse parar; horas, padrão 3); false desliga.', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, dele: { type: 'boolean', description: 'false = PC de outra pessoa (não avisa o celular dele)' }, esquecer: { type: 'boolean' }, liberado: { type: 'boolean', description: 'true = ele liberou usar a tela; false desliga' }, horas: { type: 'number', description: 'quanto tempo liberado (0,5 a 12; padrão 3)' }, interruptor: { type: 'string', description: 'NOME.campo, ex.: SILENCIO.ligado' }, valor: { type: ['boolean', 'number', 'null'] } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id. liberar_pc = true (campo extra) só se ele disser que o PC está liberado (3 h).', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = tela/mouse/navegador; false = arquivos/terminal (editor: false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = gasta bem menos; padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = devolve o resultado do MESMO pedido neste PC nas últimas 12 h' }, pc_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou este PC para login de outro' }, cliente: { type: 'string', description: 'cliente da ficha ou "nenhum"' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' }, urgente: { type: 'boolean', description: 'true = fura a fila da tela (automático para pausar/desligar campanha); false desliga' }, sem_pausa: { type: 'boolean', description: 'não pausar quando gira em falso' }, sem_ceder: { type: 'boolean', description: 'não dar a vez na tela' }, sem_insistir: { type: 'boolean', description: 'aceita "não consegui" de primeira' }, sem_retentar: { type: 'boolean', description: 'erro passageiro não tenta de novo' }, sem_empurrao: { type: 'boolean', description: 'parada só avisa, sem empurrão' }, sem_voltar: { type: 'boolean', description: 'não volta para conferir o que ficou aguardando' }, sem_receita: { type: 'boolean', description: 'não usa nem guarda receita' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (automático para cliente/dinheiro); false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: 'ver_tarefa_pc', description: 'Estado de uma tarefa (pelo id). Rodando: espera até 45 s pelo fim e responde curto com a previsão.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, completo: { type: 'boolean', description: 'resposta e andamento inteiros' }, esperar: { type: 'boolean', description: 'false = não espera' } }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela). Diga o id OU o número da pergunta (P1, P2…).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, numero: { type: 'string', description: 'número da pergunta, ex.: "P2" (o do aviso no celular e do perguntas_pc)' }, texto: { type: 'string' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' } }, required: ['texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'cancelar_tarefa_pc', description: 'Para a tarefa do id dado (só a que o Leonardo pediu para parar).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },

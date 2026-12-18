@@ -183,7 +183,14 @@ export function lerComoFiz(resposta) {
 // abas separadas (extensão Playwriter, sem mouse) diz abas: N (0 a 4) a cada busca de pedidos. Com N > 0, tarefa de
 // tela que é só navegador pega uma vaga de aba em vez da trava da tela (até N juntas por PC); a do mesmo cliente + site
 // não junta (mesmo login). Sem o campo, N = 0 ou ligado = false: tudo na trava única da tela, como antes.
-export const ABAS = { ligado: true, MAX: 4 };
+// 33CA: VOLTA_TELA = resposta com a linha "SEM_ABA: <motivo>" (ou campo sem_aba) de tarefa que estava numa aba volta
+// para a fila como tarefa de tela comum, e o PC fica CASTIGO_MS sem abas (chave pcSemAbas:<pc>). Desligar: false.
+export const ABAS = { ligado: true, MAX: 4, VOLTA_TELA: true, CASTIGO_MS: 30 * 60e3 };
+// 33CA (pedido dele: "a não ser que eu falar que está liberado usar o PC"): ajustar_pc { pc, liberado: true, horas }
+// (ou liberar_pc no tarefa_no_pc) guarda pcLiberado:<pc> = { ate }. Enquanto vale, tarefa de tela daquele PC vai com
+// liberado: true (o agente usa a tela sem esperar o mouse parar) e a de navegador com as abas cheias usa a trava da
+// tela em vez de esperar. Vence sozinho. Só PC dele. Desligar: LIBERADO.ligado = false.
+export const LIBERADO = { ligado: true, HORAS: 3, MIN_H: 0.5, MAX_H: 12 };
 // Quantas abas o agente deste PC disse que sabe usar (0 = só a trava da tela).
 export function abasN(info) {
   if (!ABAS.ligado || !info || !Number.isInteger(info.abas)) return 0;
@@ -193,7 +200,7 @@ const ABA_SIM = /\b(sites?|navegador|chrome|meta|facebook|instagram|shopee|tikto
 const ABA_NAO = /\b(editor|arquivos?|pastas?|area de trabalho|desktop|windows|explorador|programas?|mouse|teclado|videos?|render\w*|ffmpeg|mp4|instal\w*|baix(ar|e|a|ou)|download\w*|upload\w*|anex\w*|imprim\w*|impressora)\b/;
 // Pedido só de navegador (fala de site/Meta/Shopee… e não de editor, arquivo local, programa, mouse, vídeo, instalar).
 export function soNavegador(t) {
-  if (!t || t.tela === false || t.pasta === 'editor' || ['video', 'manutencao', 'arquivos'].includes(t.tipo)) return false;
+  if (!t || t.semAba || t.tela === false || t.pasta === 'editor' || ['video', 'manutencao', 'arquivos'].includes(t.tipo)) return false;
   const x = semNegacoes(semAcento(t.texto));
   return ABA_SIM.test(x) && !ABA_NAO.test(x);
 }
@@ -1298,7 +1305,8 @@ export async function dadosPainel(P, agora = Date.now()) {
     const minhas = lista.filter(t => (t.pc || 'pc1') === pc.id);
     const rodando = minhas.filter(t => t.estado === 'rodando' || (t.estado === 'fila' && !t.aguardando));
     const g = gasto[hoje] && gasto[hoje]['pc:' + pc.id];
-    const nAbas = abasN(info);   // 28AA
+    const nAbas = P.abasDoPc ? await P.abasDoPc(pc.id) : abasN(info);   // 28AA (33CA: com o castigo do SEM_ABA)
+    const libAte = LIBERADO.ligado && P.liberadoAte ? await P.liberadoAte(pc.id) : 0;   // 33CA
     // 30AN: prontas e com erro hoje (a que ainda vai voltar para conferir algo de fora não conta como pronta).
     const deHoje = t => diaBR(t.atualizado || t.criado || 0) === hoje;
     const prontas = minhas.filter(t => t.estado === 'feita' && !t.rev && !(t.voltar && t.voltar.em) && deHoje(t))
@@ -1321,7 +1329,8 @@ export async function dadosPainel(P, agora = Date.now()) {
       na_tela: naTela ? { id: naTela.id, pedido: curto(naTela.texto, 45), desde: naTela.comecou || naTela.criado } : null,
       prontas_n: prontas.length, erros_n: minhas.filter(t => t.estado === 'erro' && deHoje(t)).length,
       prontas: prontas.slice(0, PAINEL.PRONTAS_MAX).map(t => ({ id: t.id, pedido: curto(t.texto, 60), quando: t.atualizado || t.criado })),
-      disco: dsc ? { gb: dsc.gb, em: dsc.em, baixo: dsc.gb < DISCO.MIN_GB } : null
+      disco: dsc ? { gb: dsc.gb, em: dsc.em, baixo: dsc.gb < DISCO.MIN_GB } : null,
+      liberado_ate: libAte || null   // 33CA
     });
   }
   const total = (gasto[hoje] && gasto[hoje].total) || { n: 0, custo: 0 };
@@ -1366,6 +1375,7 @@ export function painelHtml(d) {
   <section class="pc">
     <h2><span class="bola ${p.online ? 'on' : 'off'}"></span>${esc(p.nome)}</h2>
     <p class="sub">${p.online ? 'ligado' : p.visto ? 'sem sinal há ' + quando(p.visto) : 'ainda não deu sinal'} · ${p.tarefas_hoje} tarefas hoje · US$ ${Number(p.gasto_hoje || 0).toFixed(2)}${discoP(p)}</p>
+    ${p.liberado_ate ? '<p class="sub">Liberado para usar a tela até ' + horaMin(p.liberado_ate) + '</p>' : ''}
     <h3>Tela (uma por vez)</h3>${itens(p.tela, 'livre')}
     ${p.abas_n > 0 ? '<h3>Abas: ' + p.abas.length + ' de ' + p.abas_n + '</h3>' + itens(p.abas, 'nenhuma aba em uso') : ''}
     ${p.fila_tela.length ? '<h3>Esperando a tela</h3>' + itens(p.fila_tela, '') : ''}

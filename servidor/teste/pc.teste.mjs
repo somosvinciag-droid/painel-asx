@@ -5329,5 +5329,124 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BV texto com "---" no meio da frase fica', M.limparAviso('subi a versão --- nova') === 'subi a versão --- nova', M.limparAviso('subi a versão --- nova'));
   conf('33BV PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
 }
+{ // 33CA (pedido dele: "rode no Chrome em algumas abas enquanto eu mexo no PC... a não ser que eu fale que está liberado"):
+  // SEM_ABA volta para a tela (e o PC fica 30 min sem abas); PC liberado manda liberado: true; liberar_pc no tarefa_no_pc.
+  const E = await import('../src/esteira.js');
+  const M = await import('../src/pc.js');
+  const base0 = off;
+  const nav1 = 'Abra a Shopee no navegador e confira os pedidos de hoje';
+  const nav2 = 'Abra o site exemplo.com.br no Chrome e confira o preço do kit';
+  const nav3 = 'Abra o TikTok no navegador e confira os comentários novos';
+  const mouse = 'Abra o programa no Windows e organize os arquivos da área de trabalho com o mouse';
+  const A2 = { abas: 2 };
+  const fimR = (P, k, corpo) => P.rota(req(corpo, k), '/pc/resultado', U);
+  const idDe = async (P, ap) => (await P.pcs()).find(p => p.apelido === ap).id;
+  let P = await setup();
+  let avisos = 0; P.c.avisarCelular = async () => { avisos++; };
+  const idL = await idDe(P, L);
+  await poll(P, K1, A2);
+  const b1 = await T(P, { texto: nav1, pc: L, tela: true });
+  const b2 = await T(P, { texto: nav2, pc: L, tela: true });
+  const m = await T(P, { texto: mouse, pc: L, tela: true });
+  let p = (await poll(P, K1, A2)).o.tarefas;
+  const i1 = p.find(x => x.id === b1.id), i2 = p.find(x => x.id === b2.id), im = p.find(x => x.id === m.id);
+  conf('33CA abas 2: as 2 de navegador rodam juntas em abas e a de arquivo/mouse usa a trava da tela', p.length === 3 && i1 && i1.aba && i2 && i2.aba && im && !im.aba && !im.liberado && !i1.liberado, p);
+  // SEM_ABA: a 1ª (com sessão) volta para a fila como tarefa de tela comum
+  avisos = 0;
+  const r1 = await fimR(P, K1, { id: b1.id, estado: 'feita', sessao: 'sessao-aba-0001', resposta: 'Abri a Shopee e vi 3 pedidos.\nSEM_ABA: a extensão não conectou' });
+  const v1 = await ver(P, b1.id);
+  const t1 = (await P.tarefas()).find(x => x.id === b1.id);
+  conf('33CA SEM_ABA não vira entrega: volta para a fila esperando a tela, sem aba, 1 volta automática', r1.o.sem_aba === true && v1.estado === 'fila' && !!v1.esperando_tela &&
+    !t1.aba && !!t1.semAba && t1.voltasAuto === 1 && /extensão não conectou/.test(t1.semAba) && !E.soNavegador(t1), [r1.o, v1.estado, t1.voltasAuto]);
+  conf('33CA SEM_ABA: PC sem abas por 30 min e nada no celular', (await P.abasDoPc(idL)) === 0 && avisos === 0, avisos);
+  let e = await F(P, 'estado_pc', {});
+  let pcL = e.pcs.find(x => x.apelido === L);
+  conf('33CA estado_pc mostra abas_off_ate (e não "abas: x de N") no castigo', !!pcL.abas_off_ate && !('abas' in pcL), pcL);
+  // a 2ª manda só o campo sem_aba, sem sessão → vai de novo como nova, com o que já fez no texto
+  const r2 = await fimR(P, K1, { id: b2.id, estado: 'erro', resposta: 'Abri o site, preço R$ 10.', sem_aba: 'Playwriter fora do ar' });
+  conf('33CA campo sem_aba também volta para a fila', r2.o.sem_aba === true && (await ver(P, b2.id)).estado === 'fila', r2.o);
+  // tarefa sem aba que escreve SEM_ABA é entrega comum
+  const rm = await fimR(P, K1, { id: m.id, estado: 'feita', resposta: 'Organizei.\nSEM_ABA: nada' });
+  conf('33CA tarefa sem aba com SEM_ABA: entrega comum', !rm.o.sem_aba && (await ver(P, m.id)).estado === 'feita', rm.o);
+  p = (await poll(P, K1, A2)).o.tarefas;
+  const c1 = p.find(x => x.id === b1.id);
+  conf('33CA tela livre: a do SEM_ABA continua na mesma sessão pela tela normal, com o que já fez e sem aba', p.length === 1 && c1 && c1.tipo === 'continuar' && !c1.aba &&
+    /tela normal/.test(c1.texto) && /3 pedidos/.test(c1.texto) && !/SEM_ABA/.test(c1.texto) && c1.sessao === 'sessao-aba-0001', p);
+  const nb = await T(P, { texto: nav3, pc: L, tela: true });
+  conf('33CA no castigo, a próxima de navegador espera a tela (não tenta aba)', !!nb.esperando_tela && /tela do PC/.test(nb.aviso || ''), nb);
+  await res(P, K1, b1.id);
+  p = (await poll(P, K1, A2)).o.tarefas;
+  const n2 = p.find(x => x.id === b2.id);
+  conf('33CA sem sessão: volta como nova, sem aba, com a tentativa anterior no texto', p.length === 1 && n2 && n2.tipo === 'nova' && !n2.aba && /tentativa anterior em aba/.test(n2.texto) && /R\$ 10/.test(n2.texto), p);
+  const tb1 = (await P.tarefas()).find(x => x.id === b1.id);
+  conf('33CA a continuação pela tela entrega normal (feita, 1 volta só)', tb1.estado === 'feita' && tb1.voltasAuto === 1, [tb1.estado, tb1.voltasAuto]);
+  off += 31 * 60e3;
+  e = await F(P, 'estado_pc', {}); pcL = e.pcs.find(x => x.apelido === L);
+  conf('33CA depois de 30 min o PC volta a ter abas', (await P.abasDoPc(idL)) === 2 && !pcL.abas_off_ate, pcL);
+  off = base0;
+  // PC liberado
+  P = await setup();
+  await poll(P, K1, {});
+  const idL2 = await idDe(P, L);
+  const lb = await F(P, 'ajustar_pc', { pc: L, liberado: true });
+  const ate = await P.liberadoAte(idL2);
+  conf('33CA ajustar_pc liberado: 3 h por padrão', lb.ok && !!lb.liberado_ate && Math.abs(ate - Date.now() - 3 * 3600e3) < 5000, lb);
+  const lt = await T(P, { texto: mouse, pc: L, tela: true });
+  const la = await T(P, { texto: 'Renomeie os arquivos da pasta Fotos', pc: L, tela: false });
+  p = (await poll(P, K1, {})).o.tarefas;
+  conf('33CA liberado: tarefa de tela vai com liberado: true; a de arquivo não', p.find(x => x.id === lt.id).liberado === true && !p.find(x => x.id === la.id).liberado, p);
+  conf('33CA liberado: itemContinuar também manda', P.itemContinuar({ id: 'x', pc: idL2 }, 'continue').liberado === true && !P.itemContinuar({ id: 'y', pc: await idDe(P, G) }, 'continue').liberado);
+  e = await F(P, 'estado_pc', {}); pcL = e.pcs.find(x => x.apelido === L);
+  const d = await E.dadosPainel(P);
+  conf('33CA estado_pc mostra liberado_ate e o painel "Liberado para usar a tela até"', !!pcL.liberado_ate && /Liberado para usar a tela até \d\d:\d\d/.test(E.painelHtml(d)) && !e.pcs.find(x => x.apelido === G).liberado_ate, pcL);
+  // abas cheias + liberado: a de navegador usa a trava da tela em vez de esperar
+  await res(P, K1, lt.id); await res(P, K1, la.id);
+  await poll(P, K1, A2);
+  const x1 = await T(P, { texto: nav1, pc: L, tela: true }), x2 = await T(P, { texto: nav2, pc: L, tela: true }), x3 = await T(P, { texto: nav3, pc: L, tela: true });
+  p = (await poll(P, K1, A2)).o.tarefas;
+  const ix3 = p.find(x => x.id === x3.id);
+  conf('33CA liberado com as abas cheias: a 3ª de navegador não espera, usa a tela (com liberado)', !x1.esperando_tela && !x2.esperando_tela && !x3.esperando_tela && ix3 && !ix3.aba && ix3.liberado === true, [x3, p]);
+  await res(P, K1, x1.id); await res(P, K1, x2.id); await res(P, K1, x3.id);
+  off += 3 * 3600e3 + 60e3;
+  const vt = await T(P, { texto: mouse, pc: L, tela: true });
+  p = (await poll(P, K1, {})).o.tarefas;
+  conf('33CA liberado vence sozinho em 3 h', (await P.liberadoAte(idL2)) === 0 && !p.find(x => x.id === vt.id).liberado, p);
+  await res(P, K1, vt.id);
+  off = base0;
+  await F(P, 'ajustar_pc', { pc: L, liberado: true, horas: 20 });
+  const ate12 = await P.liberadoAte(idL2);
+  const desl = await F(P, 'ajustar_pc', { pc: L, liberado: false });
+  const ft = await T(P, { texto: mouse, pc: L, tela: true });
+  p = (await poll(P, K1, {})).o.tarefas;
+  conf('33CA horas acima de 12 vale 12; liberado: false desliga na hora', Math.abs(ate12 - Date.now() - 12 * 3600e3) < 5000 && desl.ok && desl.liberado === false && (await P.liberadoAte(idL2)) === 0 && !p.find(x => x.id === ft.id).liberado, [desl, p]);
+  await res(P, K1, ft.id);
+  // PC de outra pessoa: recusado
+  await ligar(P, K3, 'DESKTOP-OUTRO', 'PC Visita');
+  await F(P, 'ajustar_pc', { pc: 'PC Visita', dele: false });
+  const fora = await F(P, 'ajustar_pc', { pc: 'PC Visita', liberado: true });
+  const fora2 = await T(P, { texto: mouse, pc: 'PC Visita', tela: true, liberar_pc: true });
+  conf('33CA PC de outra pessoa: liberado e liberar_pc recusados', !!fora.erro && !!fora2.erro && !fora2.id && (await P.liberadoAte(await idDe(P, 'PC Visita'))) === 0, [fora, fora2]);
+  // liberar_pc no tarefa_no_pc
+  const lp = await T(P, { texto: mouse, pc: L, tela: true, liberar_pc: true });
+  p = (await poll(P, K1, {})).o.tarefas;
+  conf('33CA tarefa_no_pc com liberar_pc: libera o PC por 3 h e a tarefa já vai com liberado', !!lp.id && p.find(x => x.id === lp.id).liberado === true && Math.abs((await P.liberadoAte(idL2)) - Date.now() - 3 * 3600e3) < 5000, p);
+  await res(P, K1, lp.id);
+  // tudo desligado: igual a antes
+  E.LIBERADO.ligado = false; E.ABAS.VOLTA_TELA = false;
+  const ds = await F(P, 'ajustar_pc', { pc: L, liberado: true });
+  const dt = await T(P, { texto: mouse, pc: L, tela: true });
+  p = (await poll(P, K1, A2)).o.tarefas;
+  e = await F(P, 'estado_pc', {}); pcL = e.pcs.find(x => x.apelido === L);
+  conf('33CA LIBERADO.ligado = false: ajustar recusa, nada de liberado (mesmo guardado) nem liberado_ate', !!ds.erro && !p.find(x => x.id === dt.id).liberado && !pcL.liberado_ate, [ds, pcL]);
+  await res(P, K1, dt.id);
+  const db = await T(P, { texto: nav1, pc: L, tela: true });
+  p = (await poll(P, K1, A2)).o.tarefas;
+  const dr = await fimR(P, K1, { id: db.id, estado: 'feita', resposta: 'Pronto.\nSEM_ABA: x' });
+  conf('33CA ABAS.VOLTA_TELA = false: SEM_ABA vira entrega comum e o PC segue com abas', !!p.find(x => x.id === db.id).aba && !dr.o.sem_aba && (await ver(P, db.id)).estado === 'feita' && (await P.abasDoPc(idL2)) === 2, [dr.o]);
+  E.LIBERADO.ligado = true; E.ABAS.VOLTA_TELA = true;
+  conf('33CA interruptores na lista branca e na tabela do DESFAZER', M.INTERR_SIM.includes('ABAS.VOLTA_TELA') && M.INTERR_SIM.includes('LIBERADO.ligado'));
+  conf('33CA PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+  off = base0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
