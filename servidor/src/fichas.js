@@ -23,7 +23,12 @@ export function slug(x) {
 
 function lista(x) {
   if (Array.isArray(x)) return x.map(s => String(s).trim()).filter(Boolean);
-  if (typeof x === 'string') return x.split(/[;,\n]/).map(s => s.trim()).filter(Boolean);
+  if (typeof x === 'string') {
+    const t = x.trim();
+    // Algumas conversas mandam a lista como texto JSON ("[\"a\", \"b\"]").
+    if (t.startsWith('[')) { try { const j = JSON.parse(t); if (Array.isArray(j)) return lista(j); } catch (e) { /* segue como texto */ } }
+    return t.split(/[;\n]/).map(s => s.trim()).filter(Boolean);   // vírgula não separa: endereço tem vírgula
+  }
   return [];
 }
 
