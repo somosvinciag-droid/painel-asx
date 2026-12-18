@@ -355,6 +355,38 @@ export function costumaLevar(lista, pc, chave, agora = Date.now()) {
   return '≈ ' + Math.max(1, Math.round(mediana(seg) / 60)) + ' min';
 }
 
+// 18/12 (31AO, ideia S1): limite pela duração real. O limite do tipo (15 min na tela…) cortava no meio tarefas que
+// sempre levam mais (8 min dados a uma de ~18). Limite = maior entre o do tipo, (p75 das durações medidas do mesmo
+// PC + lugar nos últimos LENTAS.DIAS × FATOR, com MIN_AMOSTRAS ou mais) e (N × FATOR, se o pedido diz "~N min" /
+// "leva uns N minutos"), com teto min(LIMITE_MAX_MIN, TETO_MIN). Nunca abaixo do tipo. Manutenção do PC não muda.
+// Desligar: LIMITE_REAL.ligado = false (volta a ser só o tipo).
+export const LIMITE_REAL = { ligado: true, FATOR: 1.3, MIN_AMOSTRAS: 3, TETO_MIN: 45 };
+const PEDIDO_MIN = /(?:~\s*|\b(?:leva|levar|levam|demora|demorar|dura|durar)\s+(?:uns |umas |cerca de |mais ou menos |por volta de |quase |ate )?)(\d{1,3})\s*(?:min\b|minutos?\b)/;
+export function minutosDoPedido(texto) {
+  const m = semNegacoes(semAcento(texto)).match(PEDIDO_MIN);
+  const n = m ? Number(m[1]) : 0;
+  return n > 0 && n <= 600 ? n : 0;
+}
+const p75 = arr => { const a = arr.slice().sort((x, y) => x - y); return a[Math.max(0, Math.ceil(a.length * 0.75) - 1)]; };
+// Devolve { limite_min, motivo } (motivo null = ficou o do tipo).
+export function limiteReal({ tipo, limiteTipo, texto, lista, pc, chave, agora = Date.now() }) {
+  const base = { limite_min: limiteTipo, motivo: null };
+  if (!LIMITE_REAL.ligado || tipo === 'manutencao' || !limiteTipo) return base;
+  const teto = Math.min(LIMITE_MAX_MIN, LIMITE_REAL.TETO_MIN);
+  if (limiteTipo >= teto) return base;
+  let hist = 0, med = null;
+  if (chave) {
+    const seg = (lista || []).filter(x => x && x.pc === pc && x.chave === chave && x.quando >= agora - LENTAS.DIAS * 86400e3 && x.quando <= agora && x.seg > 0).map(x => x.seg);
+    if (seg.length >= LIMITE_REAL.MIN_AMOSTRAS) { hist = Math.ceil(p75(seg) / 60 * LIMITE_REAL.FATOR); med = Math.max(1, Math.round(mediana(seg) / 60)); }
+  }
+  const n = minutosDoPedido(texto);
+  const ped = n ? Math.ceil(n * LIMITE_REAL.FATOR) : 0;
+  const alvo = Math.min(teto, Math.max(hist, ped));
+  if (alvo <= limiteTipo) return base;
+  const motivo = ped >= hist ? 'pelo pedido (~' + n + ' min)' : 'pelo histórico (costuma levar ≈ ' + med + ' min)';
+  return { limite_min: alvo, motivo: motivo + (alvo === teto && Math.max(hist, ped) > teto ? ', no teto de ' + teto + ' min' : '') };
+}
+
 // Linha do resumo das 22 h: só itens com 3 ou mais, no máximo 2. '' = nada a dizer.
 // 18/12 (27X, saúde dos logins; irritação 2 da pesquisa Q: Shopee/TikTok/Meta sem login, ~15 vezes).
 // Tarefa de tela que termina dizendo que o site pediu login fica anotada por PC + lugar (a mesma chave das receitas:
@@ -498,7 +530,7 @@ export function textoVoltar(oque) {
 // também conta como vídeo: limite de 25 min e nunca é empurrado (o empurrão cortava o render no meio).
 const VIDEO_TEXTO = /\bvideos?\b|\brender|\bffmpeg\b|\bexport\w* (o |os |um |uns )?videos?\b|\.?\bmp4\b/;
 export function ehVideo(t) {
-  return t.pasta === 'editor' || t.tipo === 'video' || (t.limite_min || 0) >= LIMITES_MIN.video || VIDEO_TEXTO.test(semAcento(t.texto));
+  return t.pasta === 'editor' || t.tipo === 'video' || (t.limiteTipo || t.limite_min || 0) >= LIMITES_MIN.video || VIDEO_TEXTO.test(semAcento(t.texto));   // 31AO: o do tipo (o limite real não vira "vídeo")
 }
 export function limiteTravou(t) {
   if (ehVideo(t)) return VIGIA.TRAVOU_VIDEO_MS;

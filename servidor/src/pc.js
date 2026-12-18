@@ -59,7 +59,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -1058,7 +1058,7 @@ export class ParteDoPC {
     if (c.limite_tipo === true && t.estado === 'pergunta' && !t.continuou && t.sessao && (t.limite_min || LIMITE_MAX_MIN) < LIMITE_MAX_MIN) {
       t.continuou = Date.now();
       t.estado = 'fila';
-      t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min do tipo: continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
+      t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min' + (t.limiteMotivo ? '' : ' do tipo') + ': continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
       continuou = true;
     }
     // Confere de novo depois da revisão também (a entrega final revisada pode seguir "aguardando").
@@ -1410,6 +1410,7 @@ export class ParteDoPC {
         estado: t.estado, desde: hora(t.criado), usa_tela: this.usaTela(t), andamento: (t.progresso || []).slice(-2) };
       if (t.origem) m.de_onde = t.origem;
       if (t.cliente) m.cliente = t.cliente;
+      if (t.limiteMotivo) { m.limite_min = t.limite_min; m.limite_motivo = t.limiteMotivo; }   // 31AO: só quando passou do tipo
       if (t.receitaUsada) m.receita = 'Usou ' + t.receitaUsada.n + ' receita(s) de "' + t.receitaUsada.chave + '" (como deu certo antes neste PC).';
       if (t.rev) m.revisando = 'Revisão ' + t.rev.revisoes + ' de ' + REVISOR.MAX_REVISOES + (t.rev.fase === 'corrigir' ? ' (corrigindo)' : '');
       if (t.aguardando) m.esperando_tela = true;
@@ -1446,6 +1447,7 @@ export class ParteDoPC {
     if (t.revisao) r.revisao = t.revisao;
     if (t.rev) r.revisando = 'Revisão ' + t.rev.revisoes + ' de ' + REVISOR.MAX_REVISOES + (t.rev.fase === 'corrigir' ? ' (corrigindo)' : '');
     if (t.limite_min) r.limite_min = t.limite_min;
+    if (t.limiteMotivo) r.limite_motivo = t.limiteMotivo;   // 31AO
     if (t.aguardando) r.esperando_tela = 'Esperando a tela deste PC ficar livre (outra tarefa está usando a tela). Começa sozinha.';
     if (t.conferiuNegativo && t.estado === 'feita' && !t.rev) r.conferido = true;   // 28Z: passou pela segunda volta (conferiu o negativo)
     if (t.retentou) r.retentou = 'Deu um erro passageiro às ' + hora(t.retentou) + ' (' + curto(t.erroPassageiro, 120) + ') e tentou de novo sozinho uma vez.';
@@ -1736,10 +1738,18 @@ export class ParteDoPC {
       if (a.sem_voltar === true || a.sem_voltar === 'true') t.sem_voltar = true;   // 18/12: não conferir sozinho depois
       if (a.sem_empurrao === true || a.sem_empurrao === 'true') t.sem_empurrao = true;   // 18/12: parada só avisa (sem empurrão)
       if (this.usaTela(t) && ehUrgente(a, texto)) t.urgente = true;
-      const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + tipo.limite_min + ' min.' : null;
       // 18/12 (lentas): mesmo PC + lugar com histórico → quanto costuma levar (mediana do trabalho, 7 dias).
       let costuma = null;
       try { const kl = LENTAS.ligado ? chaveLenta(t, this.usaTela(t)) : null; if (kl && kl.lugar) costuma = costumaLevar(await this.duracoes(), pc.id, kl.chave); } catch (e) { costuma = null; }
+      // 31AO (S1): limite pela duração real (histórico do PC + lugar ou "~N min" no pedido); nunca abaixo do tipo.
+      if (LIMITE_REAL.ligado) {
+        try {
+          const kl = chaveLenta(t, this.usaTela(t));
+          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: tipo.limite_min, texto, lista: kl && kl.lugar ? await this.duracoes() : [], pc: pc.id, chave: kl && kl.lugar ? kl.chave : null });
+          if (lr.motivo && lr.limite_min > tipo.limite_min) { t.limiteTipo = tipo.limite_min; t.limite_min = lr.limite_min; t.limiteMotivo = lr.motivo; }
+        } catch (e) { /* fica o do tipo */ }
+      }
+      const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + t.limite_min + ' min.' : null;
       const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}), ...(costuma ? { costuma_levar: costuma } : {}) };
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
       const lista = await this.tarefas();

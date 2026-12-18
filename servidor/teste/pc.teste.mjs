@@ -3027,5 +3027,72 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const n = async ag => (await E.dadosPainel(P2, ag)).pcs[0].prontas_n;
   conf('31AR prontas hoje pelo dia de Brasília', await n(dia + 23 * 3600e3) === 2 && await n(dia + 24 * 3600e3 + 30 * 60e3) === 0, [await n(dia + 23 * 3600e3), await n(dia + 24.5 * 3600e3)]);
 }
+{ // 31AO (18/12) limite pela duração real (S1): p75 do PC + lugar × 1,3 ou "~N min" no pedido; nunca abaixo do tipo
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const base = off;
+  const ads = (x, pc = L) => ({ texto: 'No Google Ads, ' + x, pc, tela: true, revisar: false });
+  const reg = (pc, min, chave = 'google-ads', dias = 1) => ({ quando: Date.now() - dias * 86400e3, pc, chave, onde: 'Google Ads', seg: min * 60, tipo: 'tela' });
+  const guardada = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const lim = async (P, r) => r.id ? (await guardada(P, r.id)).limite_min : r;
+  conf('31AO ligado por constante (LIMITE_REAL.ligado), fator 1,3, 3 medições, teto 45', E.LIMITE_REAL.ligado === true && E.LIMITE_REAL.FATOR === 1.3 && E.LIMITE_REAL.MIN_AMOSTRAS === 3 && E.LIMITE_REAL.TETO_MIN === 45);
+  // 1) sem histórico = limite do tipo
+  let P = await setup();
+  let r = await T(P, ads('troque as palavras-chave negativas'));
+  conf('31AO sem histórico: limite do tipo (15) e sem motivo (resposta como hoje)', (await guardada(P, r.id)).limite_min === 15 && !('limite_motivo' in r) && !('limite_min' in r), r);
+  // 2) 3 medições de ~18 min no mesmo PC + lugar → ~24 (p75 18 × 1,3 = 23,4 → 24); vai ao PC e o aviso por passo não muda
+  P = await setup();
+  const pcL = (await P.pcs()).find(p => p.apelido === L).id, pcG = (await P.pcs()).find(p => p.apelido === G).id;
+  await P.s.put('pcDuracoes', [reg(pcL, 17), reg(pcL, 18), reg(pcL, 18, 'google-ads', 2)]);
+  r = await T(P, ads('troque as palavras-chave negativas'));
+  conf('31AO 3 medições de ~18 min: limite sobe para 24, motivo "pelo histórico"', r.limite_min === 24 && /pelo histórico \(costuma levar ≈ 18 min\)/.test(r.limite_motivo), r);
+  const pd = await poll(P, K1, { ids: [] });
+  const it = pd.o.tarefas.find(x => x.id === r.id);
+  conf('31AO o PC recebe limite_min 24', it && it.limite_min === 24, it);
+  const g1 = await guardada(P, r.id);
+  conf('31AO aviso "sem passo novo" e empurrão iguais (não vira vídeo: 8 min de tela)', !E.ehVideo(g1) && E.limiteTravou(g1) === E.VIGIA.TRAVOU_TELA_MS, g1);
+  let r2 = await T(P, ads('confira os termos', G));
+  conf('31AO outro PC sem medição: fica 15', (await lim(P, r2)) === 15 && !r2.limite_motivo, r2);
+  await P.s.put('pcDuracoes', [reg(pcG, 18), reg(pcG, 18)]);
+  r2 = await T(P, ads('confira os termos de novo', G));
+  conf('31AO só 2 medições: fica o do tipo', (await lim(P, r2)) === 15, r2);
+  await P.s.put('pcDuracoes', [reg(pcG, 18), reg(pcG, 18), reg(pcG, 18, 'google-ads', 9)]);
+  r2 = await T(P, ads('confira os termos mais uma vez', G));
+  conf('31AO medição de mais de 7 dias não conta', (await lim(P, r2)) === 15, r2);
+  await P.s.put('pcDuracoes', [reg(pcG, 5), reg(pcG, 6), reg(pcG, 7)]);
+  r2 = await T(P, ads('troque o lance', G));
+  conf('31AO histórico curto (~6 min) nunca diminui o do tipo', (await lim(P, r2)) === 15 && !r2.limite_motivo, r2);
+  // 3) teto: 40 min medidos × 1,3 = 52 → 45; não vira vídeo
+  P = await setup();
+  const pcL3 = (await P.pcs()).find(p => p.apelido === L).id;
+  await P.s.put('pcDuracoes', [reg(pcL3, 40), reg(pcL3, 40), reg(pcL3, 40)]);
+  r = await T(P, ads('troque as palavras-chave'));
+  const g3 = await guardada(P, r.id);
+  conf('31AO teto respeitado: 45 (não 52), motivo diz o teto', r.limite_min === 45 && /teto de 45 min/.test(r.limite_motivo) && !E.ehVideo(g3), [r, g3]);
+  // 4) "~20 min" no pedido
+  P = await setup();
+  r = await T(P, { texto: 'No Canva, crie o post do carrossel (leva ~20 min)', pc: L, tela: true, revisar: false });
+  conf('31AO "~20 min" no pedido: 26 (20 × 1,3), motivo "pelo pedido"', r.limite_min === 26 && /pelo pedido \(~20 min\)/.test(r.limite_motivo), r);
+  r = await T(P, { texto: 'Copie a pasta de fotos para o Drive, leva uns 10 minutos', pc: L, tela: false, peso: 'normal' });
+  conf('31AO "leva uns 10 minutos" (13) não baixa o do tipo (15)', (await lim(P, r)) === 15 && !r.limite_motivo, r);
+  r = await T(P, { texto: 'Leia o relatório de vendas da planilha aberta, demora uns 30 minutos', pc: G, tela: true, revisar: false });
+  conf('31AO "demora uns 30 minutos" numa leitura de 8: 39', r.limite_min === 39 && /pelo pedido/.test(r.limite_motivo), r);
+  conf('31AO minutosDoPedido: "~ 20 min", "leva cerca de 12 minutos"; sem número = 0', E.minutosDoPedido('faça isso ~ 20 min') === 20 && E.minutosDoPedido('Leva cerca de 12 minutos') === 12 && E.minutosDoPedido('troque o lance agora') === 0);
+  // 5) manutenção não muda (limite e regra própria: nunca o modelo caro)
+  r = await T(P, { texto: 'Limpe a memória RAM do PC, leva uns 20 minutos', pc: L, tela: false });
+  const g5 = await guardada(P, r.id);
+  conf('31AO manutenção: fica 5 min e sem_opus', g5.limite_min === 5 && !r.limite_motivo && g5.sem_opus === true && g5.tipo === 'manutencao', [r, g5]);
+  // 6) desligado = antigo
+  E.LIMITE_REAL.ligado = false;
+  P = await setup();
+  const pcL6 = (await P.pcs()).find(p => p.apelido === L).id;
+  await P.s.put('pcDuracoes', [reg(pcL6, 18), reg(pcL6, 18), reg(pcL6, 18)]);
+  r = await T(P, ads('troque as palavras-chave negativas'));
+  r2 = await T(P, { texto: 'Crie a pasta de fotos do post (leva ~20 min)', pc: G, tela: true, revisar: false });
+  conf('31AO desligado: limite do tipo com histórico e com "~20 min"', (await lim(P, r)) === 15 && !r.limite_motivo && (await lim(P, r2)) === 15 && !r2.limite_motivo, [r, r2]);
+  E.LIMITE_REAL.ligado = true;
+  conf('31AO PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
