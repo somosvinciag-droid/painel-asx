@@ -129,7 +129,68 @@ export const REGRAS_TELA = '\n\nREGRAS FIXAS DO LEONARDO (tarefa de tela):' +
   '\n- Antes de perguntar "continuo esperando?", confira você mesmo se o trabalho já terminou.' +
   '\n- Upload, análise ou página carregando por mais de 1 minuto: não fique parado. Faça outra parte ou termine com "aguardando <o quê>" e o que falta (o servidor volta a conferir sozinho).' +
   '\n- Não achou o que procurava (arquivo, vídeo, botão, login)? Tente 3 caminhos. Se ainda não achar, termine com uma pergunta curta, sem ficar parado.' +
-  '\n- Se mudou algo na tela, salve 1 print do resultado na pasta desta tarefa e diga o caminho na resposta.';
+  '\n- Se mudou algo na tela, salve 1 print do resultado na pasta desta tarefa e diga o caminho na resposta.' +
+  '\n- No fim, escreva uma linha começando com \'COMO FIZ:\' com o caminho que deu certo (menus/botões, sem senha, sem dado de cliente).';
+
+// 18/12 (receitas): o sistema aprende com o que deu certo (regra dele: deduzir do que já foi feito, tentar 3 jeitos,
+// não começar do zero). Tarefa de tela que termina "feita" guarda a linha "COMO FIZ:" por PC + lugar (+ cliente);
+// a próxima tarefa de tela do MESMO PC, MESMO lugar e MESMO cliente recebe as 2 últimas como dica.
+// Desligar: RECEITAS.LIGADAS = false (tudo) ou sem_receita = true na tarefa.
+export const RECEITAS = { LIGADAS: true, GUARDAR: 3, USAR: 2, MAX_LETRAS: 400, MAX_CHAVES: 300 };
+const LUGARES = [
+  ['google-ads', t => /google ads|adwords/.test(t)],
+  ['merchant-center', t => /merchant center/.test(t)],
+  ['meu-negocio', t => /meu negocio|perfil da empresa|google business|perfil do google/.test(t)],
+  ['google-analytics', t => /google analytics|\bga4\b/.test(t)],
+  ['loja-integrada', t => /loja integrada/.test(t)],
+  ['shopee', t => /shopee/.test(t)],
+  ['tiktok-shop', t => /tiktok (seller|shop)|seller center/.test(t)],
+  ['mercado-livre', t => /mercado livre/.test(t)],
+  ['meta', t => falaDeMeta(t)],
+  ['cloudflare', t => /cloudflare/.test(t)],
+  ['clarity', t => /clarity/.test(t)],
+  ['canva', t => /\bcanva\b/.test(t)],
+  ['google-drive', t => /google drive|\bdrive\b/.test(t)]
+];
+// Chave do lugar onde a tarefa mexe: "meta:herbomel", "google-ads", "site:loja.com.br"… null = não deu para saber.
+// A chave leva o cliente quando a tarefa tem cliente: receita de um cliente nunca vai para outro.
+export function chaveReceita(texto, cliente) {
+  const t = semNegacoes(semAcento(texto));
+  let lugar = (LUGARES.find(([, se]) => se(t)) || [])[0];
+  if (!lugar) {
+    const sem = t.replace(/[^\s@]+@[^\s@]+/g, ' ');   // e-mail não é site
+    const m = sem.match(/\b((?:[a-z0-9-]+\.)+(?:com\.br|net\.br|org\.br|com|net|org|app|io|br))\b/);
+    if (m) lugar = 'site:' + m[1].replace(/^www\./, '');
+  }
+  if (!lugar) return null;
+  const c = semAcento(cliente).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return c ? lugar + ':' + c : lugar;
+}
+// A linha "COMO FIZ:" da resposta (a última), ou null.
+export function lerComoFiz(resposta) {
+  const ms = [...String(resposta || '').matchAll(/^[\s>*_#-]*COMO FIZ\s*:\**\s*(.+)$/gim)];
+  if (!ms.length) return null;
+  const x = ms[ms.length - 1][1].replace(/\*+$/, '').trim();
+  return x.length >= 5 ? curto(x, 300) : null;
+}
+// Receita com senha, código, token, e-mail, telefone ou número comprido (CPF, CNPJ, cartão, conta) é descartada.
+export function receitaSegura(x) {
+  const s = String(x || '');
+  const t = semAcento(s);
+  if (/senha|password|passwd|\bpin\b|codigo|token|\b2fa\b|\botp\b|autenticador|cartao|\bcvv\b|\bcpf\b|\bcnpj\b|chave pix|api key/.test(t)) return false;
+  if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s)) return false;
+  if (/(\d[\s().\/-]*){8,}/.test(s)) return false;
+  if (/[?&](token|key|code|sig|auth|session|senha)=/i.test(s)) return false;
+  return true;
+}
+// O texto que vai junto da tarefa nova (as mais novas primeiro, no máximo MAX_LETRAS).
+export function textoReceitas(lista) {
+  if (!lista || !lista.length) return '';
+  const dia = ms => new Date(ms - 3 * 3600e3).toISOString().slice(5, 10).split('-').reverse().join('/');
+  const corpo = lista.map(r => '(' + dia(r.quando) + ', pedido "' + curto(r.pedido, 60) + '") ' + r.como_fiz).join(' | ');
+  return '\n\nDa última vez neste PC deu certo assim: ' + curto(corpo, RECEITAS.MAX_LETRAS) +
+    '\n(É só uma dica: confira a tela antes de seguir; se mudou, tente outros caminhos.)';
+}
 
 export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, DINHEIRO_MS: 30 * 60e3, DINHEIRO_MAX: 8, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
   // 18/12 (conserto 4): pausa sozinha a tarefa que gira em falso: 40 passos seguidos repetidos (linha genérica do
