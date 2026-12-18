@@ -677,3 +677,10 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      `PRINT_PROVA.ligado = false` ou `sem_print`.
   40. "Deixar pra lá" (f55badb): 3º botão em pergunta de 2 opções sem dinheiro; `encerrarPergunta`. Desligar:
      `DEIXAR.ligado = false`.
+  41. Print sem apagar (aef2fdd): a volta do print guarda `t.antesPrint` e só troca o texto pelo print; o pedido
+      proíbe publicar, pagar, apagar, enviar ou trocar qualquer coisa.
+  42. Espera por uso (88cb62d): `ESPERA_USO` conta por PC quando o agente espera alguém largar o mouse e põe no
+      "o que melhorar" (conserto de verdade é no programa do PC). Desligar: `ESPERA_USO.ligado = false`.
+  43. Barulho (356c44f): teste 32AU simula um dia real e mede os avisos; `OUTRO_PC.MAX_POR_PC = 2` por hora.
+  44. Teto de voltas (3b64757): `AUTO.MAX = 3` voltas sozinhas por tarefa (`t.voltasAuto`); depois entrega com
+      "Parei de tentar sozinho depois de N voltas". Desligar: `AUTO.ligado = false`.
