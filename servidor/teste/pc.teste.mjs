@@ -1124,11 +1124,11 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('origem pública guardada da requisição autenticada do PC', (await P.s.get('pcOrigem')) === ORIG);
     const a = await perguntar(P, K1, L, 'Qual pasta?\n1) Downloads\n2) Documentos');
     const q = av.at(-1), acts = (q.opcoes || {}).actions || [];
-    conf('pergunta com 2 opções sem dinheiro: 2 botões http POST com token aleatório', acts.length === 2 && acts.map(x => x.label).join() === 'Downloads,Documentos' &&
-      acts.every(x => x.action === 'http' && x.method === 'POST' && x.clear === true && new RegExp('^' + ORIG + '/pc/toque\\?t=[0-9a-f]{32}$').test(x.url)) && acts[0].url !== acts[1].url && (await nToques(P)) === 2 && /toque numa opção/.test(q.texto), q);
+    conf('pergunta com 2 opções sem dinheiro: 2 botões http POST com token aleatório (+ "Deixar pra lá", 31AQ)', acts.length === 3 && acts.map(x => x.label).join() === 'Downloads,Documentos,Deixar pra lá' &&
+      acts.every(x => x.action === 'http' && x.method === 'POST' && x.clear === true && new RegExp('^' + ORIG + '/pc/toque\\?t=[0-9a-f]{32}$').test(x.url)) && acts[0].url !== acts[1].url && (await nToques(P)) === 3 && /toque numa opção/.test(q.texto), q);
     conf('o token não fica guardado em claro', !JSON.stringify(await P.s.get('pcToques')).includes(acts[0].url.split('=')[1]));
     let r = await toque(P, acts[0].url, 'GET');
-    conf('GET (prévia de link) não gasta o token', r.status === 405 && (await nToques(P)) === 2 && (await ver(P, a.id)).estado === 'pergunta');
+    conf('GET (prévia de link) não gasta o token', r.status === 405 && (await nToques(P)) === 3 && (await ver(P, a.id)).estado === 'pergunta');
     r = await toque(P, acts[0].url);
     const it = (await poll(P, K1)).o.tarefas.find(x => x.id === a.id);
     conf('tocar: 200, responde a tarefa com a opção (mesmo caminho do responder_tarefa_pc)', r.status === 200 && (await r.text()) === 'Respondido: 1) Downloads' && it && it.tipo === 'continuar' && /1\) Downloads/.test(it.texto) && (await ver(P, a.id)).estado !== 'pergunta', { it });
@@ -1337,7 +1337,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     await pollO(P, K1); await passo(P, K1, a.id, 'procurando');
     off += 3 * 60e3;
     await fimR(P, K1, a.id, 'pergunta', 'Qual pasta?\n1) Downloads\n2) Documentos', { sessao: S });
-    conf('24P pergunta repetida 3 min depois da resposta: aviso novo no celular, com botões', av.length > n1 && (await nToques(P)) === 2 && (av.at(-1).opcoes.actions || []).length === 2, { avisos: av.length, n1, toques: await nToques(P) });
+    conf('24P pergunta repetida 3 min depois da resposta: aviso novo no celular, com botões', av.length > n1 && (await nToques(P)) === 3 && (av.at(-1).opcoes.actions || []).length === 3, { avisos: av.length, n1, toques: await nToques(P) });
     off = 0;
   }
   { // bug 6: marca de ceder (vez justa) sobra quando a tarefa termina com pergunta antes do próximo passo
@@ -1399,7 +1399,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     const b = await T(P, { texto: 'organiza os arquivos da pasta', pc: L, tela: false, revisar: false });
     await pollO(P, K1);
     await fimR(P, K1, b.id, 'pergunta', 'Qual pasta?\n1) Downloads\n2) Documentos', { sessao: 'sessao-r5-00002' });
-    conf('24P pedido comum continua com botões', ((av.at(-1).opcoes || {}).actions || []).length === 2, av.at(-1).opcoes);
+    conf('24P pedido comum continua com botões', ((av.at(-1).opcoes || {}).actions || []).length === 3, av.at(-1).opcoes);
     off = 0;
   }
   { // bug 7: "cancelada" atrasado do empurrão (depois do plano B) é ignorado; o cancelar dele continua valendo
@@ -1427,7 +1427,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     off += 16 * 60e3; await P.vigiar();
     const l = av.filter(x => /esperando você/.test(x.titulo)).at(-1) || {};
     const acts = (l.opcoes || {}).actions || [];
-    conf('24P lembrete com o mesmo seq leva botões novos (2 tokens vivos)', l.opcoes && l.opcoes.seq === q.opcoes.seq && acts.length === 2 && acts[0].url !== q.opcoes.actions[0].url && (await nToques(P)) === 2, { lembrete: l.opcoes });
+    conf('24P lembrete com o mesmo seq leva botões novos (2 tokens vivos + "Deixar pra lá")', l.opcoes && l.opcoes.seq === q.opcoes.seq && acts.length === 3 && acts[0].url !== q.opcoes.actions[0].url && (await nToques(P)) === 3, { lembrete: l.opcoes });
     const velho = await toque(P, q.opcoes.actions[0].url);
     conf('24P botão do aviso velho não vale mais', !/^Respondido/.test(await velho.text()) && (await tarefa(P, a.id)).estado === 'pergunta', '');
     const novoT = acts[0] ? await (await toque(P, acts[0].url)).text() : '';
@@ -1694,7 +1694,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('25U anota "insistiu" no que melhorar', (await x.P.problemas()).some(p => p.tipo === 'insistiu' && p.id === x.a.id), await x.P.problemas());
     const r2 = await fimU(x.P, K1, x.a.id, 'pergunta', 'Não encontrei mesmo. Tentei a ficha, a pasta do cliente e o histórico. Onde ele está? 1) Pasta A 2) Pasta B', { sessao: S });
     const t2 = await tarefa(x.P, x.a.id);
-    conf('25U segunda vez (já insistiu): vai para ele com aviso de pergunta e botões', !r2.o.insistiu && t2.estado === 'pergunta' && x.av.some(v => /ergunta/.test(v.titulo)) && (await nToques(x.P)) === 2, { r: r2.o, av: x.av.map(v => v.titulo) });
+    conf('25U segunda vez (já insistiu): vai para ele com aviso de pergunta e botões', !r2.o.insistiu && t2.estado === 'pergunta' && x.av.some(v => /ergunta/.test(v.titulo)) && (await nToques(x.P)) === 3, { r: r2.o, av: x.av.map(v => v.titulo) });
   }
   const casos = [
     ['dinheiro', 'Ache a campanha do mel no gerenciador', 'Não encontrei a campanha. Qual verba diária uso?'],
@@ -3147,6 +3147,97 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     PRINT_PROVA.ligado = true;
     conf('31AP PRINT_PROVA.ligado = false: igual a antes', !x.r.pedindo_print && x.t.estado === 'feita' && !x.t.pediuPrint, x.r); }
   conf('31AP PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+{ // 31AQ (18/12) botão "Deixar pra lá" na pergunta com botões: encerra como as 24 h (o feito fica), para os lembretes,
+  // entra nas novidades como "encerrada por você"; token vale uma vez; pergunta com dinheiro não ganha; DEIXAR.ligado = false = antigo
+  const { DEIXAR } = await import('../src/pc.js');
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const base = off;
+  const rq = (body, k, path = '/pc/pedidos') => ({ ...req(body, k), url: ORIG + path, method: 'POST' });
+  const toque = (P, url) => P.rota({ url, method: 'POST', headers: { get: () => '' }, json: async () => ({}) }, '/pc/toque', U);
+  const novoQ = async () => {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { if (!/^Resumo/.test(titulo)) av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    await P.rota(rq({}, K1), '/pc/pedidos', U); await P.rota(rq({}, K2), '/pc/pedidos', U);
+    return [P, av];
+  };
+  const perguntar = async (P, k, pc, resposta, texto = 'organiza os arquivos da pasta') => {
+    const t = await T(P, { texto, pc, tela: false, revisar: false, cliente: 'nenhum' });
+    await P.rota(rq({}, k), '/pc/pedidos', U);
+    await P.rota(rq({ id: t.id, estado: 'pergunta', resposta }, k, '/pc/resultado'), '/pc/resultado', U);
+    return t;
+  };
+  const tarefaDe = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const USADO = 'Essa resposta já foi usada ou venceu. Responda pelo Claude.';
+  // 1) botão aparece (2 opções → 3º botão); com 3 opções não cabe e não entra (nenhuma opção some)
+  const [P, av] = await novoQ();
+  const a = await perguntar(P, K1, L, 'Qual pasta?\n1) Downloads\n2) Documentos');
+  const qa = av.at(-1), acts = (qa.opcoes || {}).actions || [];
+  conf('31AQ 2 opções: 3º botão "Deixar pra lá" (POST /pc/toque com token próprio)', acts.length === 3 && acts[2].label === 'Deixar pra lá' && acts[2].method === 'POST' &&
+    new RegExp('^' + ORIG + '/pc/toque\\?t=[0-9a-f]{32}$').test(acts[2].url) && new Set(acts.map(x => x.url)).size === 3, acts.map(x => x.label));
+  const c3 = await perguntar(P, K2, G, 'Qual cor?\n1) Azul\n2) Verde\n3) Vermelho', 'escolhe a cor da pasta');
+  const a3 = (av.at(-1).opcoes || {}).actions || [];
+  conf('31AQ 3 opções: os 3 botões continuam sendo as opções (sem "Deixar pra lá")', a3.length === 3 && a3.map(x => x.label).join() === 'Azul,Verde,Vermelho', a3.map(x => x.label));
+  // 2) toque: encerra como as 24 h, nada vai ao PC, some de perguntas_pc, entra nas novidades, lembretes param
+  await F(P, 'perguntas_pc', {});   // marca "visto"
+  off += 1000;
+  let r = await toque(P, acts[2].url);
+  const ta = await tarefaDe(P, a.id);
+  conf('31AQ toque: 200 e encerra (cancelada, "encerrada por você", o feito fica, a pergunta guardada)', r.status === 200 && /^Encerrada\./.test(await r.text()) &&
+    ta.estado === 'cancelada' && ta.deixou === true && /^Encerrada por você/.test(ta.resposta) && /continua feito/.test(ta.resposta) && /Qual pasta\?/.test(ta.resposta) && !ta.continuar && !ta.aguardando, ta);
+  const itens = (await P.rota(rq({ ids: [] }, K1), '/pc/pedidos', U)).o.tarefas || [];
+  conf('31AQ toque: nada é mandado ao PC', !itens.some(x => x.id === a.id), itens);
+  conf('31AQ toque: os botões da pergunta param de valer (opções e o próprio)', !Object.values((await P.s.get('pcToques')) || {}).some(x => x.id === a.id));
+  conf('31AQ aviso "Encerrada por você" no mesmo seq (troca o aviso da pergunta), sem barulho', /^Encerrada por você/.test(av.at(-1).texto) && av.at(-1).opcoes.seq === qa.opcoes.seq && av.at(-1).opcoes.prioridade === 2 && !av.at(-1).opcoes.actions, av.at(-1));
+  const pp = await F(P, 'perguntas_pc', {});
+  conf('31AQ perguntas_pc: sai da lista e aparece nas novidades como "encerrada por você"', !pp.perguntas.some(x => x.id === a.id) && pp.perguntas.some(x => x.id === c3.id) &&
+    (pp.novidades || []).some(x => x.startsWith(a.id) && /encerrada por você — organiza os arquivos/.test(x)), pp);
+  // 3) token reutilizado (e o botão de uma opção da mesma pergunta) não fazem nada
+  const n = av.length, antes = JSON.stringify(await tarefaDe(P, a.id));
+  r = await toque(P, acts[2].url); const r2 = await toque(P, acts[0].url);
+  conf('31AQ token reutilizado / outra opção depois: não faz nada', (await r.text()) === USADO && (await r2.text()) === USADO && JSON.stringify(await tarefaDe(P, a.id)) === antes && av.length === n);
+  // lembretes: 16 min e 3 h depois só a outra pergunta lembra; 24 h depois ela não "encerra" de novo
+  av.length = 0; off += 16 * 60e3; await poll(P, K1); await poll(P, K2);
+  let v = await P.vigiar();
+  conf('31AQ 15 min: lembra só a pergunta não deixada', v.avisadas.includes(c3.id) && !v.avisadas.includes(a.id) && !av.some(x => x.texto.includes(a.id)), { v, av: av.map(x => x.titulo) });
+  off += 25 * 3600e3; await poll(P, K1); await poll(P, K2);
+  for (let i = 0; i < 3; i++) { v = await P.vigiar(); off += 70 * 60e3; await poll(P, K1); await poll(P, K2); }
+  conf('31AQ depois: nenhum lembrete nem encerramento da deixada; estado igual', !av.some(x => x.texto.includes(a.id)) && JSON.stringify(await tarefaDe(P, a.id)) === antes, av.map(x => x.titulo));
+  const t3 = await tarefaDe(P, c3.id);
+  conf('31AQ a outra pergunta (24 h) segue o encerramento de sempre, sem "deixou" e fora das novidades', t3.estado === 'cancelada' && !t3.deixou && /^Encerrada sozinha: ficou 24 h/.test(t3.resposta) &&
+    !((await F(P, 'perguntas_pc', {})).novidades || []).some(x => x.startsWith(c3.id)), t3);
+  off = base;
+  // 4) resposta pelo Claude antes do toque: o "Deixar pra lá" velho não encerra
+  { const [P2, av2] = await novoQ();
+    const b = await perguntar(P2, K1, L, 'Qual mês?\n1) Novembro\n2) Dezembro');
+    const bt = av2.at(-1).opcoes.actions;
+    await F(P2, 'responder_tarefa_pc', { id: b.id, texto: 'Dezembro' });
+    const r3 = await toque(P2, bt[2].url);
+    conf('31AQ respondida pelo Claude: "Deixar pra lá" velho não faz nada', (await r3.text()) === USADO && (await tarefaDe(P2, b.id)).estado !== 'cancelada' && !(await tarefaDe(P2, b.id)).deixou);
+  }
+  // 5) pergunta com dinheiro: sem "Deixar pra lá" (nem no aviso, nem no lembrete de 30 min)
+  { const [P3, av3] = await novoQ();
+    const d = await perguntar(P3, K1, L, 'A campanha ficou ativa gastando R$ 5 por dia. Deixo ligada?\n1) Sim\n2) Não', 'confere a campanha');
+    const sem = x => !((x.opcoes || {}).actions || []).some(y => y.label === 'Deixar pra lá');
+    conf('31AQ pergunta com dinheiro: sem "Deixar pra lá" no aviso', sem(av3.at(-1)) && !Object.values((await P3.s.get('pcToques')) || {}).some(x => x.tipo === 'deixar'), av3.at(-1));
+    off += 16 * 60e3; await poll(P3, K1); await P3.vigiar();
+    off += 31 * 60e3; await poll(P3, K1); const v3 = await P3.vigiar();
+    conf('31AQ lembrete de dinheiro (30 min): sem "Deixar pra lá"', (v3.dinheiro || []).includes(d.id) && av3.every(sem) && (await tarefaDe(P3, d.id)).estado === 'pergunta', { v3, av: av3.map(x => x.titulo) });
+    off = base;
+  }
+  // 6) desligado = antigo: 2 botões; um "Deixar pra lá" que já saiu para de valer
+  { const [P4, av4] = await novoQ();
+    const e = await perguntar(P4, K1, L, 'Qual pasta?\n1) Downloads\n2) Documentos');
+    const et = av4.at(-1).opcoes.actions;
+    DEIXAR.ligado = false;
+    const r4 = await toque(P4, et[2].url);
+    const f = await perguntar(P4, K2, G, 'Qual arquivo?\n1) Planilha\n2) Texto');
+    const ft = av4.at(-1).opcoes.actions || [];
+    DEIXAR.ligado = true;
+    conf('31AQ DEIXAR.ligado = false: 2 botões como antes e o "Deixar pra lá" que já saiu não encerra', ft.length === 2 && ft.map(x => x.label).join() === 'Planilha,Texto' &&
+      (await r4.text()) === USADO && (await tarefaDe(P4, e.id)).estado === 'pergunta', { ft, e: (await tarefaDe(P4, e.id)).estado });
+  }
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

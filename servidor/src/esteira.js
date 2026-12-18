@@ -571,6 +571,17 @@ export function lerPergunta(texto, n = 200) {
   };
 }
 
+// Encerra a pergunta parada (24 h sem resposta, ou o botão "Deixar pra lá" dele, 31AQ): o que já foi feito fica,
+// nada vai ao PC, os lembretes param (a tarefa sai do estado "pergunta").
+export function encerrarPergunta(t, agora = Date.now(), porVoce = false) {
+  t.estado = 'cancelada';
+  t.resposta = (porVoce ? 'Encerrada por você ("Deixar pra lá" no aviso).' : 'Encerrada sozinha: ficou 24 h esperando resposta.') +
+    ' O que já tinha sido feito continua feito. Para continuar, mande uma tarefa nova. A pergunta era: ' + String(t.resposta || '').slice(0, 1500);
+  t.atualizado = agora;
+  delete t.aguardando; delete t.continuar; delete t.item;
+  if (porVoce) t.deixou = true;
+}
+
 export async function vigiar(P, agora = Date.now()) {
   const s = P.s;
   const v = (await s.get('pcVigia')) || { perg: {}, offline: {} };
@@ -600,11 +611,7 @@ export async function vigiar(P, agora = Date.now()) {
   const bomDia = BOM_DIA.ligado !== false && hAgora === VIGIA.PERG_MANHA && v.bomDiaDia !== diaBR(agora);
   if (bomDia) v.bomDiaDia = diaBR(agora);
   const encerrar = t => {
-    t.estado = 'cancelada';
-    t.resposta = 'Encerrada sozinha: ficou 24 h esperando resposta. O que já tinha sido feito continua feito. ' +
-      'Para continuar, mande uma tarefa nova. A pergunta era: ' + String(t.resposta || '').slice(0, 1500);
-    t.atualizado = agora;
-    delete t.aguardando; delete t.continuar; delete t.item;
+    encerrarPergunta(t, agora);
     mudouLista = true;
     feito.encerradas.push(t.id);
     delete v.perg[t.id];

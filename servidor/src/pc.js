@@ -54,12 +54,16 @@ const TOQUE = true;
 const TOQUE_MS = 2 * 60 * 60 * 1000;            // cada botão vale 2 h e uma vez só
 const TOQUE_MAX_OPCAO = 40;                     // opção mais longa que isso não vira botão
 const TOQUE_USADO = 'Essa resposta já foi usada ou venceu. Responda pelo Claude.';
+// 31AQ: botão "Deixar pra lá" na pergunta que já ganha botões (só com 2 opções: o ntfy aceita no máximo 3 botões e
+// trocar a 3ª opção tiraria uma resposta). Encerra como o encerramento das 24 h (o feito fica, lembretes param).
+// Pergunta com dinheiro não ganha (nem os outros botões). Desligar: DEIXAR.ligado = false.
+export const DEIXAR = { ligado: true, ROTULO: 'Deixar pra lá' };
 // Pergunta (ou opção) que fala disto nunca ganha botão: a resposta é do Leonardo, pensando, pelo Claude.
 const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*|\bpublic\w*|\bpost(ar|e|o|a|ad\w*)\b|\bapag\w*|\bexclu\w*|\bdelet\w*|\bremov\w*|(envi|mand)\w* (a |uma |as |essa |esta )?(mensage|msg|whats|e-?mail|resposta)|(mensage\w*|whats\w*|e-?mail|respond\w*|direct)[^.\n]{0,40}\bclientes?\b|aceit\w* (os |as )?(termo|condic|polit)|\btermos\b|\bsenha|\bcodigo|\bcartao|\bassin\w*/;
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -371,6 +375,13 @@ export class ParteDoPC {
       novos.push(h);
       actions.push({ action: 'http', label: rotulos[i], url: origem + '/pc/toque?t=' + token, method: 'POST', body: '', clear: true });
     }
+    if (DEIXAR.ligado && p.opcoes.length === 2) {   // 31AQ: 3º botão (com 3 opções não cabe: sem ele, nada se perde)
+      const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+      const h = await hashToque(token);
+      lista[h] = { id: t.id, tipo: 'deixar', criado: Date.now(), q: resumoCurto(String(t.resposta || '')), titulo: String(titulo).slice(0, 120) };
+      novos.push(h);
+      actions.push({ action: 'http', label: DEIXAR.ROTULO, url: origem + '/pc/toque?t=' + token, method: 'POST', body: '', clear: true });
+    }
     await this.s.put('pcToques', lista);
     return { actions, novos };
   }
@@ -388,6 +399,7 @@ export class ParteDoPC {
     if (!x) return texto(TOQUE_USADO);
     await this.apagarToques(x.id);   // uma vez só: some este e os outros botões da mesma pergunta antes de responder
     if (x.tipo === 'mover') return texto(await this.toqueMover(x));   // 28Y: botão "Mandar p/ outro PC"
+    if (x.tipo === 'deixar') return texto(await this.toqueDeixar(x));   // 31AQ: botão "Deixar pra lá"
     const lista = await this.tarefas();
     const t = lista.find(y => y.id === x.id);
     // A pergunta tem que ser a mesma do aviso (outra pergunta mais nova na mesma tarefa não aceita o botão velho).
@@ -396,6 +408,20 @@ export class ParteDoPC {
     await this.continuarComResposta(t, lista, x.opcao);
     try { await this.avisar('Respondido: ' + x.opcao, x.titulo, { tarefa: t.id }); } catch (e) { /* sem aviso */ }
     return texto('Respondido: ' + x.opcao);
+  }
+
+  // 31AQ: "Deixar pra lá": a mesma pergunta ainda aberta → encerra como as 24 h (nada vai ao PC, nada é publicado,
+  // pago ou apagado). Aparece nas novidades como "encerrada por você".
+  async toqueDeixar(x) {
+    if (!DEIXAR.ligado) return TOQUE_USADO;
+    const lista = await this.tarefas();
+    const t = lista.find(y => y.id === x.id);
+    if (!t || t.estado !== 'pergunta' || resumoCurto(String(t.resposta || '')) !== x.q) return TOQUE_USADO;
+    encerrarPergunta(t, Date.now(), true);
+    await this.gravarTarefas(lista);
+    this.avisarMudanca(t.id, t);
+    try { await this.avisar('Encerrada por você: "' + curto(t.texto, 70) + '". O que já foi feito continua feito.', x.titulo, { tarefa: t.id, prioridade: 2 }); } catch (e) { /* sem aviso */ }
+    return 'Encerrada. Sem mais lembretes; o que já foi feito continua feito.';
   }
 
   // ---------------------------------------------------------------- 28Y: mandar para o outro PC (só com o toque dele)
@@ -1567,9 +1593,11 @@ export class ParteDoPC {
   async novidades(desde, menos, agora = Date.now()) {
     const de = Math.max(desde || 0, agora - NOVIDADES.JANELA_MS);
     const pcs = await this.pcs();
-    return (await this.tarefas()).filter(t => ['feita', 'erro'].includes(t.estado) && t.id !== menos && (t.atualizado || 0) > de)
+    // 31AQ: a pergunta que ele deixou pra lá entra como "encerrada por você".
+    return (await this.tarefas()).filter(t => (['feita', 'erro'].includes(t.estado) || (t.estado === 'cancelada' && t.deixou)) && t.id !== menos && (t.atualizado || 0) > de)
       .sort((x, y) => y.atualizado - x.atualizado).slice(0, NOVIDADES.MAX)
-      .map(t => { const p = pcs.find(x => x.id === (t.pc || 'pc1')); return t.id + ' ' + (p ? (p.apelido || p.nome) : (t.pc || 'pc1')) + ': ' + t.estado + ' — ' + curto(t.resposta || t.texto, 60); });
+      .map(t => { const p = pcs.find(x => x.id === (t.pc || 'pc1')); return t.id + ' ' + (p ? (p.apelido || p.nome) : (t.pc || 'pc1')) + ': ' +
+        (t.deixou ? 'encerrada por você — ' + curto(t.texto, 60) : t.estado + ' — ' + curto(t.resposta || t.texto, 60)); });
   }
 
   async _ferramenta(nome, a, util) {
