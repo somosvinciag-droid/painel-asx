@@ -4470,5 +4470,118 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { PC_INSTRUCOES: PI } = await import('../src/pc.js');
   conf('33BG PC_INSTRUCOES não cresceu', PI.length === 2554, PI.length);
 }
+{ // 33BI (18/12, visto ao vivo) "PC do Marco" (de outra pessoa, não principal) fora do ar desde ontem no painel: PC que não é
+  // dele nunca toca o celular do Leonardo por cair/voltar, nunca entra no botão "Mandar p/ outro PC" e no painel vira uma linha só.
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const M = 'PC do Marco', K4 = 'd'.repeat(40);
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const pl = (P, k, body = {}) => P.rota({ ...req(body, k), url: ORIG + '/pc/pedidos', method: 'POST' }, '/pc/pedidos', U);
+  async function tres() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes, em: Date.now() }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G); await ligar(P, K4, 'DESKTOP-MARCO', M);
+    const id = ap => ((async () => (await P.pcs()).find(p => p.apelido === ap).id))();
+    return { P, av, pcL: await id(L), pcG: await id(G), pcM: await id(M) };
+  }
+  const doMarco = av => av.filter(a => /Marco/.test(a.titulo + '\n' + a.texto));
+  const base = off;
+  conf('33BI ligado por constante; só PC do Leonardo e PC Gabriela (e o principal) contam como dele', E.PC_DONO.ligado === true &&
+    E.pcDele({ apelido: L }) && E.pcDele({ apelido: G }) && E.pcDele({ apelido: 'Outro', principal: true }) && !E.pcDele({ apelido: M }) &&
+    !E.pcDele({ apelido: L, dele: false }) && E.pcDele({ apelido: M, dele: true }), 0);
+  // 1) PC do Marco com tarefa na fila, fora do ar 26 h (passa pelas 22 h e pelo bom dia das 7 h), e depois pisca (volta e cai).
+  { const { P, av, pcM } = await tres();
+    await pl(P, K4, { ids: [], livres: 3 });
+    await T(P, { texto: 'Organize a pasta de fotos', pc: M, tela: false });
+    await T(P, { texto: 'Liste os arquivos da pasta Downloads', pc: L, tela: false });
+    for (let m = 0; m < 26 * 12; m++) { off += 5 * 60e3; await pl(P, K1, { ids: [], livres: 3 }); await pl(P, K2, { ids: [], livres: 3 }); await P.vigiar(); }
+    conf('33BI PC do Marco fora do ar 26 h com tarefa na fila: nenhum aviso no celular do Leonardo', doMarco(av).length === 0, doMarco(av).map(a => a.titulo));
+    conf('33BI o resumo das 22 h e o bom dia saíram e não citam o PC do Marco', av.some(a => a.titulo === 'Resumo dos PCs hoje') && av.filter(a => /^Bom dia|^Resumo/.test(a.titulo)).every(a => !/Marco/.test(a.texto)), av.map(a => a.titulo));
+    const antes = av.length;
+    off += 60e3; await pl(P, K4, { ids: [], livres: 3 }); await P.vigiar();
+    off += 10 * 60e3; await P.vigiar();
+    conf('33BI o PC do Marco pisca (volta e cai de novo): nada toca', doMarco(av.slice(antes)).length === 0, av.slice(antes).map(a => a.titulo));
+    const d = await E.dadosPainel(P);
+    const pm = d.pcs.find(p => p.nome === M);
+    conf('33BI painel: o PC do Marco continua aparecendo', !!pm && pm.online === false, pm);
+    off = base;
+  }
+  // 1b) o PC do Leonardo (dele) fora do ar 26 h com tarefa: 1 aviso só (igual a antes).
+  { const { P, av } = await tres();
+    await T(P, { texto: 'Liste os arquivos da pasta Downloads', pc: L, tela: false });
+    for (let m = 0; m < 26 * 12; m++) { off += 5 * 60e3; await pl(P, K2, { ids: [], livres: 3 }); await P.vigiar(); }
+    const caiu = av.filter(a => a.titulo === L + ' parou de responder' || (a.titulo === 'Mandar para o outro PC?' && /fora do ar/.test(a.texto)));
+    conf('33BI PC do Leonardo fora do ar 26 h: no máximo 1 aviso de que caiu (sem repetir)', caiu.length === 1, av.map(a => a.titulo));
+    conf('33BI o botão do PC do Leonardo fora do ar oferece o PC Gabriela, nunca o do Marco', caiu.every(a => !/Marco/.test(a.texto)), caiu.map(a => a.texto));
+    off = base;
+  }
+  // 2) PC do Leonardo fora do ar, PC Gabriela fora do ar, PC do Marco ligado e livre: sem botão (nunca vai para o PC de outra pessoa).
+  { const { P, av, pcL } = await tres();
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    for (let m = 0; m < 10; m++) { off += 60e3; await pl(P, K4, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = av.filter(x => x.titulo === 'Mandar para o outro PC?');
+    const t = (await P.tarefas()).find(x => x.id === a.id);
+    conf('33BI só o PC do Marco livre: nenhum botão "Mandar p/ outro PC" e a tarefa fica no PC do Leonardo', bt.length === 0 && t.pc === pcL && !(await P.podeMudarPc(t, await P.tarefas())), bt.map(x => x.texto));
+    conf('33BI o "parou de responder" do PC do Leonardo sai (ele é dele)', av.filter(x => x.titulo === L + ' parou de responder').length === 1, av.map(x => x.titulo));
+    off = base;
+  }
+  // 2b) tarefa no PC do Marco fora do ar: sem botão para trazer ao PC do Leonardo/Gabriela (não toca o celular dele).
+  { const { P, av } = await tres();
+    await pl(P, K4, { ids: [], livres: 3 });
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta Y', pc: M, tela: false });
+    for (let m = 0; m < 10; m++) { off += 60e3; await pl(P, K1, { ids: [], livres: 5 }); await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    conf('33BI tarefa no PC do Marco fora do ar: sem botão e sem aviso', av.length === 0 && !(await P.podeMudarPc((await P.tarefas()).find(x => x.id === a.id), await P.tarefas())), av.map(x => x.titulo));
+    off = base;
+  }
+  // 2b2) tarefa rodando no PC do Marco e ele cai: sem "Tarefa sem passo novo" no celular nem "travou" no o que melhorar.
+  { const { P, av } = await tres();
+    const a = await T(P, { texto: 'Organize a pasta de fotos', pc: M, tela: false });
+    await pl(P, K4, { ids: [], livres: 3 }); await and(P, K4, a.id);
+    for (let m = 0; m < 40; m++) { off += 60e3; await pl(P, K1, { ids: [], livres: 3 }); await P.vigiar(); }
+    conf('33BI tarefa rodando no PC do Marco que caiu: nenhum aviso e nada no o que melhorar', av.length === 0 && (await P.problemas()).length === 0, av.map(x => x.titulo));
+    off = base;
+  }
+  { const P = await tres().then(x => x.P);
+    conf('33BI escolha sem pc (um PC só pedido vazio, sem exigir) vai ao principal, nunca ao PC do Marco', (await P.escolher('')).pc.apelido === L && !!(await T(P, { texto: 'x', tela: false })).erro, 0);
+  }
+  // 2c) PC cheio: o aviso não lista as vagas do PC do Marco.
+  { const { P, av } = await tres();
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta Z', pc: L, tela: false });
+    await pl(P, K1, { ids: [], rodando: 10, livres: 0 });
+    for (let m = 0; m < 16; m++) { off += 60e3; await pl(P, K1, { ids: [a.id], rodando: 10, livres: 0 }); await pl(P, K4, { ids: [], livres: 5 }); await P.vigiar(); }
+    const c = av.filter(x => / cheio$/.test(x.titulo));
+    conf('33BI PC cheio: aviso sai e não cita as vagas do PC do Marco', c.length === 1 && !/Marco/.test(c[0].texto) && av.every(x => x.titulo !== 'Mandar para o outro PC?'), av.map(x => x.titulo + ': ' + x.texto));
+    off = base;
+  }
+  // 3) painel e "o que melhorar": PC do Marco fora do ar há 1 dia vira uma linha só (sem cartão); problemas dele não entram.
+  { const { P, pcM } = await tres();
+    await pl(P, K4, { ids: [], livres: 3 });
+    off += 26 * 3600e3;
+    await pl(P, K1, { ids: [], livres: 3 });
+    const ag = Date.now();
+    await P.s.put('pcProblemas', [0, 1, 2].map(i => ({ quando: ag - 60e3, pc: pcM, tipo: 'travou', chave: 'tela', id: 'm' + i })));
+    const d = await E.dadosPainel(P);
+    const pm = d.pcs.find(p => p.nome === M);
+    const html = E.painelHtml(d);
+    conf('33BI painel: PC do Marco fora do ar há 26 h marcado como de outra pessoa e longe', pm && pm.alheio === true && pm.longe === true && d.pcs.find(p => p.nome === L).alheio === false, pm);
+    conf('33BI painel: uma linha só para ele (sem rodando/fila e sem cartão de detalhes)', (html.match(/PC do Marco/g) || []).length === 1 && /PC do Marco<\/b> <span class="st">fora do ar há 26 h/.test(html), (html.match(/.{80}PC do Marco.{80}/g) || []));
+    conf('33BI o que melhorar: problemas do PC do Marco não entram (painel e gasto_pc)', d.melhorar.length === 0 && !/travam/.test(html), d.melhorar);
+    const est = await F(P, 'estado_pc', {});
+    conf('33BI estado_pc marca o PC do Marco como de outra pessoa', est.pcs.find(p => p.apelido === M).de_outra_pessoa === true && !('de_outra_pessoa' in est.pcs.find(p => p.apelido === L)), est.pcs.map(p => [p.apelido, p.de_outra_pessoa]));
+    const aj = await F(P, 'ajustar_pc', { pc: M, dele: true });
+    conf('33BI ajustar_pc dele = true: passa a contar como dele', aj.ok && E.pcDele((await P.pcs()).find(p => p.apelido === M)), aj);
+    off = base;
+  }
+  // Desligado: volta ao de antes (o PC do Marco avisa ao cair e entra no botão).
+  { E.PC_DONO.ligado = false;
+    const { P, av } = await tres();
+    await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    for (let m = 0; m < 10; m++) { off += 60e3; await pl(P, K4, { ids: [], livres: 5 }); await P.vigiar(); }
+    E.PC_DONO.ligado = true;
+    conf('33BI PC_DONO.ligado = false: como antes (botão oferece o PC do Marco)', av.some(x => x.titulo === 'Mandar para o outro PC?' && /O PC do Marco está livre/.test(x.texto)), av.map(x => x.titulo));
+    off = base;
+  }
+  conf('33BI PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

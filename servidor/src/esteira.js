@@ -602,6 +602,19 @@ export function tocaDeNoite(t, agora = Date.now()) {
 // de "PC cheio" (que diz quantas esperam e sai quando nem todas têm botão). MAX_POR_PC = 0 volta ao de antes.
 export const OUTRO_PC = { ligado: true, FORA_MS: 5 * 60e3, ESPERA_MS: 15 * 60e3, ROTULO: 'Mandar p/ outro PC', MAX_POR_PC: 2, JANELA_MS: 60 * 60e3 };
 
+// 33BI (18/12, "PC do Marco" fora do ar desde ontem no painel): PC de outra pessoa ligado ao mesmo conector. Contam
+// como dele o principal, o PC sem apelido e os de apelido em DELE; o campo dele (ajustar_pc) manda quando existe. PC que
+// não é dele nunca toca o celular do Leonardo por cair, voltar, ficar cheio ou travar fora do ar, nunca entra no botão
+// "Mandar p/ outro PC" (nem como origem), não aparece nas vagas do aviso de PC cheio; no painel, fora do ar há mais de
+// FORA_LONGO_MS, vira uma linha só (sem cartão), e os problemas dele saem do "o que melhorar".
+// Desligar: PC_DONO.ligado = false (todo PC conta como dele, como antes).
+export const PC_DONO = { ligado: true, DELE: ['pc do leonardo', 'pc gabriela'], FORA_LONGO_MS: 6 * 3600e3 };
+export function pcDele(pc) {
+  if (PC_DONO.ligado === false || !pc) return true;
+  if (typeof pc.dele === 'boolean') return pc.dele;
+  return !!pc.principal || !String(pc.apelido || '').trim() || PC_DONO.DELE.includes(semAcento(pc.apelido).trim());
+}
+
 // 25T: entregue ao PC e ainda não começou (esperando vaga no agente). Fila da tela (aguardando) não entra.
 export function esperandoVaga(t) { return t.estado === 'fila' && !!t.entregue && !t.comecou && !t.aguardando; }
 // As que esperam vaga num PC, da mais velha para a mais nova.
@@ -892,6 +905,7 @@ export async function vigiar(P, agora = Date.now()) {
       if (agora - ((await s.get('pcVisto:' + (t.pc || 'pc1'))) || 0) >= VIGIA.OFFLINE_MS || pcCheio(info, agora)) naoComecou = false;
     }
     if ((t.estado !== 'rodando' && !esperaEmp && !naoComecou) || t.aguardando) continue;
+    if (!pcDele(pcs.find(p => p.id === (t.pc || 'pc1'))) && agora - ((await s.get('pcVisto:' + (t.pc || 'pc1'))) || 0) >= VIGIA.OFFLINE_MS) continue;   // 33BI
     rodandoIds.add(t.id);
     const ultimo = naoComecou ? continuacaoDesde(t) : (t.atualizado || t.criado || agora);
     const lim = limiteTravou(t);
@@ -990,13 +1004,14 @@ export async function vigiar(P, agora = Date.now()) {
   v.cheio = v.cheio || {};
   const hCheio = horaBRnum(agora);
   for (const [id, c] of Object.entries(hCheio >= VIGIA.PERG_MANHA && hCheio < VIGIA.PERG_NOITE ? cheios : {})) {
+    if (!pcDele(pcs.find(p => p.id === id))) continue;   // 33BI
     const velha = Math.min(...c.fila.map(t => t.entregue));
     if (agora - velha < VIGIA.PC_CHEIO_MS || agora - (v.cheio[id] || 0) < VIGIA.PC_CHEIO_REPETE_MS) continue;
     v.cheio[id] = agora;
     // Revisor AD: todas as que esperam vaga já têm o aviso com o botão (que diz "sem vaga"): sem o aviso repetido de PC cheio.
     if (c.fila.every(t => v.outro[t.id])) { feito.cheioNoBotao = (feito.cheioNoBotao || []).concat(id); continue; }
     const rod = typeof c.info.rodando === 'number' ? c.info.rodando : lista.filter(t => (t.pc || 'pc1') === id && t.estado === 'rodando').length;
-    const outros = pcs.filter(p => p.id !== id && vagas[p.id]).map(p => nome(p.id) + ' tem ' + vagas[p.id] + (vagas[p.id] === 1 ? ' vaga' : ' vagas'));
+    const outros = pcs.filter(p => p.id !== id && vagas[p.id] && pcDele(p)).map(p => nome(p.id) + ' tem ' + vagas[p.id] + (vagas[p.id] === 1 ? ' vaga' : ' vagas'));
     feito.cheio = (feito.cheio || []).concat(id);
     avisos.push({ titulo: nome(id) + ' cheio', opcoes: { seq: 'cheio-' + id },
       texto: nome(id) + ' cheio: ' + rod + ' rodando, ' + c.fila.length + ' esperando (a mais velha há ' + idade(agora - velha) + ').' +
@@ -1005,6 +1020,7 @@ export async function vigiar(P, agora = Date.now()) {
 
   // 2) PC que caiu com tarefa esperando por ele.
   for (const pc of pcs) {
+    if (!pcDele(pc)) { delete v.offline[pc.id]; continue; }   // 33BI: PC de outra pessoa só aparece no painel
     const visto = (await s.get('pcVisto:' + pc.id)) || 0;
     const abertas = lista.filter(t => (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado)).length;
     if (agora - visto < VIGIA.OFFLINE_MS) {
@@ -1161,8 +1177,10 @@ export async function dadosPainel(P, agora = Date.now()) {
       .sort((a, b) => (b.atualizado || 0) - (a.atualizado || 0));
     const naTela = rodando.find(t => t.estado === 'rodando' && P.usaTela(t) && !(nAbas > 0 && t.aba));
     const dsc = DISCO.ligado && P.discoDe ? await P.discoDe(pc.id) : null;   // 33BG
+    const alheio = !pcDele(pc), online = agora - visto < 75e3;
     out.push({
-      nome: pc.apelido || pc.nome, online: agora - visto < 75e3, visto, versao: info.versao || '',
+      nome: pc.apelido || pc.nome, online, visto, versao: info.versao || '',
+      alheio, longe: alheio && !online && agora - visto >= PC_DONO.FORA_LONGO_MS,   // 33BI: uma linha só no painel
       abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       tela: rodando.filter(t => P.usaTela(t) && !(nAbas > 0 && t.aba)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
@@ -1203,14 +1221,15 @@ export function painelHtml(d) {
   // 30AN: uma linha grande por PC no topo.
   const n = p => (p.tela || []).length + (p.abas || []).length + (p.arquivos || []).length;
   const topo = novo && pcs.length ? `
-  <section class="pc topo">${pcs.map(p => `
+  <section class="pc topo">${pcs.map(p => p.longe ? `
+    <div class="linha off"><div class="l1"><span class="bola off"></span><b>${esc(p.nome)}</b> <span class="st">fora do ar há ${quando(p.visto)}</span></div></div>` : `
     <div class="linha ${p.online ? 'on' : 'off'}">
       <div class="l1"><span class="bola ${p.online ? 'on' : 'off'}"></span><b>${esc(p.nome)}</b> <span class="st">${p.online ? 'ligado' : 'fora do ar' + (p.visto ? ' há ' + quando(p.visto) : '')}</span></div>
       <div class="l2">rodando <b>${n(p)}</b> · fila <b>${(p.fila_tela || []).length}</b>${typeof p.livres === 'number' ? ' · livres <b>' + p.livres + '</b>' : ''}${discoP(p)}</div>
       ${p.na_tela ? '<div class="l3">Na tela: <b>' + esc(p.na_tela.pedido) + '</b> <span class="q">há ' + quando(p.na_tela.desde) + '</span></div>' : p.online ? '<div class="l3 mu">Tela livre</div>' : ''}
     </div>`).join('')}
   </section>` : '';
-  const cartoes = pcs.map(p => `
+  const cartoes = pcs.filter(p => !p.longe).map(p => `
   <section class="pc">
     <h2><span class="bola ${p.online ? 'on' : 'off'}"></span>${esc(p.nome)}</h2>
     <p class="sub">${p.online ? 'ligado' : p.visto ? 'sem sinal há ' + quando(p.visto) : 'ainda não deu sinal'} · ${p.tarefas_hoje} tarefas hoje · US$ ${Number(p.gasto_hoje || 0).toFixed(2)}${discoP(p)}</p>
