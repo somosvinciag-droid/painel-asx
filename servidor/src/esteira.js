@@ -116,7 +116,7 @@ export function idade(ms) {
 }
 
 // 18/12: TRAVOU_MS = tarefa rodando sem nenhum passo novo há tanto tempo (vídeo/editor tem folga maior) → aviso na hora.
-export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
+export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, DINHEIRO_MS: 30 * 60e3, DINHEIRO_MAX: 8, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
   // 18/12 (conserto 4): pausa sozinha a tarefa que gira em falso: 40 passos seguidos repetidos (linha genérica do
   // navegador, só "Usando ferramenta", conta meio passo, porque o agente não diz qual clique foi).
   SEM_PASSO_NOVO: 40 };
@@ -125,6 +125,12 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNT
 // Quanto tempo sem passo novo conta como "travada" (vídeo, editor e manutenção rodam comandos longos calados).
 export function limiteTravou(t) {
   return (t.pasta === 'editor' || t.tipo === 'video') ? VIGIA.TRAVOU_VIDEO_MS : VIGIA.TRAVOU_MS;
+}
+
+// 18/12 (estudo 1: pergunta sobre campanha ligada ficou 5 h sem resposta): pergunta com dinheiro em jogo.
+export function temDinheiro(texto) {
+  const t = semAcento(texto);
+  return /r\$|\bgast|orcament|verba|cobranc|pagament|\bativ\w*[^.\n]{0,30}(campanha|anuncio|conjunto)|(campanha|anuncio|conjunto)\w*[^.\n]{0,30}(ativ|ligad|rodando|no ar|gastando)/.test(t);
 }
 
 export async function vigiar(P, agora = Date.now()) {
@@ -140,13 +146,14 @@ export async function vigiar(P, agora = Date.now()) {
 
   // 1) Perguntas paradas esperando o Leonardo.
   const vivas = new Set();
-  const novas15 = [], novas2h = [];
+  const novas15 = [], novas2h = [], dinheiro = [];
+  const acordado = (h => h >= 7 && h < 23)(horaBRnum(agora));
   for (const t of lista) {
     if (t.estado !== 'pergunta') continue;
     vivas.add(t.id);
     const desde = t.atualizado || t.criado || agora;
     const x = v.perg[t.id] = v.perg[t.id] || {};
-    if (x.desde !== desde) { x.desde = desde; delete x.a1; delete x.a2; }
+    if (x.desde !== desde) { x.desde = desde; delete x.a1; delete x.a2; delete x.ult; delete x.nd; }
     const parada = agora - desde;
     if (parada >= VIGIA.ENCERRAR_MS) {
       t.estado = 'cancelada';
@@ -159,9 +166,12 @@ export async function vigiar(P, agora = Date.now()) {
       delete v.perg[t.id];
       P.avisarMudanca(t.id, t);
     } else if (parada >= VIGIA.PERGUNTA_2_MS && !x.a2) {
-      x.a1 = x.a2 = agora; novas2h.push(t);
+      x.a1 = x.a2 = x.ult = agora; novas2h.push(t);
     } else if (parada >= VIGIA.PERGUNTA_1_MS && !x.a1) {
-      x.a1 = agora; novas15.push(t);
+      x.a1 = x.ult = agora; novas15.push(t);
+    } else if (x.a1 && acordado && agora - (x.ult || x.a1) >= VIGIA.DINHEIRO_MS && (x.nd || 0) < VIGIA.DINHEIRO_MAX &&
+      temDinheiro(t.texto + '\n' + (t.resposta || ''))) {
+      x.ult = agora; x.nd = (x.nd || 0) + 1; dinheiro.push(t);   // a cada 30 min (7 h às 23 h), no máximo 8 vezes
     }
   }
   for (const id of Object.keys(v.perg)) if (!vivas.has(id)) delete v.perg[id];
@@ -171,6 +181,11 @@ export async function vigiar(P, agora = Date.now()) {
     avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você',
       texto: todas.map(linhaPerg).join('\n') + '\nResponda pelo Claude (é só dizer o id).' });
     feito.avisadas = todas.map(t => t.id);
+  }
+  if (dinheiro.length) {
+    avisos.push({ titulo: 'Pergunta com dinheiro em jogo',
+      texto: dinheiro.map(linhaPerg).join('\n') + '\nPode ter campanha gastando enquanto espera. Responda pelo Claude (é só dizer o id).' });
+    feito.dinheiro = dinheiro.map(t => t.id);
   }
   if (feito.encerradas.length) {
     avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)',

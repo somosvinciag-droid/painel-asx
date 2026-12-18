@@ -572,5 +572,24 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const html = await P.painel();
   conf('painel mostra o tempo dos últimos 7 dias', /Tempo \(últimos 7 dias\)/.test(html), 0);
 }
+{ // 17 pergunta com dinheiro em jogo (estudo 1)
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { if (!/^Resumo/.test(titulo)) avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const br = new Date(Date.now() - 3 * 3600e3); off += ((36 - br.getUTCHours()) % 24) * 3600e3 - br.getUTCMinutes() * 60e3; // 12:00 no Brasil
+  const a = await T(P, { texto: 'confere a campanha nova da Mineirita no gerenciador', pc: L, tela: true, revisar: false });
+  await poll(P, K1);
+  await P.rota(req({ id: a.id, estado: 'pergunta', resposta: 'A campanha ficou ativa gastando R$ 5 por dia. Deixo ligada? 1) Sim 2) Não' }, K1), '/pc/resultado', U);
+  const b = await T(P, { texto: 'lista os arquivos da pasta x', pc: G, tela: false });
+  await poll(P, K2); await res(P, K2, b.id, 'pergunta');
+  const passo = async min => { off += min * 60e3; await poll(P, K1); await poll(P, K2); return P.vigiar(); };
+  await passo(16); avisos.length = 0;
+  let v = await passo(31);
+  conf('dinheiro em jogo: lembra de novo em 30 min', avisos.length === 1 && /dinheiro em jogo/.test(avisos[0]) && v.dinheiro.includes(a.id) && !v.dinheiro.includes(b.id), avisos);
+  v = await passo(5);
+  conf('não repete antes de 30 min', avisos.length === 1, avisos);
+  v = await passo(26);
+  conf('30 min depois, lembra de novo', avisos.length === 2, avisos);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
