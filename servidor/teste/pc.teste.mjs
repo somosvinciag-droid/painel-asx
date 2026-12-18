@@ -4674,5 +4674,82 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   E.VIGIA.SO_LEITURA_PERGUNTA = true;
   conf('33BL PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
+{ // 33BK (18/12, visto ao vivo) editor: limite "costuma levar ≈ 48 min" x previsão "levam ~37 min"; estado_pc 30 x pergunta "(45 min)"
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const base = off;
+  const estadoDe = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const numMotivo = m => Number((/costuma levar ≈ (\d+) min/.exec(m || '') || [])[1]);
+  const numPrev = m => Number((/levam ~(\d+) min/.exec(m || '') || [])[1]);
+  // A) 6 medições de vídeo (mediana 48) e 3 tarefas do editor que levaram 37 min do pedido à resposta
+  async function prevEditor() {
+    const P = await setup();
+    const pcL = (await P.pcs()).find(p => p.apelido === L).id;
+    const agora = Date.now();
+    await P.s.put('pcDuracoes', [46, 47, 48, 48, 49, 50].map((m, i) => ({ quando: agora - (i + 1) * 3600e3, pc: pcL, chave: 'video', onde: 'vídeo/editor', seg: m * 60, tipo: 'video' })));
+    const l = await P.tarefas();
+    for (let i = 0; i < 3; i++) l.push({ id: 'bk0' + i, pc: pcL, texto: 'edita vídeo ' + i, pasta: 'editor', tela: false, estado: 'feita', criado: agora - (5 - i) * 3600e3, atualizado: agora - (5 - i) * 3600e3 + 37 * 60e3, progresso: [] });
+    await P.gravarTarefas(l);
+    const r = await T(P, { texto: 'edita o vídeo das abelhas', pc: L, onde: 'editor' });
+    await poll(P, K1, { ids: [] });
+    const v = await ver(P, r.id);
+    const est = (await F(P, 'estado_pc', {})).tarefas_em_andamento.find(x => x.id === r.id);
+    return { r, v, est };
+  }
+  E.LIMITE_REAL.PREVISAO = false;
+  let x = await prevEditor();
+  conf('33BK A (prova, PREVISAO = false): motivo diz 48 e a previsão diz 37 (dois números)', numMotivo(x.v.limite_motivo) === 48 && numPrev(x.v.previsao) === 37, x.v);
+  E.LIMITE_REAL.PREVISAO = true;
+  x = await prevEditor();
+  conf('33BK A: previsão usa o mesmo número do limite (48) e diz de onde vem', numMotivo(x.v.limite_motivo) === 48 && numPrev(x.v.previsao) === 48 && /medido neste PC/.test(x.v.previsao), x.v);
+  conf('33BK A: estado_pc mostra o mesmo (limite 45, 48 no motivo e na previsão)', x.est && x.est.limite_min === 45 && numMotivo(x.est.limite_motivo) === 48 && numPrev(x.est.previsao) === 48, x.est);
+  conf('33BK A: costumaReal = o número do motivo do limiteReal', E.costumaReal({ lista: [{ quando: Date.now() - 1, pc: 'p', chave: 'video:x', seg: 600 }, { quando: Date.now() - 1, pc: 'p', chave: 'video', seg: 1200 }, { quando: Date.now() - 1, pc: 'p', chave: 'video', seg: 1800 }], pc: 'p', chave: 'video' }) === 20, 0);
+  // sem medição: previsão antiga, dizendo de onde vem
+  { const P = await setup();
+    const pcG = (await P.pcs()).find(p => p.apelido === G).id; const agora = Date.now();
+    const l = await P.tarefas();
+    for (let i = 0; i < 3; i++) l.push({ id: 'bkg' + i, pc: pcG, texto: 'v' + i, pasta: 'editor', tela: false, estado: 'feita', criado: agora - (5 - i) * 3600e3, atualizado: agora - (5 - i) * 3600e3 + 37 * 60e3, progresso: [] });
+    await P.gravarTarefas(l);
+    const r = await T(P, { texto: 'edita o vídeo do mel', pc: G, onde: 'editor' });
+    await poll(P, K2, { ids: [] });
+    const v = await ver(P, r.id);
+    conf('33BK A sem medição: previsão antiga (37), dizendo que é do pedido à resposta', numPrev(v.previsao) === 37 && /do pedido à resposta/.test(v.previsao), v);
+  }
+  // B) continuação sozinha manda 45 ao PC: estado_pc, ver_tarefa_pc, painel e a pergunta do PC com o mesmo N
+  const S = 'sessao-bk-000001';
+  async function contEditor() {
+    const P = await setup();
+    const r = await T(P, { texto: 'edita o vídeo da própolis', pc: L, onde: 'editor' });
+    const it0 = ((await poll(P, K1, { ids: [] })).o.tarefas || []).find(i => i.id === r.id);
+    await P.rota(req({ id: r.id, estado: 'pergunta', resposta: 'Acabou o tempo da tarefa (' + it0.limite_min + ' min). O que já fiz continua feito. Continuo de onde parei? 1) Sim 2) Não', sessao: S, limite_tipo: true }, K1), '/pc/resultado', U);
+    const it1 = ((await poll(P, K1, { ids: [] })).o.tarefas || []).find(i => i.id === r.id);
+    const vRod = await ver(P, r.id);
+    const pnl = (await E.dadosPainel(P)).pcs.find(p => p.nome === L);
+    const naPainel = (pnl.arquivos || []).find(y => y.id === r.id);
+    const html = E.painelHtml(await E.dadosPainel(P));
+    // o PC para de novo com a pergunta que usa o limite que recebeu
+    const perg = 'Acabou o tempo da tarefa (' + it1.limite_min + ' min). Qual corte uso? 1) Curto 2) Longo';
+    await P.rota(req({ id: r.id, estado: 'pergunta', resposta: perg, sessao: S }, K1), '/pc/resultado', U);
+    const est = (await F(P, 'estado_pc', {})).tarefas_em_andamento.find(y => y.id === r.id);
+    const vp = await ver(P, r.id);
+    await F(P, 'responder_tarefa_pc', { id: r.id, texto: '1' });
+    const it2 = ((await poll(P, K1, { ids: [] })).o.tarefas || []).find(i => i.id === r.id);
+    return { r, it0, it1, it2, vRod, naPainel, html, est, vp, t: await estadoDe(P, r.id) };
+  }
+  E.LIMITE_REAL.CONTINUACAO = false;
+  x = await contEditor();
+  conf('33BK B (prova, CONTINUACAO = false): o PC recebeu 45 mas o estado_pc mostra 30', x.it0.limite_min === 30 && x.it1.limite_min === 45 && x.est.limite_min === 30 && /\(45 min\)/.test(x.est.pergunta), { it1: x.it1 && x.it1.limite_min, est: x.est });
+  E.LIMITE_REAL.CONTINUACAO = true;
+  x = await contEditor();
+  const N = x.it1 && x.it1.limite_min;
+  conf('33BK B: o PC recebe 45 na continuação sozinha', x.it0.limite_min === 30 && N === 45, [x.it0, x.it1]);
+  conf('33BK B: ver_tarefa_pc (rodando) mostra 45 com o motivo', x.vRod.limite_min === 45 && /bateu 30 min e continuou sozinha até 45 min/.test(x.vRod.limite_motivo), x.vRod);
+  conf('33BK B: painel mostra 45', x.naPainel && x.naPainel.limite_min === 45 && /limite 45 min/.test(x.html), x.naPainel);
+  conf('33BK B: estado_pc e ver_tarefa_pc mostram o mesmo N da pergunta "Acabou o tempo da tarefa (45 min)"', x.est.limite_min === 45 && x.vp.limite_min === 45 && /\(45 min\)/.test(x.est.pergunta), { est: x.est, vp: x.vp });
+  conf('33BK B: a resposta dele continua com o mesmo 45 (não volta a 30)', x.it2 && x.it2.tipo === 'continuar' && x.it2.limite_min === 45, x.it2);
+  conf('33BK B: o do tipo fica guardado (segue vídeo, aviso de travou igual)', x.t.limiteTipo === 30 && E.ehVideo(x.t) && E.limiteTravou(x.t) === E.VIGIA.TRAVOU_VIDEO_MS, x.t.limiteTipo);
+  conf('33BK constantes ligadas (LIMITE_REAL.PREVISAO e CONTINUACAO) e PC_INSTRUCOES não cresceu', E.LIMITE_REAL.PREVISAO === true && E.LIMITE_REAL.CONTINUACAO === true && PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

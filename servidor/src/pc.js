@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -1288,6 +1288,14 @@ export class ParteDoPC {
         t.progresso = (t.progresso || []).concat('Bateu o limite de novo e o pedido diz para não perguntar: continuou sozinha (volta ' + t.voltasAuto + ' de ' + AUTO.MAX + ').').slice(-PC_MAX_LINHAS);
       } else t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min' + (t.limiteMotivo ? '' : ' do tipo') + ': continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
       continuou = true;
+      // 33BK: o PC recebe LIMITE_MAX_MIN nesta continuação; a tarefa passa a mostrar esse mesmo número (a pergunta
+      // "Acabou o tempo da tarefa (45 min)" e o estado_pc diziam números diferentes). limiteTipo guarda o do tipo.
+      if (LIMITE_REAL.CONTINUACAO && t.limite_min && t.limite_min !== LIMITE_MAX_MIN) {
+        const antes = t.limite_min;
+        if (!t.limiteTipo) t.limiteTipo = antes;
+        t.limite_min = LIMITE_MAX_MIN;
+        t.limiteMotivo = (t.limiteMotivo ? t.limiteMotivo + '; ' : '') + 'bateu ' + antes + ' min e continuou sozinha até ' + LIMITE_MAX_MIN + ' min';
+      }
     }
     // Confere de novo depois da revisão também (a entrega final revisada pode seguir "aguardando").
     const volta = continuou ? null : this.marcarVolta(t, t.estado === 'feita' && !t.rev && this.podeVoltar(t) && pareceEsperando(t.resposta));
@@ -1611,13 +1619,18 @@ export class ParteDoPC {
 
   // Quanto costuma levar uma tarefa parecida (mesmo PC, pasta e tela), pela mediana das últimas 10 que acabaram.
   previsao(t, lista) {
+    // 33BK: mesma base do limite (mediana do trabalho medido neste PC, guardada ao criar): o mesmo número do motivo.
+    if (LIMITE_REAL.PREVISAO && t.costumaMin) {
+      const falta = Math.max(1, Math.round(t.costumaMin - (Date.now() - (t.comecou || t.criado)) / 60000));
+      return { costuma_levar_min: t.costumaMin, falta_min: falta, base: 'mediana do trabalho medido neste PC' };
+    }
     const parecidas = lista.filter(x => x !== t && (x.pc || 'pc1') === (t.pc || 'pc1') && x.pasta === t.pasta &&
       this.usaTela(x) === this.usaTela(t) && ['feita', 'pergunta'].includes(x.estado) && x.atualizado > x.criado)
       .slice(-10).map(x => x.atualizado - x.criado).sort((a, b) => a - b);
     if (parecidas.length < 3) return null;
     const med = parecidas[Math.floor(parecidas.length / 2)];
     const falta = Math.max(1, Math.round((med - (Date.now() - t.criado)) / 60000));
-    return { costuma_levar_min: Math.max(1, Math.round(med / 60000)), falta_min: falta };
+    return { costuma_levar_min: Math.max(1, Math.round(med / 60000)), falta_min: falta, ...(LIMITE_REAL.PREVISAO ? { base: 'do pedido à resposta, últimas parecidas' } : {}) };
   }
 
   avisarMudanca(id, t) {
@@ -1689,7 +1702,7 @@ export class ParteDoPC {
       }
       if (t.retentou) m.retentou = 'Deu um erro passageiro e está tentando de novo sozinho (uma vez).';
       if (t.voltar) m.conferindo = 'Volta ' + t.voltar.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + ': conferindo se terminou: ' + curto(t.voltar.oque, 100);
-      if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min; falta ~' + prev.falta_min + ' min';
+      if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + '; falta ~' + prev.falta_min + ' min';
       return m;
     }
     const r = {
@@ -2024,8 +2037,10 @@ export class ParteDoPC {
       if (LIMITE_REAL.ligado) {
         try {
           const ck = chaveLimite(chaveLenta(t, this.usaTela(t)));   // 32AY: vídeo/editor também (chave "video")
-          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: tipo.limite_min, texto, lista: ck ? await this.duracoes() : [], pc: pc.id, chave: ck });
+          const durs = ck ? await this.duracoes() : [];
+          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: tipo.limite_min, texto, lista: durs, pc: pc.id, chave: ck });
           if (lr.motivo && lr.limite_min > tipo.limite_min) { t.limiteTipo = tipo.limite_min; t.limite_min = lr.limite_min; t.limiteMotivo = lr.motivo; }
+          if (LIMITE_REAL.PREVISAO && ck) { const cm = costumaReal({ lista: durs, pc: pc.id, chave: ck }); if (cm) t.costumaMin = cm; }   // 33BK: base da previsão
         } catch (e) { /* fica o do tipo */ }
       }
       const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + t.limite_min + ' min.' : null;

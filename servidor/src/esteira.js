@@ -438,7 +438,13 @@ export function costumaLevar(lista, pc, chave, agora = Date.now()) {
 // 32AY (painel: "vídeo/editor no PC do Leonardo: mediana 48 min" e tarefa nova do editor ainda com 30): o editor e o
 // vídeo são medidos com a chave "video" (ou "video:cliente"), que não é "lugar", e o limite só olhava lugar. Agora
 // VIDEO = true faz o limite do editor/vídeo usar as medições de vídeo do mesmo PC (de qualquer cliente). false = antes.
-export const LIMITE_REAL = { ligado: true, FATOR: 1.3, MIN_AMOSTRAS: 3, TETO_MIN: 45, VIDEO: true };
+// 33BK (visto ao vivo: editor com "costuma levar ≈ 48 min" no limite e "tarefas assim levam ~37 min" na previsão; e
+// limite_min 30 no estado_pc com a pergunta "Acabou o tempo da tarefa (45 min)"):
+// PREVISAO = true: a previsão usa o mesmo número do limite (mediana do trabalho medido no mesmo PC + chave, guardada na
+// tarefa ao criar); sem medição fica a antiga (do pedido à resposta) e diz de onde vem. false = antes.
+// CONTINUACAO = true: a continuação sozinha (que manda 45 ao PC) vira o limite da tarefa, então estado_pc, ver_tarefa_pc,
+// painel e a pergunta do PC mostram o mesmo N (e as próximas voltas seguem com ele). false = antes.
+export const LIMITE_REAL = { ligado: true, FATOR: 1.3, MIN_AMOSTRAS: 3, TETO_MIN: 45, VIDEO: true, PREVISAO: true, CONTINUACAO: true };
 // A chave que o limite consulta para a tarefa (null = só o tipo): lugar de verdade, ou vídeo/editor (32AY).
 export function chaveLimite(kl) {
   if (!kl) return null;
@@ -453,6 +459,17 @@ export function minutosDoPedido(texto) {
   return n > 0 && n <= 600 ? n : 0;
 }
 const p75 = arr => { const a = arr.slice().sort((x, y) => x - y); return a[Math.max(0, Math.ceil(a.length * 0.75) - 1)]; };
+// Durações (seg) medidas do mesmo PC + chave (vídeo: qualquer cliente, 32AY) nos últimos LENTAS.DIAS.
+function amostrasReal(lista, pc, chave, agora) {
+  if (!chave) return [];
+  const mesma = x => x.chave === chave || (grupoVideo(chave) && grupoVideo(x.chave));
+  return (lista || []).filter(x => x && x.pc === pc && mesma(x) && x.quando >= agora - LENTAS.DIAS * 86400e3 && x.quando <= agora && x.seg > 0).map(x => x.seg);
+}
+// 33BK: "costuma levar ≈ N min" (mediana, em min) — o mesmo número no motivo do limite e na previsão. null = poucas medições.
+export function costumaReal({ lista, pc, chave, agora = Date.now() }) {
+  const seg = amostrasReal(lista, pc, chave, agora);
+  return seg.length >= LIMITE_REAL.MIN_AMOSTRAS ? Math.max(1, Math.round(mediana(seg) / 60)) : null;
+}
 // Devolve { limite_min, motivo } (motivo null = ficou o do tipo).
 export function limiteReal({ tipo, limiteTipo, texto, lista, pc, chave, agora = Date.now() }) {
   const base = { limite_min: limiteTipo, motivo: null };
@@ -461,9 +478,8 @@ export function limiteReal({ tipo, limiteTipo, texto, lista, pc, chave, agora = 
   if (limiteTipo >= teto) return base;
   let hist = 0, med = null;
   if (chave) {
-    const mesma = x => x.chave === chave || (grupoVideo(chave) && grupoVideo(x.chave));   // 32AY: vídeo de qualquer cliente
-    const seg = (lista || []).filter(x => x && x.pc === pc && mesma(x) && x.quando >= agora - LENTAS.DIAS * 86400e3 && x.quando <= agora && x.seg > 0).map(x => x.seg);
-    if (seg.length >= LIMITE_REAL.MIN_AMOSTRAS) { hist = Math.ceil(p75(seg) / 60 * LIMITE_REAL.FATOR); med = Math.max(1, Math.round(mediana(seg) / 60)); }
+    const seg = amostrasReal(lista, pc, chave, agora);   // 32AY: vídeo de qualquer cliente
+    if (seg.length >= LIMITE_REAL.MIN_AMOSTRAS) { hist = Math.ceil(p75(seg) / 60 * LIMITE_REAL.FATOR); med = costumaReal({ lista, pc, chave, agora }); }
   }
   const n = minutosDoPedido(texto);
   const ped = n ? Math.ceil(n * LIMITE_REAL.FATOR) : 0;
@@ -1170,6 +1186,8 @@ export const PAINEL = { ligado: true, PRONTAS_MAX: 5 };
 
 function esc(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+// 33BK: o painel mostra o mesmo limite da tarefa que estado_pc/ver_tarefa_pc (o que o PC recebeu).
+const limP = t => LIMITE_REAL.CONTINUACAO && t.limite_min ? { limite_min: t.limite_min } : {};
 export async function dadosPainel(P, agora = Date.now()) {
   const pcs = await P.pcs();
   const lista = await P.tarefas();
@@ -1197,8 +1215,8 @@ export async function dadosPainel(P, agora = Date.now()) {
       // Revisor BL: com tarefa ativa (rodando, fila, pergunta) o cartão continua, para não esconder a tarefa dele.
       alheio, longe: alheio && !online && agora - visto >= PC_DONO.FORA_LONGO_MS && !minhas.some(t => ['rodando', 'fila', 'pergunta'].includes(t.estado)),   // 33BI: uma linha só no painel
       abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
-      tela: rodando.filter(t => P.usaTela(t) && !(nAbas > 0 && t.aba)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
-      arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
+      tela: rodando.filter(t => P.usaTela(t) && !(nAbas > 0 && t.aba)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado, ...limP(t) })),
+      arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado, ...limP(t) })),
       fila_tela: minhas.filter(t => t.estado === 'fila' && t.aguardando).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       perguntas: minhas.filter(t => t.estado === 'pergunta').map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.atualizado || t.criado })),
       gasto_hoje: g ? g.custo : 0, tarefas_hoje: g ? g.n : 0,
@@ -1228,7 +1246,7 @@ export function painelHtml(d) {
   const quando = ms => esc(idade(d.agora - ms));
   const novo = PAINEL.ligado;
   const itens = (arr, vazio, sufixo = '') => arr.length
-    ? '<ul>' + arr.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pedido) + ' <span class="q">há ' + quando(x.desde) + sufixo + '</span></li>').join('') + '</ul>'
+    ? '<ul>' + arr.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pedido) + ' <span class="q">há ' + quando(x.desde) + (x.limite_min ? ' · limite ' + Number(x.limite_min) + ' min' : '') + sufixo + '</span></li>').join('') + '</ul>'
     : '<p class="vazio">' + vazio + '</p>';
   const pcs = d.pcs || [];
   // 33BG: espaço livre do disco (em laranja quando está baixo).
