@@ -575,3 +575,9 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      mexe). Barra antes de mandar: tarefa que mexe e cita 2+ clientes sem `cliente`; tarefa de um cliente com nome ou
      sinal (endereço, CEP, telefone, id de conta) de outro, até `cliente_confirmado = true`. No resultado, se a resposta
      cita dado de outro cliente: `t.conferente` + aviso no celular. Desfazer: `ficha_cliente apagar` ou git revert.
+  3. Revisor (`src/revisor.js`): `tarefa_no_pc` marca `t.revisar` (automático em tarefa que mexe e fala de legenda, post,
+     anúncio, campanha, orçamento, proposta, preço, R$, cobrança, relatório, catálogo...; `revisar` true/false manda).
+     Quando volta `feita` com sessão, `revisar()` guarda a entrega (`t.rev`), deixa a tarefa `rodando` e manda à mesma
+     sessão uma revisão com as regras dele no peso `leve` (o agente não deixa pedir o Haiku). APROVADO → entrega com a
+     nota; MELHORAR → 1 correção no peso da tarefa e revisão 2; depois de 2 revisões entrega com o que falta anotado;
+     revisão que não roda → entrega como veio. Só avisa no celular no fim. Desfazer: git revert.
