@@ -62,7 +62,7 @@ Essas só mudam no código, com revisão e publicação.
 | 33BS | Revisor da noite inteira: pergunta encerrada às 7 h vai dentro do bom dia | 004e549 | `BOM_DIA.JUNTA_ENC` | Código |
 | 33BS | Revisor da noite inteira: continuação herda a entrega de antes | 004e549 | `VOLTA_PERDIDA.HERDA` | Código |
 | 33BT | Aviso de pronta/erro no celular mostra só a conclusão, sem markdown | 6d70ca5 | `AVISO_LIMPO.ligado` | Sim |
-| 33BV | Revisor: aviso limpo não trava com resposta enorme nem fica vazio | 07559af | `AVISO_LIMPO.ligado` | Sim |
+| 33BV | Revisor: aviso limpo não trava com resposta enorme nem fica vazio | ad418ed | `AVISO_LIMPO.ligado` | Sim |
 
 Também estão na lista branca (desligam sem publicar) os consertos de antes do item 41, da mesma noite:
 `VIGIA.EMPURRAO` (15), `NTFY_SEQ.ligado` (16), `RECEITAS.LIGADAS` (17), `VIGIA.PERG_ACORDADO` e `VIGIA.PC_CHEIO` (22),
