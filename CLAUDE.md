@@ -665,7 +665,15 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   32. Continuação (4dcab35): entregue e sem andamento conta como "sem passo novo" desde a entrega; fim repetido com
      mesmo gasto é ignorado. Desligar: `CONTINUACAO.ligado = false`.
   33. Testes estáveis (2774345): `hora(h)` lê o relógio uma vez; placar com Math.floor.
-  34. Revisor AI (9584982): bom dia com pergunta de dinheiro = prioridade 4; "parou" não apaga o botão na mesma volta.
-  35. Mapa com cliente (052cb5a): tarefa_no_pc confere texto + cliente; PC sem sinal nunca (visto 0) avisa e "voltou".
+  34. Revisor AI (e91fdb6): bom dia com pergunta de dinheiro = prioridade 4; "parou" não apaga o botão na mesma volta.
+  35. Mapa com cliente (6f71c5d): tarefa_no_pc confere texto + cliente; PC sem sinal nunca (visto 0) avisa e "voltou".
   36. Painel visual (6387c7f): linha por PC, esperando você, prontas hoje, mais lentas, logins, o que melhorar.
      Desligar: `PAINEL.ligado = false`.
+  37. Revisor AR (da89373): palavra fraca (campanha/anúncio) com Google/Loja Integrada/Merchant/Mercado Livre não
+     conta como Meta (`NAO_META`); painel "ainda não deu sinal".
+  38. Limite real (d125e2d): max(tipo, p75 × 1,3 com ≥3 medições, "~N min" × 1,3), teto 45; `t.limiteTipo` para
+     ehVideo. Desligar: `LIMITE_REAL.ligado = false`.
+  39. Print cobrado (d00bbd6): tela que mexeu sem print ganha 1 volta leve (`t.pediuPrint`). Desligar:
+     `PRINT_PROVA.ligado = false` ou `sem_print`.
+  40. "Deixar pra lá" (f55badb): 3º botão em pergunta de 2 opções sem dinheiro; `encerrarPergunta`. Desligar:
+     `DEIXAR.ligado = false`.
