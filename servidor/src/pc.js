@@ -39,7 +39,7 @@ const PC_AVISO_REPETIDO_MS = 10 * 60 * 1000;   // 18/12: mesmo aviso (título + 
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar } from './esteira.js';
+import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -202,6 +202,22 @@ export class ParteDoPC {
 
   usaTela(t) { return t.tela !== false; }
 
+  // 18/12 (empurrão): o vigiar() pede UMA vez à tarefa parada que mude de caminho, na mesma sessão (como o "ceder" do
+  // urgente: o PC para e o resultado "cancelada" vira continuação). Precisa da sessão; editor, vídeo, revisão, pausa,
+  // ceder, sem_empurrao e VIGIA.EMPURRAO = false ficam de fora (só o aviso, como antes).
+  podeEmpurrar(t) {
+    return VIGIA.EMPURRAO !== false && !t.sem_empurrao && !!t.sessao && !t.empurrou && t.estado === 'rodando' && !t.aguardando &&
+      t.pasta !== 'editor' && t.tipo !== 'video' && !t.rev && !t.ceder && !t.pausada && !t.cancelou;
+  }
+
+  // Só marca (o vigiar grava a lista e manda o "cancelar" ao PC).
+  marcarEmpurrao(t, agora, ultimo) {
+    const min = Math.max(1, Math.round((agora - ultimo) / 60e3));
+    t.empurrou = true; t.empurrouEm = agora; t.empurrouDe = ultimo;
+    t.empurrar = textoEmpurrao(min);
+    t.progresso = (t.progresso || []).concat('Ficou ' + min + ' min sem passo novo: pedi para parar e mudar de caminho (uma vez, na mesma sessão).').slice(-PC_MAX_LINHAS);
+  }
+
   // O que o PC recebe para começar a tarefa (1.8.0+: tela e peso, para o PC ligar o navegador e o modelo certos).
   itemNova(t) { return { tipo: 'nova', id: t.id, texto: t.texto + (t.extra || '') + (this.usaTela(t) && t.pasta !== 'editor' ? REGRAS_TELA : ''), pasta: t.pasta, criado: t.criado, tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t) }; }
 
@@ -281,11 +297,19 @@ export class ParteDoPC {
     const tem = new Set(ids);
     const fila = (await this.s.get('pcFila:' + id)) || [];
     let mudou = false;
-    const perdidas = [];
+    const perdidas = [], empurrar = [];
     for (const t of lista) {
       if ((t.pc || 'pc1') !== id || !['fila', 'rodando'].includes(t.estado) || t.aguardando) continue;
       if (tem.has(t.id)) {
         if (agora - (t.vivo || 0) > 60 * 1000) { t.vivo = agora; mudou = true; }
+        continue;
+      }
+      // 18/12 (empurrão): o PC parou a tarefa mas o resultado não chegou → continua direto na mesma sessão.
+      if (t.estado === 'rodando' && t.empurrar && t.sessao && agora - (t.empurrouEm || 0) > PC_REENTREGAR_MS) {
+        empurrar.push([t, t.empurrar]);
+        delete t.empurrar; t.estado = 'fila';
+        t.progresso = (t.progresso || []).concat('Parou o caminho travado: continua na mesma sessão por outro jeito.').slice(-PC_MAX_LINHAS);
+        mudou = true;
         continue;
       }
       if (fila.some(x => x.id === t.id && x.tipo !== 'cancelar')) continue;   // ainda vai ser entregue
@@ -313,6 +337,7 @@ export class ParteDoPC {
       }
     }
     if (mudou) await this.gravarTarefas(lista);
+    for (const [t, texto] of empurrar) await this.entregar(id, this.itemContinuar(t, texto));
     perdidas.forEach(t => this.avisarMudanca(t.id, t));
   }
 
@@ -377,7 +402,11 @@ export class ParteDoPC {
     const lista = await this.tarefas();
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
-    if (t.estado === 'cancelada' || ((t.pausada || t.ceder) && t.estado === 'rodando')) return json({ ok: true, cancelar: true });
+    if (typeof c.sessao === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(c.sessao)) t.sessao = c.sessao;   // 18/12: se o agente mandar
+    if (t.estado === 'cancelada' || ((t.pausada || t.ceder || t.empurrar) && t.estado === 'rodando')) {
+      if (c.sessao) await this.gravarTarefas(lista);
+      return json({ ok: true, cancelar: true });
+    }
     const linha = String(c.linha || '').slice(0, 300);
     t.progresso = (t.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
     if (!t.comecou) t.comecou = Date.now();   // 18/12: cronômetro (espera x trabalho)
@@ -409,6 +438,7 @@ export class ParteDoPC {
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
     const estado = ['feita', 'erro', 'pergunta', 'cancelada'].includes(c.estado) ? c.estado : 'feita';
+    const antes = t.atualizado;   // 18/12 (empurrão): a parada do empurrão não conta como passo novo
     if (t.estado !== 'cancelada') t.estado = estado;
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
     // 18/12 (conserto 4): a "cancelada" que veio da pausa automática (não foi o Leonardo) vira pergunta.
@@ -435,6 +465,17 @@ export class ParteDoPC {
         t.resposta = 'Parei para dar a vez a ' + motivo + ' e o PC não mandou como continuar de onde parei. O que já fiz continua feito. Recomeço do início? 1) Sim 2) Não';
       }
     }
+    // 18/12 (empurrão): parou porque o servidor pediu para mudar de caminho → continua na mesma sessão com o empurrão.
+    const textoEmp = t.empurrar;
+    delete t.empurrar;
+    const empurrado = !!(textoEmp && !pausou && !cedeu && estado === 'cancelada' && !t.cancelou && t.sessao);
+    if (empurrado) {
+      t.estado = 'fila';
+      t.progresso = (t.progresso || []).concat('Parou o caminho travado: continua na mesma sessão por outro jeito.').slice(-PC_MAX_LINHAS);
+    } else if (textoEmp && !pausou && !cedeu && estado === 'cancelada' && !t.cancelou) {
+      t.estado = 'pergunta';   // o PC não mandou a sessão: não dá para continuar de onde parou
+      t.resposta = 'Fiquei sem passo novo, parei para mudar de caminho e o PC não mandou como continuar de onde parei. O que já fiz continua feito. Recomeço do início? 1) Sim 2) Não';
+    }
     if (Array.isArray(c.arquivos)) t.arquivos = c.arquivos.slice(0, 20).map(x => String(x).slice(0, 300));
     delete t.item;
     t.atualizado = Date.now();
@@ -444,7 +485,7 @@ export class ParteDoPC {
     const insistir = !retentar && this.deveInsistir(t, estado, pausou || cedeu);
     // 18/12 (conserto 2): conferente no fim: a resposta traz nome ou dado de outro cliente?
     let conferente = null;
-    if (t.cliente && t.estado !== 'cancelada' && !insistir && !retentar) {
+    if (t.cliente && t.estado !== 'cancelada' && !insistir && !retentar && !empurrado) {
       const outros = deOutros(await fichas(this.s), t.resposta + '\n' + (t.arquivos || []).join('\n'), t.cliente);
       if (outros.length) { conferente = 'A resposta desta tarefa da ' + t.cliente + ' cita dado de outro cliente: ' + outros.map(o => o.cliente + ' (' + o.achou + ')').join('; ') + '. Confira se não misturou.'; t.conferente = conferente; }
     }
@@ -462,6 +503,12 @@ export class ParteDoPC {
       await this.gravarTarefas(lista);
       await this.entregar(pc.id, t.sessao ? this.itemContinuar(t, textoRetentar(t.resposta)) : this.itemNova(t));
       return json({ ok: true, retentou: true });
+    }
+    if (empurrado) {
+      t.atualizado = antes;   // o vigiar só considera "passo novo" o andamento que vier depois do empurrão
+      await this.gravarTarefas(lista);
+      await this.entregar(pc.id, this.itemContinuar(t, textoEmp));
+      return json({ ok: true, empurrou: true });
     }
     // Como a continuação por limite: fica "fila" e entregue = 0, então segura a vez da tela (não libera nem avisa).
     if (insistir) {
@@ -836,7 +883,9 @@ export class ParteDoPC {
         ...(dinheiro ? { dinheiro_em_jogo: true } : {}),
         pedido: curto(t.texto, 90), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600)
       }));
-    const travadas = lista.filter(t => t.estado === 'rodando' && !t.aguardando && agora - (t.atualizado || t.criado) >= limiteTravou(t)).map(t => ({
+    // 18/12 (empurrão): empurrada e ainda sem passo novo só entra depois de mais metade do limite.
+    const travadas = lista.filter(t => !t.aguardando && (semPassoDesdeEmpurrao(t) ? agora - t.empurrouEm >= limiteTravou(t) / 2
+      : t.estado === 'rodando' && agora - (t.atualizado || t.criado) >= limiteTravou(t))).map(t => ({
       id: t.id, pc: nomePc(t), de_onde: t.origem || null, pedido: curto(t.texto, 90), sem_passo_novo_ha: idade(agora - (t.atualizado || t.criado)),
       ultimo_passo: (t.progresso || []).slice(-1)[0] || null
     }));
@@ -1033,6 +1082,7 @@ export class ParteDoPC {
       if (a.sem_insistir === true || a.sem_insistir === 'true' || /sem_insistir/i.test(texto)) t.sem_insistir = true;   // 18/12
       if (a.sem_retentar === true || a.sem_retentar === 'true' || /sem_retentar/i.test(texto)) t.sem_retentar = true;   // 18/12
       if (a.sem_voltar === true || a.sem_voltar === 'true') t.sem_voltar = true;   // 18/12: não conferir sozinho depois
+      if (a.sem_empurrao === true || a.sem_empurrao === 'true') t.sem_empurrao = true;   // 18/12: parada só avisa (sem empurrão)
       if (this.usaTela(t) && ehUrgente(a, texto)) t.urgente = true;
       const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + tipo.limite_min + ' min.' : null;
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
@@ -1193,7 +1243,7 @@ export const PC_INSTRUCOES =
   'peso para mudar); se parar só pelo limite, continua sozinha uma vez. Junte pedidos pequenos do mesmo PC numa tarefa ' +
   'só. Se o login pedido fica em outro PC, a tarefa volta com erro: pergunte a ele e, se confirmar, mande pc_confirmado. ' +
   'AVISOS: chega aviso no celular na hora em que a tarefa acaba, dá erro, para com pergunta ou fica sem passo novo (8 min; manutenção ' +
-  '12; vídeo/editor 25); pergunta parada lembra de novo em 15 min e 2 h; com 24 h ela é encerrada (o feito fica). ' +
+  '12; vídeo/editor 25; antes o servidor pede uma vez à tarefa que mude de caminho, sem_empurrao = true desliga); pergunta parada lembra de novo em 15 min e 2 h; com 24 h ela é encerrada (o feito fica). ' +
   'CLIENTES: cada cliente é separado (regra dele). Mande cliente na tarefa que mexe em algo: a ficha (ficha_cliente) vai ' +
   'junto e o conferente barra a tarefa de um cliente que traz nome, endereço, Perfil do Google ou conta de outro ' +
   '(só mande cliente_confirmado depois que ele confirmar). ' +
@@ -1218,7 +1268,7 @@ export const PC_FERRAMENTAS = [
   { name: 'ligar_pc', description: 'Liga um PC do Leonardo ao conector com o código de 6 dígitos da janela "Ligar conector do PC".', inputSchema: { type: 'object', properties: { codigo: { type: 'string' }, apelido: { type: 'string', description: 'ex.: "PC do Leonardo"' }, principal: { type: 'boolean' }, novo: { type: 'boolean', description: 'outro PC com o mesmo nome do Windows (com o OK dele)' }, trocar: { type: 'boolean', description: 'mesmo PC, chave nova (com o OK dele)' } }, required: ['codigo'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'estado_pc', description: 'PCs ligados (online, versão, tela ocupada) e tarefas em andamento.', inputSchema: sem, annotations: { readOnlyHint: true } },
   { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC.', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, esquecer: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = usa tela/mouse/teclado/navegador; false = só arquivos/terminal (com onde = "editor" vale false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = modelo menor, gasta bem menos (ler, listar, copiar, baixar, conferir); padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = se o MESMO pedido já foi feito neste PC nas últimas 12 h, devolve aquele resultado sem rodar de novo' }, pc_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou este PC para um login que o mapa diz ser de outro' }, cliente: { type: 'string', description: 'o cliente em que a tarefa mexe (nome da ficha) ou "nenhum"; a ficha vai junto e o conferente barra dado de outro cliente' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou um dado de outro cliente nesta tarefa' }, urgente: { type: 'boolean', description: 'true = passa na frente da fila da tela e a tarefa comum que está na tela dá a vez (continua depois). Automático para pausar/desligar campanha ou anúncio; false desliga' }, sem_pausa: { type: 'boolean', description: 'true = não pausar sozinha quando repete passos (padrão: pausa com 40 seguidos sem nada novo)' }, sem_ceder: { type: 'boolean', description: 'true = não dar a vez na tela por tempo (padrão: tarefa comum com a tela há 25 min e outra esperando há 5 min dá a vez uma vez e continua depois)' }, sem_insistir: { type: 'boolean', description: 'true = aceita "não consegui" de primeira (padrão: o PC tenta mais 2 caminhos uma vez antes de entregar)' }, sem_retentar: { type: 'boolean', description: 'true = erro passageiro (rede, timeout, 429, 5xx) vira erro de primeira (padrão: tenta de novo sozinho uma vez)' }, sem_voltar: { type: 'boolean', description: 'true = não conferir de novo sozinho quando a tarefa termina "aguardando" algo de fora (padrão: confere em 10, 20 e 30 min)' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (modelo menor, máx. 2 voltas); automático em entrega para cliente ou dinheiro; false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = usa tela/mouse/teclado/navegador; false = só arquivos/terminal (com onde = "editor" vale false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = modelo menor, gasta bem menos (ler, listar, copiar, baixar, conferir); padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = se o MESMO pedido já foi feito neste PC nas últimas 12 h, devolve aquele resultado sem rodar de novo' }, pc_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou este PC para um login que o mapa diz ser de outro' }, cliente: { type: 'string', description: 'o cliente em que a tarefa mexe (nome da ficha) ou "nenhum"; a ficha vai junto e o conferente barra dado de outro cliente' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou um dado de outro cliente nesta tarefa' }, urgente: { type: 'boolean', description: 'true = passa na frente da fila da tela e a tarefa comum que está na tela dá a vez (continua depois). Automático para pausar/desligar campanha ou anúncio; false desliga' }, sem_pausa: { type: 'boolean', description: 'true = não pausar sozinha quando repete passos (padrão: pausa com 40 seguidos sem nada novo)' }, sem_ceder: { type: 'boolean', description: 'true = não dar a vez na tela por tempo (padrão: tarefa comum com a tela há 25 min e outra esperando há 5 min dá a vez uma vez e continua depois)' }, sem_insistir: { type: 'boolean', description: 'true = aceita "não consegui" de primeira (padrão: o PC tenta mais 2 caminhos uma vez antes de entregar)' }, sem_retentar: { type: 'boolean', description: 'true = erro passageiro (rede, timeout, 429, 5xx) vira erro de primeira (padrão: tenta de novo sozinho uma vez)' }, sem_empurrao: { type: 'boolean', description: 'true = parada sem passo novo só avisa (padrão: antes pede uma vez à tarefa que mude de caminho)' }, sem_voltar: { type: 'boolean', description: 'true = não conferir de novo sozinho quando a tarefa termina "aguardando" algo de fora (padrão: confere em 10, 20 e 30 min)' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (modelo menor, máx. 2 voltas); automático em entrega para cliente ou dinheiro; false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: 'ver_tarefa_pc', description: 'Estado de uma tarefa (pelo id). Rodando: espera até 45 s pelo fim e responde curto com a previsão.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, completo: { type: 'boolean', description: 'resposta e andamento inteiros' }, esperar: { type: 'boolean', description: 'false = não espera' } }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela). Diga o id OU o número da pergunta (P1, P2…).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, numero: { type: 'string', description: 'número da pergunta, ex.: "P2" (o do aviso no celular e do perguntas_pc)' }, texto: { type: 'string' } }, required: ['texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'cancelar_tarefa_pc', description: 'Para a tarefa do id dado (só a que o Leonardo pediu para parar).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },

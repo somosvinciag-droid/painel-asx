@@ -912,5 +912,83 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('religado: aí cede', (g.vez || []).some(x => x.cedeu === f.id && x.para === h.id), g);
   off = 0;
 }
+{ // 21G (18/12) empurrão: antes do aviso de "sem passo novo", pede UMA vez à tarefa (mesma sessão) que mude de caminho
+  const { VIGIA } = await import('../src/esteira.js');
+  const novoP = async () => { const P = novo(); const av = []; P.c.avisarCelular = async (texto, titulo) => { av.push(titulo + ': ' + texto); }; await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G); return [P, av]; };
+  const passo = (P, k, id, linha, sessao) => P.rota(req({ id, linha, ...(sessao ? { sessao } : {}) }, k), '/pc/andamento', U);
+  const parou = (P, k, id, sessao) => P.rota(req({ id, estado: 'cancelada', resposta: '', ...(sessao ? { sessao } : {}) }, k), '/pc/resultado', U);
+  const semPasso = av => av.filter(x => /sem passo novo/.test(x));
+  // A) com sessão: 9 min parada → empurrão, sem aviso; mais 4 min sem passo → aviso
+  { const [P, av] = await novoP(); const S = 'sessao-empurra-0001';
+    const a = await T(P, { texto: 'confere o frete na loja', pc: L, tela: true, revisar: false });
+    await poll(P, K1); await passo(P, K1, a.id, 'abrindo a loja', S);
+    off += 9 * 60e3; await poll(P, K1, { ids: [a.id] });
+    let g = await P.vigiar();
+    conf('com sessão, 9 min parada: empurrão em vez de aviso', (g.empurradas || []).includes(a.id) && !(g.travadas || []).includes(a.id) && !semPasso(av).length, { g, av });
+    const e = await F(P, 'perguntas_pc', {});
+    conf('logo depois do empurrão não aparece como travada no "esperando você"', !(e.travadas || []).some(x => x.id === a.id), e);
+    let p = await poll(P, K1, { ids: [a.id] });
+    conf('o PC recebe o pedido de parar a tarefa', p.o.tarefas.some(x => x.tipo === 'cancelar' && x.id === a.id), ids(p));
+    const r1 = await passo(P, K1, a.id, 'ainda tentando');
+    conf('andamento depois do empurrão responde cancelar', r1.o.cancelar === true, r1.o);
+    const r = await parou(P, K1, a.id, S);
+    p = await poll(P, K1, { ids: [] });
+    const it = p.o.tarefas.find(x => x.id === a.id);
+    conf('parou: continua na MESMA sessão com o texto do empurrão', r.o.empurrou && it && it.tipo === 'continuar' && it.sessao === S && /Você ficou 9 min sem passo novo/.test(it.texto) && /mude de caminho/.test(it.texto) && /outra parte da tarefa/.test(it.texto), { r: r.o, it });
+    const t = (await P.tarefas()).find(x => x.id === a.id);
+    conf('marca empurrou = true e a hora', t.empurrou === true && t.empurrouEm > 0 && !t.empurrar && t.estado === 'fila', t);
+    off += 3 * 60e3; g = await P.vigiar();
+    conf('3 min depois (menos da metade de 8): ainda sem aviso', !(g.travadas || []).includes(a.id) && !semPasso(av).length, { g, av });
+    off += 2 * 60e3; g = await P.vigiar();
+    conf('mais da metade do limite sem passo novo: aí sim avisa o Leonardo', (g.travadas || []).includes(a.id) && semPasso(av).some(x => /não adiantou/.test(x) && /tentei destravar/i.test(x)), { g, av });
+    const e2 = await F(P, 'perguntas_pc', {});
+    conf('depois disso aparece como travada no "esperando você"', (e2.travadas || []).some(x => x.id === a.id), e2);
+    g = await P.vigiar();
+    conf('o aviso não se repete', !(g.travadas || []).includes(a.id) && semPasso(av).length === 1, { g, av });
+    off = 0; }
+  // B) passo novo depois do empurrão → nada; parada nova mais tarde → só aviso (empurrão é uma vez só)
+  { const [P, av] = await novoP(); const S = 'sessao-empurra-0002';
+    const b = await T(P, { texto: 'confere o estoque na loja', pc: L, tela: true, revisar: false });
+    await poll(P, K1); await passo(P, K1, b.id, 'abrindo', S);
+    off += 9 * 60e3; let g = await P.vigiar();
+    await poll(P, K1, { ids: [b.id] }); await parou(P, K1, b.id, S); await poll(P, K1, { ids: [] });
+    await passo(P, K1, b.id, 'outro caminho: pelo menu de estoque');
+    off += 5 * 60e3; g = await P.vigiar();
+    conf('passo novo depois do empurrão: nada (sem aviso)', !(g.travadas || []).includes(b.id) && !(g.empurradas || []).length && !semPasso(av).length && (await ver(P, b.id)).estado === 'rodando', { g, av });
+    off += 4 * 60e3; g = await P.vigiar();
+    conf('parou de novo: só aviso (o empurrão é uma vez só)', (g.travadas || []).includes(b.id) && !(g.empurradas || []).length && semPasso(av).length === 1 && !/não adiantou/.test(semPasso(av)[0]), { g, av });
+    off = 0; }
+  // C) sem sessão → aviso direto; D) editor → aviso direto como hoje; E) sem_empurrao e VIGIA.EMPURRAO = false
+  { const [P, av] = await novoP();
+    const c = await T(P, { texto: 'confere o post no perfil', pc: L, tela: true, revisar: false });
+    await poll(P, K1); await passo(P, K1, c.id, 'abrindo');
+    const d = await T(P, { texto: 'edita o video da loja', pc: G, onde: 'editor' });
+    await poll(P, K2); await passo(P, K2, d.id, 'cortando', 'sessao-empurra-0003');
+    off += 9 * 60e3; let g = await P.vigiar(); let p = await poll(P, K1, { ids: [c.id] });
+    conf('sem sessão: aviso direto, sem empurrão', (g.travadas || []).includes(c.id) && !(g.empurradas || []).length && !p.o.tarefas.some(x => x.tipo === 'cancelar'), { g, p: ids(p) });
+    off += 17 * 60e3; g = await P.vigiar(); p = await poll(P, K2, { ids: [d.id] });
+    conf('editor: aviso direto em 25 min como hoje', (g.travadas || []).includes(d.id) && !(g.empurradas || []).length && !p.o.tarefas.some(x => x.tipo === 'cancelar'), { g, p: ids(p) });
+    off = 0; }
+  { const [P] = await novoP();
+    const e = await T(P, { texto: 'confere o frete 2', pc: L, tela: true, revisar: false, sem_empurrao: true });
+    await poll(P, K1); await passo(P, K1, e.id, 'abrindo', 'sessao-empurra-0004');
+    off += 9 * 60e3; let g = await P.vigiar();
+    conf('sem_empurrao = true: só aviso', (g.travadas || []).includes(e.id) && !(g.empurradas || []).length, g);
+    off = 0;
+    const f = await T(P, { texto: 'confere o frete 3', pc: G, tela: true, revisar: false });
+    await poll(P, K2); await passo(P, K2, f.id, 'abrindo', 'sessao-empurra-0005');
+    VIGIA.EMPURRAO = false; off += 9 * 60e3; g = await P.vigiar(); VIGIA.EMPURRAO = true;
+    conf('VIGIA.EMPURRAO = false: só aviso', (g.travadas || []).includes(f.id) && !(g.empurradas || []).length, g);
+    off = 0; }
+  // F) plano B: o PC parou a tarefa mas o resultado se perdeu → continua direto na mesma sessão
+  { const [P] = await novoP(); const S = 'sessao-empurra-0006';
+    const h = await T(P, { texto: 'confere o frete 4', pc: L, tela: true, revisar: false });
+    await poll(P, K1); await passo(P, K1, h.id, 'abrindo', S);
+    off += 9 * 60e3; await P.vigiar(); await poll(P, K1, { ids: [h.id] });
+    off += 2 * 60e3; const p = await poll(P, K1, { ids: [] });
+    const it = p.o.tarefas.find(x => x.id === h.id);
+    conf('resultado perdido depois do empurrão: continua na mesma sessão (não vira erro)', it && it.tipo === 'continuar' && it.sessao === S && /mude de caminho/.test(it.texto) && (await ver(P, h.id)).estado !== 'erro', ids(p));
+    off = 0; }
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

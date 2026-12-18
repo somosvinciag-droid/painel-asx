@@ -141,7 +141,20 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // 18/12 (vez justa): tarefa comum que segura a tela do PC há mais de 25 min, com outra de tela esperando há mais de
   // 5 min, dá a vez UMA vez (mesmo caminho do urgente) e continua sozinha depois. VEZ_JUSTA_MS = 0 desliga tudo;
   // sem_ceder = true na tarefa desliga só para ela. Editor/vídeo, manutenção, urgente e revisão nunca cedem.
-  VEZ_JUSTA_MS: 25 * 60e3, VEZ_ESPERA_MS: 5 * 60e3 };
+  VEZ_JUSTA_MS: 25 * 60e3, VEZ_ESPERA_MS: 5 * 60e3,
+  // 18/12 (empurrão): antes do aviso de "sem passo novo", o servidor pede UMA vez à própria tarefa (mesma sessão) que
+  // pare e mude de caminho. Só avisa o Leonardo se, depois de mais metade do limite, ainda não houver passo novo.
+  // Sem sessão, editor e vídeo: só o aviso, como antes. Desligar: EMPURRAO = false (ou sem_empurrao = true na tarefa).
+  EMPURRAO: true };
+
+export function textoEmpurrao(min) {
+  return 'Você ficou ' + min + ' min sem passo novo. Pare o que está tentando, mude de caminho (outro botão, outra página, outro jeito) e siga. ' +
+    'Se esperava algo carregar, faça outra parte da tarefa enquanto isso.';
+}
+// Empurrada e ainda sem passo novo desde o empurrão (rodando com o "pare" pendente, ou na fila com a continuação entregue).
+export function semPassoDesdeEmpurrao(t) {
+  return !!t.empurrouEm && (t.atualizado || 0) <= t.empurrouEm && ['rodando', 'fila'].includes(t.estado);
+}
 
 // 18/12: a resposta diz que ficou esperando algo de fora (análise, upload, processamento, render, código por e-mail)?
 // "aguardando sua resposta" é pergunta ao Leonardo (estado pergunta), não espera de fora: sai antes de conferir.
@@ -269,22 +282,43 @@ export async function vigiar(P, agora = Date.now()) {
   if (mudouLista) await P.gravarTarefas(lista);
 
   // 1b) 18/12: tarefa rodando sem passo novo (travada ou num comando que não acaba) → aviso na hora, uma vez por parada.
+  // 18/12 (empurrão): antes do aviso, se dá, pede UMA vez à própria tarefa que mude de caminho (P.empurrar); o aviso
+  // só sai se, depois de mais metade do limite, ainda não houver passo novo.
   v.trav = v.trav || {};
-  const travadas = [];
+  const travadas = [], empurradas = [];
   const rodandoIds = new Set();
   for (const t of lista) {
-    if (t.estado !== 'rodando' || t.aguardando) continue;
+    const esperaEmp = semPassoDesdeEmpurrao(t);
+    if ((t.estado !== 'rodando' && !esperaEmp) || t.aguardando) continue;
     rodandoIds.add(t.id);
     const ultimo = t.atualizado || t.criado || agora;
-    if (agora - ultimo < limiteTravou(t) || v.trav[t.id] === ultimo) continue;
+    const lim = limiteTravou(t);
+    if (esperaEmp) {
+      const marca = 'e' + t.empurrouEm;
+      if (agora - t.empurrouEm < lim / 2 || v.trav[t.id] === marca) continue;
+      v.trav[t.id] = marca;
+      travadas.push(t);
+      continue;
+    }
+    if (agora - ultimo < lim || v.trav[t.id] === ultimo) continue;
     v.trav[t.id] = ultimo;
+    if (P.podeEmpurrar && P.podeEmpurrar(t)) { P.marcarEmpurrao(t, agora, ultimo); empurradas.push(t); continue; }
     travadas.push(t);
   }
   for (const id of Object.keys(v.trav)) if (!rodandoIds.has(id)) delete v.trav[id];
+  if (empurradas.length) {
+    feito.empurradas = empurradas.map(t => t.id);
+    await P.gravarTarefas(lista);
+    for (const t of empurradas) await P.entregar(t.pc || 'pc1', { tipo: 'cancelar', id: t.id, criado: Date.now(), empurrao: true });
+  }
   if (travadas.length) {
     feito.travadas = travadas.map(t => t.id);
+    const desde = t => t.empurrouEm && semPassoDesdeEmpurrao(t) ? (t.empurrouDe || t.empurrouEm) : (t.atualizado || t.criado);
+    const tentou = travadas.some(semPassoDesdeEmpurrao);
     avisos.push({ titulo: travadas.length === 1 ? 'Tarefa sem passo novo' : travadas.length + ' tarefas sem passo novo',
-      texto: travadas.map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', parada há ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')').join('\n') +
+      texto: travadas.map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', parada há ' + idade(agora - desde(t)) + ', id ' + t.id + ')' +
+        (semPassoDesdeEmpurrao(t) ? ' — pedi para mudar de caminho e não adiantou' : '')).join('\n') +
+        (tentou ? '\nJá tentei destravar sozinho uma vez.' : '') +
         '\nPode estar travada ou num comando longo. Se continuar assim, o tempo da tarefa acaba e ela para sozinha.' });
   }
 
