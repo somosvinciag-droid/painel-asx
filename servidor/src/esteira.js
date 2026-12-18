@@ -33,6 +33,8 @@ export function semNegacoes(t) {
 
 // Devolve { tipo, limite_min, peso, sem_opus, ajuste } a partir do pedido e dos campos que a conversa mandou.
 // Pedido que só lê (sem ação): vale também para tarefa sem tela.
+// 31AP: o pedido manda mexer em algo (as mesmas palavras de ação do classificar; o que vem depois de "não" não conta).
+export function pedeAcao(texto) { return ACAO.test(semNegacoes(semAcento(String(texto || '')))); }
 export function soLeitura(texto) { const t = semNegacoes(semAcento(String(texto || ''))); return LEITURA.test(t) && !ACAO.test(t); }
 
 export function classificar({ texto, pasta, tela, peso, pesoDado }) {

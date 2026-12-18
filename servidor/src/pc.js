@@ -59,7 +59,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -99,6 +99,18 @@ export function negativoSemProva(resposta) {
 }
 const TEXTO_CONFERIR = 'Antes de concluir, confira de outros 2 jeitos (outra busca, outra tela, recarregar) e diga onde olhou; se confirmar, ' +
   'mande print como prova. Não publique, apague, pague, envie nem troque nada. Seja direto.';
+// 31AP (18/12, "confirme pra mim com print"): tarefa de tela que mexeu em algo e voltou feita sem citar print/captura
+// nem .png/.jpg → UMA continuação leve pedindo o print (sem mudar nada). Desligar: PRINT_PROVA.ligado = false;
+// sem_print = true na tarefa também.
+export const PRINT_PROVA = { ligado: true, LIMITE_MIN: 8 };
+const TEXTO_PRINT = 'Tire um print da tela que mostra o resultado (sem mudar nada) e diga onde salvou. Seja direto.';
+const TEM_PRINT = /\bprints?\b|\bprintei\b|captura|screenshot|\.(png|jpe?g)\b/;
+const MEXEU = /\b(mudei|alterei|configurei|criei|subi|publiquei|pausei|ativei|desativei|editei|salvei|troquei|cadastrei|agendei|preenchi|apaguei|exclui|instalei|atualizei|ajustei|renomeei|removi|adicionei)\b/;
+const NAO_MUDOU = /\bnao (mudei|alterei|mexi|troquei|editei|salvei|publiquei|fiz|precisei mudar|foi preciso mudar)( em)? nada|\bnada (foi |precisou ser )?(mudado|alterado|mexido|editado)|\bsem (mudar|alterar|mexer)( em)? nada|\bnenhuma (mudanca|alteracao)|\bja esta(va)? (assim|certo|configurad|ativ|pausad|publicad)/;
+export function semPrintDoQueMexeu(resposta, arquivos) {
+  const r = semAcento(resposta);
+  return !TEM_PRINT.test(r + '\n' + semAcento((arquivos || []).join('\n'))) && !NAO_MUDOU.test(r);
+}
 // Revisor V (V1): em pergunta, insistir SÓ quando é "onde está / qual pasta / qual arquivo / qual link / em que lugar";
 // nunca em pergunta que pede licença para mexer, com opções Sim/Não, nem em tarefa urgente.
 const PERG_ONDE = /\bonde (esta|estao|fica|ficam|ele|ela|eles|elas|encontro|acho|salv|guard)|\b(qual|quais|em qual|em que|que) (a |o )?(pasta|pastas|arquivo|arquivos|link|links|lugar|caminho|diretorio)\b|\bem que lugar\b/;
@@ -1046,6 +1058,15 @@ export class ParteDoPC {
       await this.entregar(pc.id, this.itemContinuar(t, TEXTO_CONFERIR));
       return json({ ok: true, conferindo: true });
     }
+    // 31AP: mexeu na tela e não mandou print → pede o print UMA vez (peso leve, sem mudar nada), antes da revisão.
+    if (this.devePrint(t, estado, pausou || cedeu || empurrado)) {
+      t.pediuPrint = Date.now();
+      t.estado = 'fila';
+      t.progresso = (t.progresso || []).concat('Mexeu na tela e não mandou print: pedi o print do resultado (uma vez só).').slice(-PC_MAX_LINHAS);
+      await this.gravarTarefas(lista);
+      await this.entregar(pc.id, { ...this.itemContinuar(t, TEXTO_PRINT, PRINT_PROVA.LIMITE_MIN), peso: 'leve' });
+      return json({ ok: true, pedindo_print: true });
+    }
     // 18/12: entregou "aguardando" algo de fora (e ainda há volta): a revisão fica para a entrega final.
     const espera = t.estado === 'feita' && !t.rev && this.podeVoltar(t) && pareceEsperando(t.resposta);
     const aindaVolta = espera && (!t.voltar || t.voltar.vezes < VIGIA.VOLTAR_MIN.length);
@@ -1147,6 +1168,18 @@ export class ParteDoPC {
     if (t.tipo === 'arquivos' && /\blist(a|e|ar|em|agem)\b/.test(semAcento(t.texto))) return false;
     if (DO_LEONARDO.test(semAcento(t.resposta)) || (pareceEsperando(t.resposta) && this.podeVoltar(t))) return false;
     return negativoSemProva(t.resposta);
+  }
+
+  // 31AP: print cobrado só em feita de tela (tipo "tela", não editor/vídeo/manutenção/arquivo/só leitura) que mexeu em
+  // algo, com sessão, 1 vez; nunca depois do insistir/conferir negativo, na revisão, espera de fora, parada do Leonardo,
+  // com sem_print, ou quando a resposta diz que não mudou nada.
+  devePrint(t, estado, parouSozinha) {
+    if (!PRINT_PROVA.ligado || estado !== 'feita' || t.estado !== 'feita') return false;
+    if (parouSozinha || t.rev || t.cancelou || t.insistiu || t.conferiuNegativo || t.pediuPrint || !t.sessao || t.sem_print) return false;
+    if (!this.usaTela(t) || t.tipo !== 'tela' || t.pasta === 'editor' || soLeitura(t.texto)) return false;
+    if (!pedeAcao(t.texto) && !MEXEU.test(semAcento(t.resposta))) return false;
+    if (DO_LEONARDO.test(semAcento(t.resposta)) || (pareceEsperando(t.resposta) && this.podeVoltar(t))) return false;
+    return semPrintDoQueMexeu(t.resposta, t.arquivos);
   }
 
   // 18/12: retentar só erro que parece passageiro, 1 vez; nunca em pausa/cedeu/revisor/cancelada, urgente que já
@@ -1735,6 +1768,7 @@ export class ParteDoPC {
       if (a.sem_insistir === true || a.sem_insistir === 'true' || /sem_insistir/i.test(texto)) t.sem_insistir = true;   // 18/12
       if (a.sem_retentar === true || a.sem_retentar === 'true' || /sem_retentar/i.test(texto)) t.sem_retentar = true;   // 18/12
       if (a.sem_conferir === true || a.sem_conferir === 'true' || /sem_conferir/i.test(texto)) t.sem_conferir = true;   // 28Z
+      if (a.sem_print === true || a.sem_print === 'true' || /sem_print/i.test(texto)) t.sem_print = true;   // 31AP
       if (a.sem_voltar === true || a.sem_voltar === 'true') t.sem_voltar = true;   // 18/12: não conferir sozinho depois
       if (a.sem_empurrao === true || a.sem_empurrao === 'true') t.sem_empurrao = true;   // 18/12: parada só avisa (sem empurrão)
       if (this.usaTela(t) && ehUrgente(a, texto)) t.urgente = true;

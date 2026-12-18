@@ -539,7 +539,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
 }
 { // 15 urgente (reclamação 19)
   const P = await setup();
-  const a = await T(P, { texto: 'edita a planilha de preços no navegador', pc: L, tela: true, revisar: false });
+  const a = await T(P, { texto: 'edita a planilha de preços no navegador', pc: L, tela: true, revisar: false, sem_print: true });
   await poll(P, K1); await and(P, K1, a.id);
   const b = await T(P, { texto: 'confere o post do Instagram', pc: L, tela: true });
   conf('comum com tela ocupada: espera', b.esperando_tela || /espera na fila/.test(b.aviso || ''), b);
@@ -858,7 +858,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
   await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
   const S = 'sessao-vez-0001';
-  const a = await T(P, { texto: 'edita a planilha de preços no navegador', pc: L, tela: true, revisar: false });
+  const a = await T(P, { texto: 'edita a planilha de preços no navegador', pc: L, tela: true, revisar: false, sem_print: true });
   await poll(P, K1); await and(P, K1, a.id);
   off += 20 * 60e3; await and(P, K1, a.id);
   const b = await T(P, { texto: 'confere o post do Instagram no perfil', pc: L, tela: true, revisar: false });
@@ -1361,7 +1361,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   { // bug 2: receitas só com cliente real; não levam o pedido; nada de nome de outro cliente
     const [P] = await setupR();
     await F(P, 'ficha_cliente', { cliente: 'Herbomel', texto: 'Mel e própolis' });
-    const a = await T(P, { texto: 'No Meta, pause a campanha da Labevic Lingerie', pc: L, tela: true, revisar: false, pc_confirmado: true });
+    const a = await T(P, { texto: 'No Meta, pause a campanha da Labevic Lingerie', pc: L, tela: true, revisar: false, pc_confirmado: true, sem_print: true });
     await pollO(P, K1); await passo(P, K1, a.id, 'abrindo');
     await fimR(P, K1, a.id, 'feita', 'Pausei.\nCOMO FIZ: Gerenciador > conta Labevic Lingerie > Campanhas > Vendas Labevic > pausar', { sessao: 'sessao-r4-00001' });
     const b = await T(P, { texto: 'No Meta, crie a campanha de leads da Atlas', pc: L, tela: true, revisar: false, pc_confirmado: true });
@@ -3093,6 +3093,60 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   E.LIMITE_REAL.ligado = true;
   conf('31AO PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = base;
+}
+{ // 31AP (18/12) print cobrado: tarefa de tela que mexeu e voltou feita sem print → UMA continuação leve pedindo o print
+  const { PRINT_PROVA, semPrintDoQueMexeu, PC_INSTRUCOES } = await import('../src/pc.js');
+  const S = 'sessao-ap-000001';
+  const fimP = (P, id, resposta, extra = { sessao: S }) => P.rota(req({ id, estado: 'feita', resposta, ...extra }, K1), '/pc/resultado', U);
+  async function rodar(pedido, resposta, extraT = {}, extraR) {
+    const P = await setup();
+    const a = await T(P, { texto: pedido, pc: L, tela: true, revisar: false, ...extraT });
+    await poll(P, K1);
+    const r = await fimP(P, a.id, resposta, extraR);
+    const itens = (await poll(P, K1, { ids: [] })).o.tarefas || [];
+    return { P, a, r: r.o, t: (await P.tarefas()).find(x => x.id === a.id), it: itens.find(i => i.id === a.id) };
+  }
+  conf('31AP ligado por constante', PRINT_PROVA.ligado === true);
+  conf('31AP sinal: sem print = cobra; "print salvo em", .png, "não mudei nada" = não cobra',
+    semPrintDoQueMexeu('Pronto, pausei a campanha.') && !semPrintDoQueMexeu('Pausei. Print salvo em C:\\tarefas\\x\\resultado.png') &&
+    !semPrintDoQueMexeu('Pausei.', ['C:\\tarefas\\x\\tela.jpg']) && !semPrintDoQueMexeu('Já estava pausada, não mudei nada.'));
+  { const x = await rodar('No Meta, pause a campanha de teste', 'Pronto, pausei a campanha.');
+    conf('31AP mexeu sem print: volta UMA vez na mesma sessão, peso leve, sem mudar nada',
+      x.r.pedindo_print && x.t.estado === 'fila' && x.t.pediuPrint && x.it && x.it.tipo === 'continuar' && x.it.sessao === S && x.it.peso === 'leve' &&
+      /^Tire um print da tela que mostra o resultado \(sem mudar nada\) e diga onde salvou\./.test(x.it.texto), { r: x.r, t: x.t.estado, it: x.it });
+    const r2 = await fimP(x.P, x.a.id, 'Feito.');
+    const v = await ver(x.P, x.a.id);
+    conf('31AP segunda resposta sem print: vira feita (não cobra de novo)', !r2.o.pedindo_print && v.estado === 'feita', { r: r2.o, v: v.estado }); }
+  { const x = await rodar('No Meta, pause a campanha de teste', 'Pausei. Print salvo em C:\\tarefas\\ap\\pausada.png');
+    conf('31AP com "print salvo em ...": entrega direto', !x.r.pedindo_print && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('No Meta, pause a campanha de teste', 'Pausei.', {}, { sessao: S, arquivos: ['C:\\tarefas\\ap\\tela.jpg'] });
+    conf('31AP com .jpg nos arquivos: entrega direto', !x.r.pedindo_print && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('Veja quanto a campanha gastou hoje no Meta', 'Gastou R$ 20,00.');
+    conf('31AP só leitura: entrega direto', !x.r.pedindo_print && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('No Meta, pause a campanha de teste', 'A campanha já estava pausada, não mudei nada.');
+    conf('31AP "não mudei nada": entrega direto', !x.r.pedindo_print && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('No Meta, pause a campanha de teste', 'Pausei.', { sem_print: true });
+    conf('31AP sem_print = true desliga', !x.r.pedindo_print && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('No Meta, pause a campanha de teste', 'Pausei.', {}, {});
+    conf('31AP sem sessão: entrega direto', !x.r.pedindo_print && x.t.estado === 'feita', x.r); }
+  { const x = await rodar('Mude o nome da pasta x', 'Mudei o nome.', { tela: false });
+    conf('31AP tarefa de arquivo: entrega direto', !x.r.pedindo_print && x.t.estado === 'feita', x.r); }
+  { const P = await setup();
+    const e = await T(P, { texto: 'corta o video e salva', pc: L, onde: 'editor' });
+    await poll(P, K1);
+    const r = await fimP(P, e.id, 'Cortei e salvei.');
+    conf('31AP editor: entrega direto', !r.o.pedindo_print && (await ver(P, e.id)).estado === 'feita', r.o); }
+  { const x = await rodar('No Meta, ative a campanha de teste', 'Não encontrei a campanha.');
+    const r2 = await fimP(x.P, x.a.id, 'Achei pela busca e ativei a campanha.');
+    conf('31AP depois do insistir: não cobra print (uma volta só)', x.r.insistiu && !r2.o.pedindo_print && (await ver(x.P, x.a.id)).estado === 'feita', { r: x.r, r2: r2.o }); }
+  { const x = await rodar('No Meta, ative a campanha de teste', 'A conta de anúncios está restrita.');
+    const r2 = await fimP(x.P, x.a.id, 'Recarreguei: a conta está ok e ativei a campanha.');
+    conf('31AP depois do conferir negativo: não cobra print (uma volta só)', x.r.conferindo && !r2.o.pedindo_print && (await ver(x.P, x.a.id)).estado === 'feita', { r: x.r, r2: r2.o }); }
+  { PRINT_PROVA.ligado = false;
+    const x = await rodar('No Meta, pause a campanha de teste', 'Pronto, pausei a campanha.');
+    PRINT_PROVA.ligado = true;
+    conf('31AP PRINT_PROVA.ligado = false: igual a antes', !x.r.pedindo_print && x.t.estado === 'feita' && !x.t.pediuPrint, x.r); }
+  conf('31AP PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
