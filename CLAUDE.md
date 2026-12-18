@@ -658,3 +658,10 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      vaga de aba. Desligar: `ABAS.ligado = false`.
   29. Botão "Mandar p/ outro PC" (eb6dfdf): tarefa da fila parada (PC fora 5 min, espera 15 min) com o outro PC
      livre ganha botão; o toque move como pc_confirmado. Nunca sozinho. Desligar: `OUTRO_PC.ligado = false`.
+  30. Revisor AD (681ddff): rotina ("não tem pedidos novos") não confere; botão absorve avisos de PC cheio/fora do
+     ar; cliente entra no conferirMapa ao mudar de PC; aba segue a tarefa movida.
+  31. Bom dia às 7 h (a6a040a): um aviso só com prontas/erros da noite por PC, gasto guardado e perguntas.
+     Desligar: `BOM_DIA.ligado = false`.
+  32. Continuação (4dcab35): entregue e sem andamento conta como "sem passo novo" desde a entrega; fim repetido com
+     mesmo gasto é ignorado. Desligar: `CONTINUACAO.ligado = false`.
+  33. Testes estáveis (2774345): `hora(h)` lê o relógio uma vez; placar com Math.floor.
