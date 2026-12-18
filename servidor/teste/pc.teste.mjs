@@ -3526,8 +3526,6 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('32AU fila de 7: no minuto do botão saem 2 botões + 1 "PC cheio" (antes 5 botões)', m7.length === 3 && botoes(m7).length === 2 && cheio7 && hm(cheio7.em) === hm(b7[0].em) && /5 esperando/.test(cheio7.texto), m7.map(a => a.titulo));
   // Revisor AW: a hora fecha no relógio do vigiar; o "em" do aviso leva uns ms de relógio de verdade (folga de 5 s).
   conf('32AU fila de 7: no máximo 2 botões por hora do mesmo PC', b7.every(a => b7.filter(b => Math.abs(b.em - a.em) < 60 * MIN - 5000).length <= 2), b7.map(a => E.horaMin(a.em)));
-}
-  conf('32AU fila de 7: no máximo 2 botões por hora do mesmo PC', b7.every(a => b7.filter(b => Math.abs(Math.floor(b.em / MIN) - Math.floor(a.em / MIN)) < 60).length <= 2), b7.map(a => E.horaMin(a.em)));
   E.OUTRO_PC.MAX_POR_PC = 0;
   const r0 = await dia(7, 140);
   E.OUTRO_PC.MAX_POR_PC = 2;
@@ -3921,7 +3919,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     SEM_PERGUNTAR.ligado = true;
     conf('33AX desligado (SEM_PERGUNTAR.ligado = false): 2ª vira pergunta como antes', !r2.continuou && t.estado === 'pergunta' && !t.sem_perguntar, { r2, e: t.estado }); }
   conf('33AX PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
-=======
+}
 { // 32AZ (18/12) madrugada em silêncio: das 23 h às 7 h o aviso comum sai com prioridade 2 (fica na lista, não toca).
   // Tocam normal: pergunta/erro com dinheiro, tarefa urgente (pausar campanha), { urgente: true } e tarefa criada há menos
   // de 30 min (critério: t.criado; ele mandou e está acordado esperando). Desligar: SILENCIO.ligado = false.
