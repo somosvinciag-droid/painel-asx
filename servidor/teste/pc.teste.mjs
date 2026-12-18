@@ -3839,5 +3839,76 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('32AY C chaveLimite: lugar vale, vídeo vale, tela solta não', E.chaveLimite({ chave: 'meta:x', lugar: true }) === 'meta:x' && E.chaveLimite({ chave: 'video:x', lugar: false }) === 'video:x' && E.chaveLimite({ chave: 'tela', lugar: false }) === null, 0);
   off = 0;
 }
+{ // 33AX (18/12) tarefa do editor "o Leonardo está dormindo, não pergunte nada" bateu o limite 2x e ficou parada em "Continuo?"
+  const { SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, resumoProblemas } = await import('../src/esteira.js');
+  const { AUTO, PC_INSTRUCOES } = await import('../src/pc.js');
+  const S = 'sessao-ax-000001';
+  const PERG = 'Acabou o tempo da tarefa (30 min). O que já fiz continua feito. Estava removendo o silêncio do vídeo. Continuo de onde parei? 1) Sim 2) Não';
+  const fim = (P, id, resposta = PERG, extra = {}) => P.rota(req({ id, estado: 'pergunta', resposta, sessao: S, limite_tipo: true, ...extra }, K1), '/pc/resultado', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const itemDe = async (P, id) => ((await poll(P, K1, { ids: [] })).o.tarefas || []).find(i => i.id === id);
+  async function nova(a) {
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push(titulo + ': ' + texto); };
+    const x = await T(P, { pc: L, tela: false, ...a });
+    await poll(P, K1);
+    return { P, a: x, av };
+  }
+  conf('33AX ligado por constante; frases com e sem acento', SEM_PERGUNTAR.ligado === true && pedeSemPerguntar('o Leonardo está dormindo, não pergunte nada') &&
+    pedeSemPerguntar('nao pergunte') && pedeSemPerguntar('faça sem perguntar') && pedeSemPerguntar('Não me pergunte nada') && pedeSemPerguntar('ele esta dormindo') &&
+    !pedeSemPerguntar('Edite o vídeo do mel e me pergunte se tiver dúvida'));
+  conf('33AX só "Continuo? Sim/Não" passa; dinheiro, publicar, mensagem, outra escolha e outra pergunta não', soContinuar(PERG) &&
+    soContinuar('Bati o limite. Continuo?\n1) Sim, continuo\n2) Não, paro aqui') && !soContinuar('Bati o limite. A campanha está gastando R$ 30 por dia. Continuo? 1) Sim 2) Não') &&
+    !soContinuar('Bati o limite. Falta publicar o vídeo. Continuo? 1) Sim 2) Não') && !soContinuar('Bati o limite. Continuo e mando a mensagem ao cliente? 1) Sim 2) Não') &&
+    !soContinuar('Bati o limite. Continuo? 1) Sim 2) Recomeçar do zero') && !soContinuar('Bati o limite. Onde salvo o vídeo? Continuo? 1) Sim 2) Não') &&
+    !soContinuar('Bati o limite. Continuo e apago os brutos? 1) Sim 2) Não'));
+  // O caso real: editor, "não pergunte", limite 4 vezes.
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor (o Leonardo está dormindo, não pergunte nada; teste tudo)', onde: 'editor' });
+    const t0 = await tarefa(x.P, x.a.id);
+    const r1 = (await fim(x.P, x.a.id)).o; const q1 = await itemDe(x.P, x.a.id);
+    const r2 = (await fim(x.P, x.a.id)).o; const q2 = await itemDe(x.P, x.a.id); const t2 = await tarefa(x.P, x.a.id);
+    const r3 = (await fim(x.P, x.a.id)).o; const q3 = await itemDe(x.P, x.a.id); const t3 = await tarefa(x.P, x.a.id);
+    const n = x.av.length;
+    const r4 = (await fim(x.P, x.a.id)).o; const q4 = await itemDe(x.P, x.a.id); const t4 = await tarefa(x.P, x.a.id);
+    const v = await ver(x.P, x.a.id);
+    conf('33AX pedido com "não pergunte" marca a tarefa (editor, 30 min)', t0.sem_perguntar === true && t0.pasta === 'editor' && t0.limite_min < 45, { s: t0.sem_perguntar, l: t0.limite_min });
+    conf('33AX 1º limite: continua como sempre (uma vez)', r1.continuou && !r1.sem_perguntar && q1 && q1.tipo === 'continuar' && q1.sessao === S, { r1, q1 });
+    conf('33AX 2º e 3º limite: continuam sozinhos sem virar pergunta, mesma sessão, contando no teto', r2.continuou && r2.sem_perguntar && r3.continuou && r3.sem_perguntar &&
+      q2 && q2.tipo === 'continuar' && q3 && q3.tipo === 'continuar' && q3.sessao === S && t2.estado === 'fila' && t3.estado === 'fila' && t3.voltasAuto === 3 && t3.semPerguntar === 2 &&
+      t3.progresso.some(l => /pedido diz para não perguntar: continuou sozinha \(volta 3 de 3\)/.test(l)), { r2, r3, e: t3.estado, n: t3.voltasAuto });
+    conf('33AX nenhum aviso de pergunta enquanto continua sozinha', !x.av.slice(0, n).some(a => /pergunta/i.test(a)), x.av);
+    conf('33AX 4º limite (teto AUTO.MAX): vira a pergunta normal com a nota do teto', AUTO.MAX === 3 && !r4.continuou && !q4 && t4.estado === 'pergunta' && t4.resposta === PERG &&
+      t4.tetoAuto && t4.tetoAuto.barrou.includes('limite') && /Parei de tentar sozinho depois de 3 voltas/.test(x.av.at(-1) || ''), { r4, e: t4.estado, av: x.av.slice(n) });
+    conf('33AX ver_tarefa_pc mostra quantas vezes continuou sem perguntar', v.sem_perguntar === 2 && v.voltas_auto === 3, { s: v.sem_perguntar, va: v.voltas_auto });
+    const res = resumoProblemas((await x.P.s.get('pcProblemas')) || []);
+    conf('33AX o que melhorar conta "continuaram sozinhas (pedido sem perguntar)"', res.some(y => y.tipo === 'sem_perguntar' && /continuaram sozinhas/.test(y.texto)), res); }
+  // Pedido sem a frase: igual a hoje (1ª continua, 2ª pergunta).
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    const r1 = (await fim(x.P, x.a.id)).o; await itemDe(x.P, x.a.id);
+    const r2 = (await fim(x.P, x.a.id)).o; const t = await tarefa(x.P, x.a.id);
+    conf('33AX sem a frase: 1ª continua, 2ª vira pergunta (igual a antes)', !t.sem_perguntar && r1.continuou && !r2.continuou && t.estado === 'pergunta' && !t.semPerguntar, { r1, r2, e: t.estado }); }
+  // Pergunta com dinheiro nunca é pulada, mesmo com "não pergunte".
+  { const x = await nova({ texto: 'Termine o relatório do Meta (estou dormindo, não pergunte nada)' });
+    await fim(x.P, x.a.id); await itemDe(x.P, x.a.id);
+    const perg = 'Bati o limite. A campanha está ativa e gastando R$ 40 por dia. Continuo? 1) Sim 2) Não';
+    const r2 = (await fim(x.P, x.a.id, perg)).o; const t = await tarefa(x.P, x.a.id);
+    conf('33AX pergunta com dinheiro vai para ele mesmo com "não pergunte"', t.sem_perguntar && !r2.continuou && t.estado === 'pergunta' && t.resposta === perg && /pergunta/i.test(x.av.at(-1) || ''), { r2, e: t.estado });
+    const y = await nova({ texto: 'Termine o vídeo do mel (não pergunte nada)', onde: 'editor' });
+    await fim(y.P, y.a.id); await itemDe(y.P, y.a.id);
+    const r3 = (await fim(y.P, y.a.id, 'Bati o limite. Continuo? 1) Sim 2) Recomeçar do zero')).o;
+    conf('33AX escolha que não é só continuar/parar também vai para ele', !r3.continuou && (await tarefa(y.P, y.a.id)).estado === 'pergunta', r3); }
+  // Campo sem_perguntar = true liga sem a frase; constante desligada volta ao de antes.
+  { const x = await nova({ texto: 'Termine o vídeo do mel', onde: 'editor', sem_perguntar: true });
+    await fim(x.P, x.a.id); await itemDe(x.P, x.a.id);
+    const r2 = (await fim(x.P, x.a.id)).o;
+    conf('33AX campo sem_perguntar = true: continua de novo sem a frase no pedido', r2.continuou && r2.sem_perguntar, r2); }
+  { SEM_PERGUNTAR.ligado = false;
+    const x = await nova({ texto: 'Termine o vídeo do mel (não pergunte nada)', onde: 'editor' });
+    await fim(x.P, x.a.id); await itemDe(x.P, x.a.id);
+    const r2 = (await fim(x.P, x.a.id)).o; const t = await tarefa(x.P, x.a.id);
+    SEM_PERGUNTAR.ligado = true;
+    conf('33AX desligado (SEM_PERGUNTAR.ligado = false): 2ª vira pergunta como antes', !r2.continuou && t.estado === 'pergunta' && !t.sem_perguntar, { r2, e: t.estado }); }
+  conf('33AX PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

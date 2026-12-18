@@ -280,7 +280,8 @@ export const SUGESTOES = {
   muitas_voltas: ['batem o teto de voltas automáticas (tentar sozinho)', 'deixar o pedido mais claro ou dividir a tarefa'],
   voltou: ['terminam esperando algo de fora', 'pedir só depois que estiver pronto ou esperar menos'],
   lenta: ['passam da meta de tempo', 'achar o passo lento (login, caminho, receita) e encurtar'],
-  espera_uso: ['ficam esperando o PC achar que ninguém está mexendo no mouse/teclado', 'consertar o detector de uso no programa do PC (thread de instalação)']
+  espera_uso: ['ficam esperando o PC achar que ninguém está mexendo no mouse/teclado', 'consertar o detector de uso no programa do PC (thread de instalação)'],
+  sem_perguntar: ['batem o limite de tempo e continuaram sozinhas (pedido sem perguntar)', 'dar mais tempo ou dividir a tarefa']
 };
 
 // 32AV (reclamação "larguei tem 30 minutos, tá zoando?"; 3 tarefas paradas no PC Gabriela): quem decide esperar o uso
@@ -595,6 +596,30 @@ export function limiteTravou(t) {
 export function temDinheiro(texto) {
   const t = semAcento(texto);
   return /r\$|\bgast|orcament|verba|cobranc|pagament|\bativ\w*[^.\n]{0,30}(campanha|anuncio|conjunto)|(campanha|anuncio|conjunto)\w*[^.\n]{0,30}(ativ|ligad|rodando|no ar|gastando)/.test(t);
+}
+
+// 33AX (18/12, tarefa do editor com "o Leonardo está dormindo, não pergunte nada" bateu o limite pela 2ª vez, virou
+// "Continuo? 1) Sim 2) Não" e ficou parada): pedido que diz para não perguntar (ou sem_perguntar = true na tarefa) →
+// parada SÓ pelo limite de tempo cuja pergunta é só "continuo/paro" continua sozinha de novo, dentro do teto AUTO.MAX
+// (pc.js). Pergunta com dinheiro, publicar, pagar, apagar, mandar mensagem ou outra escolha continua indo para ele.
+// Desligar: SEM_PERGUNTAR.ligado = false (volta a continuar só uma vez).
+export const SEM_PERGUNTAR = { ligado: true };
+const NAO_PERGUNTE = /\bnao (me )?pergunte|\bsem (me )?perguntar|\bnao precisa (me )?perguntar|\besta dormindo\b/;
+export function pedeSemPerguntar(texto) { return SEM_PERGUNTAR.ligado !== false && NAO_PERGUNTE.test(semAcento(texto)); }
+// Em qualquer lugar do texto: publicar, pagar/comprar, apagar/excluir, mandar mensagem → nunca pula.
+const ACAO_PERGUNTA = /\b(publi[cq]\w*|post(ar|e|ei|agem|ado)\b|pag(ar|ue|uei|o|amento)\b|compr(ar|e|ei|a)\b|apag\w*|exclu\w*|delet\w*|(mand|envi)\w* (a |uma |as |um )?(mensage\w*|msg|e-?mail|whats\w*|zap|para o cliente|ao cliente|pro cliente))/;
+// Só nas frases da pergunta e nas opções (no relato "removi o silêncio" é comum na edição).
+const ACAO_SO_PERGUNTA = /\b(remov\w*|apag\w*|troc\w*|subst\w*|mud\w*|alter\w*|escolh\w*|qual|quais|onde)/;
+const PALAVRAS_CONTINUAR = new Set(('sim nao continue continuar continuo continua continuando sigo siga seguir prossigo prosseguir de onde parei parou ' +
+  'parar pare paro para aqui por pode posso encerrar encerro encerre termine terminar termino ate o a fim e ok isso').split(' '));
+export function soContinuar(resposta) {
+  const bruto = String(resposta || ''), r = semAcento(bruto);
+  if (!r.trim() || temDinheiro(r) || ACAO_PERGUNTA.test(r)) return false;
+  const { opcoes } = lerPergunta(bruto, 4000);
+  const semOpc = semAcento(bruto.split('\n').filter(l => !/^\s*[-*•]?\s*\(?\d{1,2}[).]\s+\S/.test(l)).join('\n')).replace(/(?:^|\s)\d{1,2}\)\s+[^?\n]*$/, '');
+  const frases = semOpc.match(/[^.?!\n]*\?/g) || [];
+  if (!frases.length || !frases.every(f => /continu|\bsigo\b|seguir|prossig/.test(f) && !ACAO_SO_PERGUNTA.test(f.replace(/\bde onde (parei|parou)\b/g, ' ')))) return false;
+  return opcoes.every(o => semAcento(o).replace(/^\d+\)\s*/, '').split(/[^a-z]+/).filter(Boolean).every(w => PALAVRAS_CONTINUAR.has(w)));
 }
 
 // 18/12 (reclamação "?" no celular): o aviso traz a PRÓPRIA pergunta, limpa (sem markdown), e as opções à parte.

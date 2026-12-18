@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -1171,11 +1171,18 @@ export class ParteDoPC {
     if (rev) { await this.gravarTarefas(lista); await this.entregar(pc.id, rev); return json({ ok: true, revisando: true }); }
     // Esteira: parou só porque bateu o limite curto do tipo (agente 1.10.0+ manda limite_tipo) → continua UMA vez
     // sozinha, com o limite de sempre (45 min), sem perguntar ao Leonardo. Na segunda vez fica a pergunta.
-    let continuou = false;
-    if (c.limite_tipo === true && t.estado === 'pergunta' && !t.continuou && t.sessao && (t.limite_min || LIMITE_MAX_MIN) < LIMITE_MAX_MIN && pode('limite')) {
+    let continuou = false, semPerg = false;
+    // 33AX: pedido "não pergunte / está dormindo" (ou sem_perguntar) → depois da 1ª, continua de novo se a pergunta é só
+    // "Continuo? Sim/Não" (sem dinheiro, publicar, pagar, apagar, mensagem nem outra escolha), dentro do teto AUTO.MAX.
+    const primeira = !t.continuou && (t.limite_min || LIMITE_MAX_MIN) < LIMITE_MAX_MIN;
+    const deNovo = !primeira && SEM_PERGUNTAR.ligado !== false && !!t.sem_perguntar && soContinuar(t.resposta);
+    if (c.limite_tipo === true && t.estado === 'pergunta' && t.sessao && (primeira || deNovo) && pode('limite')) {
       t.continuou = Date.now(); contarAuto(t);
       t.estado = 'fila';
-      t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min' + (t.limiteMotivo ? '' : ' do tipo') + ': continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
+      if (deNovo) {
+        semPerg = true; t.semPerguntar = (t.semPerguntar || 0) + 1;
+        t.progresso = (t.progresso || []).concat('Bateu o limite de novo e o pedido diz para não perguntar: continuou sozinha (volta ' + t.voltasAuto + ' de ' + AUTO.MAX + ').').slice(-PC_MAX_LINHAS);
+      } else t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min' + (t.limiteMotivo ? '' : ' do tipo') + ': continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
       continuou = true;
     }
     // Confere de novo depois da revisão também (a entrega final revisada pode seguir "aguardando").
@@ -1198,7 +1205,8 @@ export class ParteDoPC {
     await this.gravarTarefas(lista);
     if (continuou) {
       await this.entregar(pc.id, this.itemContinuar(t, 'Continue de onde parou e termine a tarefa. Seja direto.', LIMITE_MAX_MIN));
-      return json({ ok: true, continuou: true });
+      if (semPerg) await this.anotarProblema('sem_perguntar', t);   // 33AX: conta no o que melhorar
+      return json({ ok: true, continuou: true, ...(semPerg ? { sem_perguntar: true } : {}) });
     }
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
@@ -1600,6 +1608,7 @@ export class ParteDoPC {
     if (t.aguardando) r.esperando_tela = 'Esperando a tela deste PC ficar livre (outra tarefa está usando a tela). Começa sozinha.';
     if (t.conferiuNegativo && t.estado === 'feita' && !t.rev) r.conferido = true;   // 28Z: passou pela segunda volta (conferiu o negativo)
     if (AUTO.ligado && t.voltasAuto > 0) r.voltas_auto = t.voltasAuto;   // 32AS
+    if (t.semPerguntar) r.sem_perguntar = t.semPerguntar;   // 33AX: quantas vezes continuou sozinha sem perguntar
     if (t.tetoAuto) r.teto_voltas = notaTeto(t.tetoAuto.n) + ' Não fez: ' + t.tetoAuto.barrou.join(', ') + '.';
     if (t.retentou) r.retentou = 'Deu um erro passageiro às ' + hora(t.retentou) + ' (' + curto(t.erroPassageiro, 120) + ') e tentou de novo sozinho uma vez.';
     // 18/12: entregue "aguardando" algo de fora: quando o servidor confere de novo sozinho.
@@ -1884,6 +1893,7 @@ export class ParteDoPC {
       // 18/12 (conserto 3): revisor antes da entrega (entrega para cliente ou dinheiro).
       if (precisaRevisar(a, texto, tipo.tipo)) t.revisar = true;
       if (a.sem_pausa === true || a.sem_pausa === 'true') t.sem_pausa = true;
+      if (SEM_PERGUNTAR.ligado !== false && (a.sem_perguntar === true || a.sem_perguntar === 'true' || pedeSemPerguntar(texto))) t.sem_perguntar = true;   // 33AX
       if (a.sem_ceder === true || a.sem_ceder === 'true') t.sem_ceder = true;   // 18/12: nunca dá a vez por tempo (vez justa)
       if (a.sem_insistir === true || a.sem_insistir === 'true' || /sem_insistir/i.test(texto)) t.sem_insistir = true;   // 18/12
       if (a.sem_retentar === true || a.sem_retentar === 'true' || /sem_retentar/i.test(texto)) t.sem_retentar = true;   // 18/12
