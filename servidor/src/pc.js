@@ -36,6 +36,7 @@ const PC_ESPERA_VER_MS = 45 * 1000;        // ver_tarefa_pc segura até 45 s esp
 const PC_REAPROVEITAR_MS = 12 * 60 * 60 * 1000;
 const PESOS = ['leve', 'normal', 'forte'];
 
+import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { classificar, conferirMapa, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, LIMITE_MAX_MIN } from './esteira.js';
 
 function hora(ms) {
@@ -150,7 +151,7 @@ export class ParteDoPC {
   usaTela(t) { return t.tela !== false; }
 
   // O que o PC recebe para começar a tarefa (1.8.0+: tela e peso, para o PC ligar o navegador e o modelo certos).
-  itemNova(t) { return { tipo: 'nova', id: t.id, texto: t.texto, pasta: t.pasta, criado: t.criado, tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t) }; }
+  itemNova(t) { return { tipo: 'nova', id: t.id, texto: t.texto + (t.extra || ''), pasta: t.pasta, criado: t.criado, tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t) }; }
 
   // Esteira (agente 1.10.0+): limite de tempo do tipo da tarefa e "nunca o modelo mais caro". Agente velho ignora.
   extras(t, limite) {
@@ -342,6 +343,13 @@ export class ParteDoPC {
     if (Array.isArray(c.arquivos)) t.arquivos = c.arquivos.slice(0, 20).map(x => String(x).slice(0, 300));
     delete t.item;
     t.atualizado = Date.now();
+    // 18/12 (conserto 2): conferente no fim: a resposta traz nome ou dado de outro cliente?
+    let conferente = null;
+    if (t.cliente && t.estado !== 'cancelada') {
+      const outros = deOutros(await fichas(this.s), t.resposta + '\n' + (t.arquivos || []).join('\n'), t.cliente);
+      if (outros.length) { conferente = 'A resposta desta tarefa da ' + t.cliente + ' cita dado de outro cliente: ' + outros.map(o => o.cliente + ' (' + o.achou + ')').join('; ') + '. Confira se não misturou.'; t.conferente = conferente; }
+    }
+    if (['feita', 'erro', 'cancelada'].includes(t.estado)) delete t.extra;
     const g = this.limparGasto(c.gasto);
     if (g) { t.gasto = g; await this.somarGasto(pc.id, t, g); }
     // Esteira: parou só porque bateu o limite curto do tipo (agente 1.10.0+ manda limite_tipo) → continua UMA vez
@@ -360,6 +368,7 @@ export class ParteDoPC {
     }
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
+    if (conferente) { try { await this.c.avisarCelular(conferente + '\n' + t.texto.slice(0, 80) + ' (id ' + t.id + ')', 'Conferente: possível mistura de clientes'); } catch (e) { /* sem aviso */ } }
     // Aviso no celular (o mesmo canal ntfy do carro), se ele estiver configurado.
     if (t.estado === 'feita' || t.estado === 'pergunta' || t.estado === 'erro') {
       const quem = pc.apelido || pc.nome;
@@ -461,6 +470,7 @@ export class ParteDoPC {
       const m = { id: t.id, pc: pc ? (pc.apelido || pc.nome) : (t.pc || 'pc1'), pedido: t.texto.slice(0, 60) + (t.texto.length > 60 ? '…' : ''),
         estado: t.estado, desde: hora(t.criado), usa_tela: this.usaTela(t), andamento: (t.progresso || []).slice(-2) };
       if (t.origem) m.de_onde = t.origem;
+      if (t.cliente) m.cliente = t.cliente;
       if (t.aguardando) m.esperando_tela = true;
       if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min; falta ~' + prev.falta_min + ' min';
       return m;
@@ -476,6 +486,8 @@ export class ParteDoPC {
       usa_tela: this.usaTela(t)
     };
     if (t.origem) r.de_onde = t.origem;
+    if (t.cliente) r.cliente = t.cliente;
+    if (t.conferente) r.conferente = t.conferente;
     if (t.limite_min) r.limite_min = t.limite_min;
     if (t.aguardando) r.esperando_tela = 'Esperando a tela deste PC ficar livre (outra tarefa está usando a tela). Começa sozinha.';
     if (t.estado === 'pergunta') r.pergunta = t.resposta;
@@ -532,6 +544,7 @@ export class ParteDoPC {
 
   async _ferramenta(nome, a, util) {
     const { sha256, iguais } = util;
+    if (nome === 'ficha_cliente') return ferramentaFicha(this.s, a);
     if (nome === 'perguntas_pc') {
       const e = await this.esperandoVoce();
       return {
@@ -676,6 +689,27 @@ export class ParteDoPC {
       t.tipo = tipo.tipo;
       t.limite_min = tipo.limite_min;
       if (tipo.sem_opus) t.sem_opus = true;
+      // 18/12 (conserto 2): ficha do cliente + conferente antes de mandar.
+      const todas = await fichas(this.s);
+      if (Object.keys(todas).length) {
+        const mexe = !['leitura', 'manutencao'].includes(tipo.tipo);
+        const pedido = a.cliente ? String(a.cliente).trim() : '';
+        const nenhum = ['nenhum', 'varios', 'nenhum cliente', 'interno'].includes(semAcentoF(pedido));
+        const cit = citados(todas, texto);
+        let ficha = null;
+        if (pedido && !nenhum) {
+          ficha = acharFicha(todas, pedido);
+          if (!ficha) return { erro: 'Não há ficha do cliente "' + pedido + '". Fichas: ' + Object.values(todas).map(f => f.nome).join(', ') + '. Mande cliente com um desses nomes, "nenhum" (tarefa interna) ou crie a ficha com ficha_cliente.' };
+        } else if (!pedido && cit.length === 1) ficha = cit[0];
+        else if (!pedido && cit.length > 1 && mexe) {
+          return { erro: 'Não mandei: o pedido mexe em algo e cita mais de um cliente (' + cit.map(f => f.nome).join(', ') + '). Regra do Leonardo: cada cliente é separado. Mande de novo com o campo cliente (o cliente em que a tarefa mexe) ou divida em uma tarefa por cliente.' };
+        }
+        if (ficha && mexe && a.cliente_confirmado !== true && a.cliente_confirmado !== 'true') {
+          const outros = deOutros(todas, texto, ficha.nome);
+          if (outros.length) return { erro: 'Não mandei (conferente): a tarefa é da ' + ficha.nome + ' mas traz dado de outro cliente: ' + outros.map(o => o.cliente + ' (' + o.achou + ')').join('; ') + '. Confira com o Leonardo. Se estiver certo, mande de novo com cliente_confirmado = true.' };
+        }
+        if (ficha) { t.cliente = ficha.nome; if (mexe) t.extra = textoFicha(ficha); }
+      }
       const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + tipo.limite_min + ' min.' : null;
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
       const lista = await this.tarefas();
@@ -809,6 +843,9 @@ export const PC_INSTRUCOES =
   'só. Se o login pedido fica em outro PC, a tarefa volta com erro: pergunte a ele e, se confirmar, mande pc_confirmado. ' +
   'AVISOS: chega aviso no celular na hora em que a tarefa acaba, dá erro, para com pergunta ou fica sem passo novo (12 min; ' +
   'vídeo/editor 25 min); pergunta parada lembra de novo em 15 min e 2 h; com 24 h ela é encerrada (o feito fica). ' +
+  'CLIENTES: cada cliente é separado (regra dele). Mande cliente na tarefa que mexe em algo: a ficha (ficha_cliente) vai ' +
+  'junto e o conferente barra a tarefa de um cliente que traz nome, endereço, Perfil do Google ou conta de outro ' +
+  '(só mande cliente_confirmado depois que ele confirmar). ' +
   'perguntas_pc = lista única de tudo que espera o Leonardo (todos os PCs e conversas); toda resposta traz esperando_voce ' +
   'quando há algo. estado_pc traz o link do painel. ' +
   'EDITOR TOLEDO: mudança no editor = tarefa (onde = "editor") só no ramo previa de %USERPROFILE%\\Editor Toledo\\repo ' +
@@ -822,11 +859,12 @@ export const PC_FERRAMENTAS = [
   { name: 'ligar_pc', description: 'Liga um PC do Leonardo ao conector com o código de 6 dígitos da janela "Ligar conector do PC".', inputSchema: { type: 'object', properties: { codigo: { type: 'string' }, apelido: { type: 'string', description: 'ex.: "PC do Leonardo"' }, principal: { type: 'boolean' }, novo: { type: 'boolean', description: 'outro PC com o mesmo nome do Windows (com o OK dele)' }, trocar: { type: 'boolean', description: 'mesmo PC, chave nova (com o OK dele)' } }, required: ['codigo'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'estado_pc', description: 'PCs ligados (online, versão, tela ocupada) e tarefas em andamento.', inputSchema: sem, annotations: { readOnlyHint: true } },
   { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC.', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, esquecer: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = usa tela/mouse/teclado/navegador; false = só arquivos/terminal (com onde = "editor" vale false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = modelo menor, gasta bem menos (ler, listar, copiar, baixar, conferir); padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = se o MESMO pedido já foi feito neste PC nas últimas 12 h, devolve aquele resultado sem rodar de novo' }, pc_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou este PC para um login que o mapa diz ser de outro' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = usa tela/mouse/teclado/navegador; false = só arquivos/terminal (com onde = "editor" vale false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = modelo menor, gasta bem menos (ler, listar, copiar, baixar, conferir); padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = se o MESMO pedido já foi feito neste PC nas últimas 12 h, devolve aquele resultado sem rodar de novo' }, pc_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou este PC para um login que o mapa diz ser de outro' }, cliente: { type: 'string', description: 'o cliente em que a tarefa mexe (nome da ficha) ou "nenhum"; a ficha vai junto e o conferente barra dado de outro cliente' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou um dado de outro cliente nesta tarefa' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: 'ver_tarefa_pc', description: 'Estado de uma tarefa (pelo id). Rodando: espera até 45 s pelo fim e responde curto com a previsão.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, completo: { type: 'boolean', description: 'resposta e andamento inteiros' }, esperar: { type: 'boolean', description: 'false = não espera' } }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, texto: { type: 'string' } }, required: ['id', 'texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'cancelar_tarefa_pc', description: 'Para a tarefa do id dado (só a que o Leonardo pediu para parar).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'listar_tarefas_pc', description: 'Últimas tarefas dos PCs (ou de um), com estado.', inputSchema: { type: 'object', properties: { quantas: { type: 'number' }, pc: campoPc }, additionalProperties: true }, annotations: { readOnlyHint: true } },
+  { name: 'ficha_cliente', description: 'Ficha por cliente (objetivo, contas, PC/navegador, endereço, regras) guardada só no servidor. Sem cliente: lista. Com cliente: lê. Com texto/apelidos/sinais: salva. Os sinais (endereço, CEP, telefone, Perfil do Google, id de conta, site) são o que o conferente procura nas tarefas de OUTRO cliente.', inputSchema: { type: 'object', properties: { cliente: { type: 'string' }, texto: { type: 'string', description: 'até 2500 letras' }, apelidos: { type: 'array', items: { type: 'string' } }, sinais: { type: 'array', items: { type: 'string' } }, apagar: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'perguntas_pc', description: 'Lista única do que espera o Leonardo em todos os PCs: perguntas paradas (com o texto) e tarefas sem passo novo.', inputSchema: sem, annotations: { readOnlyHint: true } },
   { name: 'gasto_pc', description: 'Quanto as tarefas dos PCs gastaram: por dia, por PC, por tipo e as mais caras.', inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'padrão 7, máx. 31' } }, additionalProperties: true }, annotations: { readOnlyHint: true } }
 ];

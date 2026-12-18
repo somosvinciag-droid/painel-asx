@@ -569,3 +569,9 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      total. `vigiar()` avisa tarefa `rodando` sem passo novo (`VIGIA.TRAVOU_MS` 12 min; vídeo/editor 25 min; `pcVigia.trav`).
      `esperandoVoce()` = perguntas + travadas de todos os PCs → ferramenta `perguntas_pc`, campo `esperando_voce` em toda
      resposta das ferramentas do PC (`ferramenta()` embrulha `_ferramenta()`) e caixa "Esperando você" no topo do painel.
+  2. Ficha por cliente + conferente (`src/fichas.js`): fichas só no DO (`fichas` = {slug: nome, apelidos, sinais, texto});
+     NUNCA no repositório (é público). Ferramenta `ficha_cliente` (lista/lê/salva/apaga). `tarefa_no_pc` com `cliente`
+     (ou 1 cliente citado) põe a ficha + regra do conferente no fim do texto que vai ao PC (`t.extra`, só em tarefa que
+     mexe). Barra antes de mandar: tarefa que mexe e cita 2+ clientes sem `cliente`; tarefa de um cliente com nome ou
+     sinal (endereço, CEP, telefone, id de conta) de outro, até `cliente_confirmado = true`. No resultado, se a resposta
+     cita dado de outro cliente: `t.conferente` + aviso no celular. Desfazer: `ficha_cliente apagar` ou git revert.
