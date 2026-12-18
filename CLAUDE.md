@@ -684,3 +684,14 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   43. Barulho (356c44f): teste 32AU simula um dia real e mede os avisos; `OUTRO_PC.MAX_POR_PC = 2` por hora.
   44. Teto de voltas (3b64757): `AUTO.MAX = 3` voltas sozinhas por tarefa (`t.voltasAuto`); depois entrega com
       "Parei de tentar sozinho depois de N voltas". Desligar: `AUTO.ligado = false`.
+  45. Revisor AW (3ca125f): resposta dele zera `t.voltasAuto`; `soltarPrint()` devolve a entrega quando a volta do print
+      cai/é cancelada/pausa; `anotarDuracao` ignora tarefa com `esperouUso`.
+  46. Painel ao vivo (de2a71c): `VIGIA.ENCERRA_ANTIGA` (24 h mesmo de madrugada), `VIGIA.GUARDA` (`naoEncerra`: dinheiro,
+      campanha, publicação nunca fecham; 1 lembrete/dia), `CRONO.PERGUNTA_FORA`, `LIMITE_REAL.VIDEO`.
+  47. "Não pergunte" (bf097c8): `SEM_PERGUNTAR` (`pedeSemPerguntar`, `soContinuar`, campo `sem_perguntar`) no teto AUTO.MAX.
+  48. Madrugada em silêncio (8907a48, 0307d08): `SILENCIO` 23–7 h, prioridade 2; `tocaDeNoite`; `RECENTE_SO_DELE`.
+  49. Sem tela segue sozinha (983341c, 87b24d8): `SEM_PERGUNTAR.SEM_TELA` com andamento novo (`t.novos`, `soEspera`).
+  50. Volta perdida (5b6bafa, 87b24d8): `VOLTA_PERDIDA` fecha feita com a entrega de antes; `CRONO.USO_FORA`.
+  51. Pergunta guardada (4e2e898, 87b24d8): `VIGIA.GUARDA_SO_PERGUNTA` ignora "não ..." e "gastar crédito" no pedido.
+  52. Disco (7768d29): `DISCO` (MIN_GB 3, aviso a cada 6 h), chave `pcDisco:<pc>`, campo `disco_gb`, linha na tarefa de vídeo.
+  53. PC de outra pessoa (dd93f63): `PC_DONO`/`pcDele()`; campo `dele` no ajustar_pc; sem avisos, botão nem "melhorar".
