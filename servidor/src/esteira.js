@@ -183,11 +183,20 @@ export function receitaSegura(x) {
   if (/[?&](token|key|code|sig|auth|session|senha)=/i.test(s)) return false;
   return true;
 }
+// Revisor 24P (bug 2): clientes conhecidos (mesmo sem ficha). Receita que cita um deles e não é do cliente da tarefa
+// não é guardada nem usada. Só nomes (os mesmos do mapa de logins), nada de dado de cliente.
+export const CLIENTES_CONHECIDOS = ['Labevic', 'Atlas', 'Helix', 'Herbomel', 'Mineirita', 'Evo', 'Tulha', 'Contemporaneo', 'Ouro Mineiro'];
+export function citaConhecido(texto, cliente, apelidos = []) {
+  const t = ' ' + semAcento(texto).replace(/[^a-z0-9]+/g, ' ') + ' ';
+  const meu = ' ' + semAcento([cliente].concat(apelidos).join(' ')).replace(/[^a-z0-9]+/g, ' ') + ' ';
+  return CLIENTES_CONHECIDOS.filter(n => { const k = ' ' + semAcento(n).replace(/[^a-z0-9]+/g, ' ').trim() + ' '; return t.includes(k) && !meu.includes(k); });
+}
 // O texto que vai junto da tarefa nova (as mais novas primeiro, no máximo MAX_LETRAS).
 export function textoReceitas(lista) {
   if (!lista || !lista.length) return '';
   const dia = ms => new Date(ms - 3 * 3600e3).toISOString().slice(5, 10).split('-').reverse().join('/');
-  const corpo = lista.map(r => '(' + dia(r.quando) + ', pedido "' + curto(r.pedido, 60) + '") ' + r.como_fiz).join(' | ');
+  // Revisor 24P (bug 2): só o "como fiz" vai junto (o pedido guardado podia trazer nome de outro cliente).
+  const corpo = lista.map(r => '(' + dia(r.quando) + ') ' + r.como_fiz).join(' | ');
   return '\n\nDa última vez neste PC deu certo assim: ' + curto(corpo, RECEITAS.MAX_LETRAS) +
     '\n(É só uma dica: confira a tela antes de seguir; se mudou, tente outros caminhos.)';
 }
@@ -390,12 +399,12 @@ export async function vigiar(P, agora = Date.now()) {
   const linhaPerg = t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')';
   if (novas15.length || novas2h.length) {
     const todas = novas2h.concat(novas15);
-    avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você', opcoes: umaSo(todas),
+    avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você', opcoes: umaSo(todas), botoes: todas.length === 1,
       texto: todas.map(linhaPerg).join('\n') + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.avisadas = todas.map(t => t.id);
   }
   if (dinheiro.length) {
-    avisos.push({ titulo: 'Pergunta com dinheiro em jogo', opcoes: umaSo(dinheiro),
+    avisos.push({ titulo: 'Pergunta com dinheiro em jogo', opcoes: umaSo(dinheiro), botoes: dinheiro.length === 1,
       texto: dinheiro.map(linhaPerg).join('\n') + '\nPode ter campanha gastando enquanto espera. Responda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.dinheiro = dinheiro.map(t => t.id);
   }
@@ -537,7 +546,8 @@ export async function vigiar(P, agora = Date.now()) {
   await s.put('pcVigia', v);
   // 18/12: passa pelo anti-duplicado do ParteDoPC (mesmo título + texto não sai 2 vezes em 10 min).
   // 18/12: aviso de UMA tarefa leva opcoes.tarefa (o celular troca o aviso anterior dela); resumo e gerais vão sem.
-  for (const a of avisos) { try { await (a.opcoes ? P.avisar(a.texto, a.titulo, a.opcoes) : P.avisar(a.texto, a.titulo)); } catch (e) { /* segue */ } }
+  // Revisor 24P (bug 8): lembrete de UMA pergunta usa o mesmo seq do aviso dela → leva botões novos (os velhos saem).
+  for (const a of avisos) { try { await (a.botoes && a.opcoes ? P.avisarLembrete(a.texto, a.titulo, a.opcoes) : a.opcoes ? P.avisar(a.texto, a.titulo, a.opcoes) : P.avisar(a.texto, a.titulo)); } catch (e) { /* segue */ } }
   feito.avisos = avisos.length;
   return feito;
 }

@@ -1292,5 +1292,173 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('depois de 8 dias: gasto_pc diz que não há nada', (await F(P, 'gasto_pc', {})).melhorar === 'nada anotado nos últimos 7 dias');
   off = 0;
 }
+{ // 24P (18/12) consertos do revisor N: botão de 1 toque olha o pedido, receitas sem mistura de cliente, espera não
+  // insiste, retentativa leva a ficha, pergunta repetida avisa de novo, marcas de ceder/pausa saem, "cancelada" atrasado
+  // do empurrão é ignorado, lembrete mantém os botões, volta marcada some em erro/PC esquecido.
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const rq = (body, k, path = '/pc/pedidos') => ({ ...req(body, k), url: ORIG + path, method: 'POST' });
+  const pollO = (P, k, corpo = {}) => P.rota(rq(corpo, k), '/pc/pedidos', U);
+  const fimR = (P, k, id, estado, resposta, extra = {}) => P.rota(rq({ id, estado, resposta, ...extra }, k, '/pc/resultado'), '/pc/resultado', U);
+  const passo = (P, k, id, linha, extra = {}) => P.rota(rq({ id, linha, ...extra }, k, '/pc/andamento'), '/pc/andamento', U);
+  const toque = (P, url) => P.rota({ url, method: 'POST', headers: { get: () => '' }, json: async () => ({}) }, '/pc/toque', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const nToques = async P => Object.keys((await P.s.get('pcToques')) || {}).length;
+  async function setupR() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    await pollO(P, K1);   // guarda a origem pública (botões)
+    return [P, av];
+  }
+  { // bug 3: "não foi possível ainda: aguardando análise" → volta sozinha, não insiste
+    const [P] = await setupR(); const S = 'sessao-r1-00001';
+    const a = await T(P, { texto: 'sobe o anúncio novo no gerenciador', pc: L, tela: true, revisar: false, pc_confirmado: true });
+    await pollO(P, K1); await passo(P, K1, a.id, 'abrindo', { sessao: S });
+    const r = await fimR(P, K1, a.id, 'feita', 'Não foi possível publicar ainda: o anúncio está em análise na Meta, aguardando aprovação.', { sessao: S });
+    const t = await tarefa(P, a.id);
+    conf('24P resposta "aguardando análise" marca a volta sozinha (não insiste: risco de duplicar)', !r.o.insistiu && !!t.voltar, { r: r.o, voltar: t.voltar });
+    off = 0;
+  }
+  { // bug 5: a mesma pergunta feita de novo depois de respondida sai de novo (com botões novos)
+    const [P, av] = await setupR(); const S = 'sessao-r2-00001';
+    const a = await T(P, { texto: 'organiza os arquivos da pasta', pc: L, tela: false, revisar: false });
+    await pollO(P, K1);
+    await fimR(P, K1, a.id, 'pergunta', 'Qual pasta?\n1) Downloads\n2) Documentos', { sessao: S });
+    const n1 = av.length;
+    await fimR(P, K1, a.id, 'pergunta', 'Qual pasta?\n1) Downloads\n2) Documentos', { sessao: S });   // o mesmo resultado de novo
+    conf('24P o MESMO aviso da mesma pergunta continua barrado (anti-duplicado)', av.length === n1, av.length);
+    await F(P, 'responder_tarefa_pc', { id: a.id, texto: 'Downloads' });
+    await pollO(P, K1); await passo(P, K1, a.id, 'procurando');
+    off += 3 * 60e3;
+    await fimR(P, K1, a.id, 'pergunta', 'Qual pasta?\n1) Downloads\n2) Documentos', { sessao: S });
+    conf('24P pergunta repetida 3 min depois da resposta: aviso novo no celular, com botões', av.length > n1 && (await nToques(P)) === 2 && (av.at(-1).opcoes.actions || []).length === 2, { avisos: av.length, n1, toques: await nToques(P) });
+    off = 0;
+  }
+  { // bug 6: marca de ceder (vez justa) sobra quando a tarefa termina com pergunta antes do próximo passo
+    const [P] = await setupR(); const S = 'sessao-r3-00001';
+    const a = await T(P, { texto: 'edita a planilha de preços no navegador', pc: L, tela: true, revisar: false });
+    await pollO(P, K1); await passo(P, K1, a.id, 'p1', { sessao: S });
+    off += 20 * 60e3; await passo(P, K1, a.id, 'p2');
+    const b = await T(P, { texto: 'confere o post do Instagram no perfil', pc: L, tela: true, revisar: false });
+    off += 6 * 60e3; await passo(P, K1, a.id, 'p3');
+    const g = await P.vigiar();
+    await fimR(P, K1, a.id, 'pergunta', 'Uso a aba Dezembro?\n1) Sim\n2) Não', { sessao: S });
+    const ta = await tarefa(P, a.id);
+    conf('24P terminou com pergunta: ceder/cederVez/pausada saem', (g.vez || []).length === 1 && !ta.ceder && !ta.cederVez && !ta.pausada, { vez: g.vez, ceder: ta.ceder });
+    await pollO(P, K1); await passo(P, K1, b.id, 'b1'); await fimR(P, K1, b.id, 'feita', 'ok');
+    await F(P, 'responder_tarefa_pc', { id: a.id, texto: 'Sim' });
+    await pollO(P, K1);
+    const r1 = await passo(P, K1, a.id, 'q1'); const r2 = await passo(P, K1, a.id, 'q2');
+    conf('24P depois de B terminar e ele responder, A não é interrompida à toa', !r1.o.cancelar && !r2.o.cancelar, { r1: r1.o, r2: r2.o });
+    off = 0;
+  }
+  { // bug 2: receitas só com cliente real; não levam o pedido; nada de nome de outro cliente
+    const [P] = await setupR();
+    await F(P, 'ficha_cliente', { cliente: 'Herbomel', texto: 'Mel e própolis' });
+    const a = await T(P, { texto: 'No Meta, pause a campanha da Labevic Lingerie', pc: L, tela: true, revisar: false, pc_confirmado: true });
+    await pollO(P, K1); await passo(P, K1, a.id, 'abrindo');
+    await fimR(P, K1, a.id, 'feita', 'Pausei.\nCOMO FIZ: Gerenciador > conta Labevic Lingerie > Campanhas > Vendas Labevic > pausar', { sessao: 'sessao-r4-00001' });
+    const b = await T(P, { texto: 'No Meta, crie a campanha de leads da Atlas', pc: L, tela: true, revisar: false, pc_confirmado: true });
+    const it = (await pollO(P, K1)).o.tarefas.find(x => x.id === b.id);
+    conf('24P tarefa sem ficha (Atlas) não recebe receita de outra sem ficha (Labevic); nada guardado sem cliente', it && !/Labevic|Da última vez/i.test(it.texto) && !(await tarefa(P, a.id)).chaveReceita && !Object.keys(await P.receitas()).length, { chave: (await tarefa(P, b.id)).chaveReceita, r: await P.receitas() });
+    const [P2] = await setupR();
+    await F(P2, 'ficha_cliente', { cliente: 'Herbomel', texto: 'Mel e própolis' });
+    const c = await T(P2, { texto: 'No Meta, confira o alerta da conta da Herbomel', pc: L, tela: true, revisar: false, cliente: 'nenhum', pc_confirmado: true });
+    await pollO(P2, K1); await passo(P2, K1, c.id, 'abrindo');
+    await fimR(P2, K1, c.id, 'feita', 'Sem alerta.\nCOMO FIZ: Gerenciador > Qualidade da conta > Alertas', { sessao: 'sessao-r4-00002' });
+    const d = await T(P2, { texto: 'No Meta, veja se há alerta na conta de anúncios', pc: L, tela: true, revisar: false, cliente: 'nenhum', pc_confirmado: true });
+    const it2 = (await pollO(P2, K1)).o.tarefas.find(x => x.id === d.id);
+    conf('24P cliente "nenhum": sem receita (nem o nome de cliente do pedido guardado)', it2 && !/Herbomel|Da última vez/i.test(it2.texto), it2 && it2.texto.slice(0, 200));
+    // com ficha: guarda e usa só o "como fiz" (sem o pedido); "como fiz" com nome conhecido de outro cliente é descartado
+    const e = await T(P2, { texto: 'No Meta, confira o orçamento da campanha da Herbomel', pc: G, tela: true, revisar: false, cliente: 'Herbomel' });
+    await pollO(P2, K2); await passo(P2, K2, e.id, 'abrindo');
+    await fimR(P2, K2, e.id, 'feita', 'ok\nCOMO FIZ: Gerenciador > Campanhas > coluna Orçamento', { sessao: 'sessao-r4-00003' });
+    const f = await T(P2, { texto: 'No Meta, confira o público da campanha da Herbomel', pc: G, tela: true, revisar: false, cliente: 'Herbomel' });
+    await pollO(P2, K2); await passo(P2, K2, f.id, 'abrindo');
+    await fimR(P2, K2, f.id, 'feita', 'ok\nCOMO FIZ: Gerenciador > conta Tulha > Públicos', { sessao: 'sessao-r4-00004' });
+    const h = await T(P2, { texto: 'No Meta, ajuste a campanha da Herbomel', pc: G, tela: true, revisar: false, cliente: 'Herbomel' });
+    const it3 = (await pollO(P2, K2)).o.tarefas.find(x => x.id === h.id);
+    const parte = it3 ? (it3.texto.match(/Da última vez neste PC deu certo assim: ([^\n]*)/) || [])[1] || '' : '';
+    conf('24P receita com ficha: só o "como fiz", sem o pedido; "como fiz" que cita outro cliente conhecido (Tulha) não é guardado',
+      /coluna Orçamento/.test(parte) && !/pedido|Tulha/i.test(parte) && (await tarefa(P2, f.id)).receitaDescartada === true, { parte, desc: (await tarefa(P2, f.id)).receitaDescartada });
+    off = 0;
+  }
+  { // bug 1: pedido perigoso (apagar) não ganha botão de 1 toque, mesmo com pergunta inocente
+    const [P, av] = await setupR();
+    const a = await T(P, { texto: 'Apague os 3 anúncios antigos da conta', pc: L, tela: false, revisar: false });
+    await pollO(P, K1);
+    await fimR(P, K1, a.id, 'pergunta', 'Achei os 3. Posso seguir?\n1) Sim\n2) Não', { sessao: 'sessao-r5-00001' });
+    const acts = ((av.at(-1) || {}).opcoes || {}).actions || [];
+    conf('24P "Posso seguir?" de um pedido de APAGAR: sem botão e sem token guardado', acts.length === 0 && (await nToques(P)) === 0, acts.map(x => x.label));
+    const b = await T(P, { texto: 'organiza os arquivos da pasta', pc: L, tela: false, revisar: false });
+    await pollO(P, K1);
+    await fimR(P, K1, b.id, 'pergunta', 'Qual pasta?\n1) Downloads\n2) Documentos', { sessao: 'sessao-r5-00002' });
+    conf('24P pedido comum continua com botões', ((av.at(-1).opcoes || {}).actions || []).length === 2, av.at(-1).opcoes);
+    off = 0;
+  }
+  { // bug 7: "cancelada" atrasado do empurrão (depois do plano B) é ignorado; o cancelar dele continua valendo
+    const [P, av] = await setupR(); const S = 'sessao-r6-00001';
+    const h = await T(P, { texto: 'confere o frete na loja', pc: L, tela: true, revisar: false });
+    await pollO(P, K1); await passo(P, K1, h.id, 'abrindo', { sessao: S });
+    off += 9 * 60e3; await P.vigiar(); await pollO(P, K1, { ids: [h.id] });
+    off += 2 * 60e3; await pollO(P, K1, { ids: [] });          // plano B: servidor já mandou a continuação
+    const n = av.length;
+    const r0 = await fimR(P, K1, h.id, 'cancelada', '', { sessao: S });   // o "cancelada" do empurrão chega atrasado
+    const t = await tarefa(P, h.id);
+    const r = await passo(P, K1, h.id, 'outro caminho');
+    conf('24P resultado atrasado do empurrão não mata a continuação', r0.o.ignorado && t.estado !== 'cancelada' && !r.o.cancelar && av.length === n, { estado: t.estado, r: r.o });
+    await F(P, 'cancelar_tarefa_pc', { id: h.id });
+    await fimR(P, K1, h.id, 'cancelada', '', { sessao: S });
+    conf('24P cancelar do Leonardo depois disso continua cancelando', (await tarefa(P, h.id)).estado === 'cancelada', (await tarefa(P, h.id)).estado);
+    off = 0;
+  }
+  { // bug 8: lembrete de 15 min substitui o aviso (mesmo seq) e leva botões novos; os velhos param de valer
+    const [P, av] = await setupR();
+    const a = await T(P, { texto: 'organiza os arquivos da pasta', pc: L, tela: false, revisar: false });
+    await pollO(P, K1);
+    await fimR(P, K1, a.id, 'pergunta', 'Qual pasta?\n1) Downloads\n2) Documentos', { sessao: 'sessao-r7-00001' });
+    const q = av.at(-1);
+    off += 16 * 60e3; await P.vigiar();
+    const l = av.filter(x => /esperando você/.test(x.titulo)).at(-1) || {};
+    const acts = (l.opcoes || {}).actions || [];
+    conf('24P lembrete com o mesmo seq leva botões novos (2 tokens vivos)', l.opcoes && l.opcoes.seq === q.opcoes.seq && acts.length === 2 && acts[0].url !== q.opcoes.actions[0].url && (await nToques(P)) === 2, { lembrete: l.opcoes });
+    const velho = await toque(P, q.opcoes.actions[0].url);
+    conf('24P botão do aviso velho não vale mais', !/^Respondido/.test(await velho.text()) && (await tarefa(P, a.id)).estado === 'pergunta', '');
+    const novoT = acts[0] ? await (await toque(P, acts[0].url)).text() : '';
+    conf('24P botão do lembrete responde', /^Respondido: 1\) Downloads/.test(novoT) && (await tarefa(P, a.id)).estado === 'fila', novoT);
+    off = 0;
+  }
+  { // bug 4: erro passageiro sem sessão: a retentativa leva a mesma ficha do cliente
+    const [P] = await setupR();
+    await F(P, 'ficha_cliente', { cliente: 'Herbomel', texto: 'Endereço: Rua do Mel 10. Perfil do Google: HerboMel Natural.' });
+    const a = await T(P, { texto: 'Atualize a planilha de preços da Herbomel', pc: G, tela: false, revisar: false, cliente: 'Herbomel' });
+    const it1 = (await pollO(P, K2)).o.tarefas.find(x => x.id === a.id);
+    const r = await fimR(P, K2, a.id, 'erro', 'Erro: 503 Service Unavailable ao salvar.');
+    const it2 = (await pollO(P, K2)).o.tarefas.find(x => x.id === a.id);
+    conf('24P retentativa sem sessão leva a mesma ficha do cliente', r.o.retentou && it1 && it2 && /Rua do Mel/.test(it1.texto) && /Rua do Mel/.test(it2.texto), { r: r.o, segunda: it2 && it2.texto });
+    await fimR(P, K2, a.id, 'feita', 'ok');
+    conf('24P depois da entrega final a ficha sai da tarefa', !(await tarefa(P, a.id)).extra, '');
+    off = 0;
+  }
+  { // extra: volta marcada some quando a tarefa vira erro (perdida) e quando o PC é esquecido
+    const [P] = await setupR(); const S = 'sessao-rx-00001';
+    const a = await T(P, { texto: 'confere se o vídeo subiu no site', pc: L, tela: false, revisar: false });
+    await pollO(P, K1); await passo(P, K1, a.id, 'abrindo', { sessao: S });
+    await fimR(P, K1, a.id, 'feita', 'Enviei o vídeo; está processando, aguardando terminar o upload.', { sessao: S });
+    conf('24P (extra) entrega "aguardando" marca a volta', !!(await tarefa(P, a.id)).voltar, (await tarefa(P, a.id)).voltar);
+    await F(P, 'ajustar_pc', { pc: L, esquecer: true });
+    conf('24P (extra) PC esquecido: a volta marcada sai', !(await tarefa(P, a.id)).voltar, (await tarefa(P, a.id)).voltar);
+    const [P2] = await setupR();
+    const b = await T(P2, { texto: 'confere se o vídeo subiu no site', pc: L, tela: false, revisar: false });
+    await pollO(P2, K1); await passo(P2, K1, b.id, 'abrindo', { sessao: S });
+    await fimR(P2, K1, b.id, 'feita', 'Enviei o vídeo; está processando, aguardando terminar o upload.', { sessao: S });
+    off += 11 * 60e3; await P2.vigiar();   // a volta reabre a tarefa (fila → rodando)
+    await pollO(P2, K1); await passo(P2, K1, b.id, 'conferindo');
+    off += 60 * 60e3; await pollO(P2, K1, { ids: [] });   // conector reiniciou: a tarefa some do PC
+    const tb = await tarefa(P2, b.id);
+    conf('24P (extra) tarefa que vira erro (conector reiniciou) não fica com volta marcada', tb.estado === 'erro' && !tb.voltar, { estado: tb.estado, voltar: tb.voltar });
+    off = 0;
+  }
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

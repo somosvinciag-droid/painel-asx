@@ -56,7 +56,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
+import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -217,16 +217,18 @@ export class ParteDoPC {
   // 18/12 (mensagens duplicadas): todo aviso do PC ao celular passa por aqui. O mesmo título + texto em menos de
   // 10 min não sai de novo. Guarda só um resumo curto (hash) com a hora; os velhos saem.
   // opcoes (opcional): { tarefa: id } → seq da tarefa; { pc: id } → seq do agente daquele PC (caiu/voltou);
-  // { prioridade } 1 a 5; { actions } botões do ntfy. Sem opcoes, chama avisarCelular com 2 argumentos (como antes).
+  // { prioridade } 1 a 5; { actions } botões do ntfy; { chave } entra no anti-duplicado (não vai ao celular). Sem opcoes, chama avisarCelular com 2 argumentos (como antes).
   async avisar(texto, titulo, opcoes) {
     const agora = Date.now();
     const k = 'pcAvisados';
     const vistos = Object.fromEntries(Object.entries((await this.s.get(k)) || {}).filter(([, ts]) => agora - ts < PC_AVISO_REPETIDO_MS));
-    const h = resumoCurto(String(titulo) + '\n' + String(texto));
+    const o = opcoes || {}, extra = {};
+    // Revisor 24P (bug 5): { chave } entra no resumo (pergunta: a hora em que ela começou), então a MESMA pergunta
+    // feita de novo depois de respondida sai de novo; o mesmo aviso repetido da mesma pergunta continua barrado.
+    const h = resumoCurto(String(titulo) + '\n' + String(texto) + (o.chave ? '\n' + o.chave : ''));
     if (vistos[h]) { await this.s.put(k, vistos); return { ok: true, repetido: true }; }
     vistos[h] = agora;
     await this.s.put(k, vistos);   // marca antes de mandar: dois avisos iguais ao mesmo tempo não saem os dois
-    const o = opcoes || {}, extra = {};
     if (NTFY_SEQ.ligado !== false) {
       const seq = o.tarefa ? seqNtfy(o.tarefa) : o.pc ? seqNtfy('agente-' + o.pc) : '';
       if (seq) extra.seq = seq;
@@ -234,6 +236,24 @@ export class ParteDoPC {
     if (o.prioridade) extra.prioridade = o.prioridade;
     if (Array.isArray(o.actions) && o.actions.length) extra.actions = o.actions;
     return Object.keys(extra).length ? this.c.avisarCelular(texto, titulo, extra) : this.c.avisarCelular(texto, titulo);
+  }
+
+  // Revisor 24P (bug 8): o lembrete da pergunta (15 min, 2 h) usa o mesmo seq do aviso dela e o substitui no celular.
+  // Se a pergunta tem botões, o lembrete leva botões novos (tokens novos; os velhos param de valer). Se não der para
+  // fazer botões mas ainda há botões vivos, o lembrete sai SEM seq (não apaga o aviso com botões).
+  async avisarLembrete(texto, titulo, opcoes) {
+    const t = opcoes && opcoes.tarefa ? (await this.tarefas()).find(x => x.id === opcoes.tarefa) : null;
+    if (!t || t.estado !== 'pergunta') return this.avisar(texto, titulo, opcoes);
+    let toques = null;
+    try { toques = await this.criarToques(t, lerPergunta(t.resposta), titulo); } catch (e) { toques = null; }
+    if (!toques) {
+      const vivos = Object.values(await this.toques()).some(x => x.id === t.id);
+      return this.avisar(texto, titulo, vivos ? (opcoes.prioridade ? { prioridade: opcoes.prioridade } : undefined) : opcoes);
+    }
+    const r = await this.avisar(texto, titulo, { ...opcoes, actions: toques.actions });
+    if (r && r.repetido) { const l = await this.toques(); toques.novos.forEach(h => delete l[h]); await this.s.put('pcToques', l); }
+    else await this.apagarToques(t.id, toques.novos);
+    return r;
   }
 
   // ---------------------------------------------------------------- resposta (Claude ou toque no aviso)
@@ -279,7 +299,8 @@ export class ParteDoPC {
     const origem = await this.s.get('pcOrigem');
     if (!origem) return null;
     const tudo = t.texto + '\n' + (t.resposta || '');
-    if (temDinheiro(tudo) || TOQUE_PERIGO.test(semAcento(t.resposta)) || TOQUE_PERIGO.test(semAcento(p.opcoes.join('\n')))) return null;
+    // Revisor 24P (bug 1): o PEDIDO também conta ("Apague os 3 anúncios" + "Posso seguir? 1) Sim" não ganha botão).
+    if (temDinheiro(tudo) || TOQUE_PERIGO.test(semAcento(t.texto)) || TOQUE_PERIGO.test(semAcento(t.resposta)) || TOQUE_PERIGO.test(semAcento(p.opcoes.join('\n')))) return null;
     const rotulos = p.opcoes.map(o => o.replace(/^\d{1,2}\)\s*/, ''));
     if (rotulos.some(r => !r || r.length > TOQUE_MAX_OPCAO || r.endsWith('…'))) return null;
     const lista = await this.toques();
@@ -358,18 +379,24 @@ export class ParteDoPC {
   async problemas() { try { return (await this.s.get('pcProblemas')) || []; } catch (e) { return []; } }
 
   async receitas() { return (await this.s.get('pcReceitas')) || {}; }
-  async receitasPara(pcId, chave) {
-    if (!RECEITAS.LIGADAS || !chave) return [];
-    return ((await this.receitas())[pcId + '|' + chave] || []).slice(-RECEITAS.USAR).reverse();
+  // Revisor 24P (bug 2): receita só com cliente real (ficha) e chave com o cliente; a que cita outro cliente (ficha ou
+  // nome conhecido) não é usada nem guardada.
+  async receitasPara(pcId, chave, cliente) {
+    if (!RECEITAS.LIGADAS || !chave || !cliente) return [];
+    const todas = await fichas(this.s);
+    return ((await this.receitas())[pcId + '|' + chave] || []).filter(r => !this.receitaDeOutro(todas, r.como_fiz, cliente)).slice(-RECEITAS.USAR).reverse();
+  }
+  receitaDeOutro(todas, como, cliente) {
+    const f = acharFicha(todas, cliente);
+    return deOutros(todas, como, cliente).length > 0 || citaConhecido(como, cliente, (f && f.apelidos) || []).length > 0;
   }
   async guardarReceita(pcId, t) {
-    if (!RECEITAS.LIGADAS || !t.chaveReceita || t.sem_receita || !t.comoFiz || t.pasta === 'editor' || !this.usaTela(t)) return false;
+    if (!RECEITAS.LIGADAS || !t.chaveReceita || !t.cliente || t.sem_receita || !t.comoFiz || t.pasta === 'editor' || !this.usaTela(t)) return false;
     const como = t.comoFiz;
     delete t.comoFiz;
-    // Nada de senha, código, e-mail, telefone; nem nome ou dado de outro cliente (ou de cliente, em tarefa sem cliente).
+    // Nada de senha, código, e-mail, telefone; nem nome ou dado de outro cliente (com ficha ou conhecido).
     const todas = await fichas(this.s);
-    const outros = t.cliente ? deOutros(todas, como, t.cliente) : citados(todas, como);
-    if (!receitaSegura(como) || outros.length) { t.receitaDescartada = true; await this.salvarTarefa(t); return false; }
+    if (!receitaSegura(como) || this.receitaDeOutro(todas, como, t.cliente)) { t.receitaDescartada = true; await this.salvarTarefa(t); return false; }
     const r = await this.receitas();
     const k = pcId + '|' + t.chaveReceita;
     r[k] = (r[k] || []).concat({ quando: Date.now(), pedido: curto(t.texto, 120), como_fiz: como }).slice(-RECEITAS.GUARDAR);
@@ -478,6 +505,7 @@ export class ParteDoPC {
       if (t.estado === 'rodando' && t.empurrar && t.sessao && agora - (t.empurrouEm || 0) > PC_REENTREGAR_MS) {
         empurrar.push([t, t.empurrar]);
         delete t.empurrar; t.estado = 'fila';
+        t.empurrouContinuou = true;   // Revisor 24P (bug 7): o "cancelada" que chegar atrasado é ignorado
         t.progresso = (t.progresso || []).concat('Parou o caminho travado: continua na mesma sessão por outro jeito.').slice(-PC_MAX_LINHAS);
         mudou = true;
         continue;
@@ -492,14 +520,14 @@ export class ParteDoPC {
           fila.push(t.item || this.itemNova(t));
           await this.s.put('pcFila:' + id, fila.slice(-20));
         } else {
-          t.estado = 'erro';
+          t.estado = 'erro'; delete t.voltar;
           t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.';
           t.atualizado = agora;
           perdidas.push(t);
         }
         mudou = true;
       } else if (t.estado === 'rodando' && agora - this.sinal(t) > PC_PERDIDA_MS) {
-        t.estado = 'erro';
+        t.estado = 'erro'; delete t.voltar;
         t.resposta = 'O conector do PC reiniciou (ou o PC desligou) no meio desta tarefa e ela parou. O que já tinha sido feito continua feito; confira e mande de novo o que faltar.';
         t.atualizado = agora;
         perdidas.push(t);
@@ -537,7 +565,7 @@ export class ParteDoPC {
     for (const x of vencidos) {
       const t = lista.find(y => y.id === x.id);
       if (t && t.estado === 'fila' && x.tipo !== 'cancelar') {
-        t.estado = 'erro';
+        t.estado = 'erro'; delete t.voltar;
         t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.';
         t.atualizado = agora;
         mudou = true;
@@ -610,6 +638,17 @@ export class ParteDoPC {
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
     const estado = ['feita', 'erro', 'pergunta', 'cancelada'].includes(c.estado) ? c.estado : 'feita';
     const antes = t.atualizado;   // 18/12 (empurrão): a parada do empurrão não conta como passo novo
+    // Revisor 24P (bug 7): o "cancelada" do empurrão que chega DEPOIS do plano B (que já mandou a continuação) não
+    // mata a continuação. Só vale uma vez e nunca para cancelamento do Leonardo, pausa ou ceder.
+    if (estado === 'cancelada' && t.empurrouContinuou && !t.cancelou && !t.pausada && !t.ceder && t.estado !== 'cancelada') {
+      delete t.empurrouContinuou;
+      t.progresso = (t.progresso || []).concat('Chegou atrasado o fim do caminho travado; a continuação segue.').slice(-PC_MAX_LINHAS);
+      await this.gravarTarefas(lista);
+      return json({ ok: true, ignorado: true });
+    }
+    // Revisor 24P (bug 6): terminou (feita/pergunta/erro) antes de receber o "pare": as marcas de pausa e de dar a
+    // vez não valem mais (senão a continuação, depois da resposta dele, era interrompida à toa).
+    if (estado !== 'cancelada') { delete t.ceder; delete t.cederVez; delete t.pausada; }
     if (t.estado !== 'cancelada') t.estado = estado;
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
     // 18/12 (conserto 4): a "cancelada" que veio da pausa automática (não foi o Leonardo) vira pergunta.
@@ -662,7 +701,8 @@ export class ParteDoPC {
       const outros = deOutros(await fichas(this.s), t.resposta + '\n' + (t.arquivos || []).join('\n'), t.cliente);
       if (outros.length) { conferente = 'A resposta desta tarefa da ' + t.cliente + ' cita dado de outro cliente: ' + outros.map(o => o.cliente + ' (' + o.achou + ')').join('; ') + '. Confira se não misturou.'; t.conferente = conferente; }
     }
-    if (['feita', 'erro', 'cancelada'].includes(t.estado)) delete t.extra;
+    // Revisor 24P (bug 4): a retentativa sem sessão vai como nova e precisa da ficha (t.extra) de novo.
+    if (!retentar && ['feita', 'erro', 'cancelada'].includes(t.estado)) delete t.extra;
     const g = this.limparGasto(c.gasto);
     if (g) { t.gasto = g; await this.somarGasto(pc.id, t, g); }
     if (cedeu && t.estado === 'fila') { await this.gravarTarefas(lista); await this.liberarTela(pc.id); return json({ ok: true, cedeu: true }); }
@@ -745,7 +785,7 @@ export class ParteDoPC {
         texto = (num ? num + ' · ' : '') + p.pergunta + (p.opcoes.length ? '\n' + p.opcoes.join('\n') : '') +
           '\nPedido: ' + curto(t.texto, 70) + ' (id ' + t.id + ')\nResponda pelo Claude: "' + (num || t.id) + ': sua resposta"' + (toques ? ' ou toque numa opção.' : '.') + rodape;
         let r = null;
-        try { r = await this.avisar(texto, titulo, toques ? { tarefa: t.id, prioridade: 4, actions: toques.actions } : { tarefa: t.id, prioridade: 4 }); } catch (e) { /* sem aviso */ }
+        try { r = await this.avisar(texto, titulo, { tarefa: t.id, prioridade: 4, chave: 'pergunta ' + (t.pergDesde || ''), ...(toques ? { actions: toques.actions } : {}) }); } catch (e) { /* sem aviso */ }
         // Aviso repetido (não saiu): os botões novos não existem no celular; os do aviso que saiu continuam valendo.
         // Saiu: só os botões novos valem (os de um aviso anterior desta tarefa saem).
         if (toques) { try { if (r && r.repetido) { const l = await this.toques(); toques.novos.forEach(h => delete l[h]); await this.s.put('pcToques', l); } else await this.apagarToques(t.id, toques.novos); } catch (e) { /* nada */ } }
@@ -769,6 +809,9 @@ export class ParteDoPC {
   deveInsistir(t, estado, parouSozinha) {
     if (!['feita', 'erro'].includes(estado) || !['feita', 'erro'].includes(t.estado)) return false;
     if (parouSozinha || t.rev || t.cancelou || t.insistiu || !t.sessao || t.sem_insistir) return false;
+    // Revisor 24P (bug 3): "não foi possível ainda: aguardando análise" é espera de fora → a volta sozinha cuida
+    // (insistir aqui podia subir o anúncio de novo, duplicado).
+    if (t.estado === 'feita' && pareceEsperando(t.resposta) && this.podeVoltar(t)) return false;   // (erro não volta: insiste)
     if (t.pasta === 'editor' || t.tipo === 'manutencao' || t.tipo === 'video') return false;
     return desistiu(t.resposta);
   }
@@ -1175,8 +1218,9 @@ export class ParteDoPC {
         await this.s.delete(['pcVisto:' + pc.id, 'pcInfo:' + pc.id, 'pcFila:' + pc.id]);
         // As tarefas abertas daquele PC acabam aqui (não ficam para um PC novo, nem "fila" para sempre).
         const tarefas = await this.tarefas();
-        let fechadas = 0;
+        let fechadas = 0, semVolta = false;
         for (const t of tarefas) {
+          if ((t.pc || 'pc1') === pc.id && t.voltar) { delete t.voltar; semVolta = true; }   // Revisor 24P: PC esquecido não volta mais
           if ((t.pc || 'pc1') === pc.id && ABERTAS.includes(t.estado)) {
             t.estado = 'cancelada'; t.resposta = t.resposta || 'O PC foi esquecido (ajustar_pc).'; t.atualizado = Date.now();
             delete t.aguardando; delete t.continuar; delete t.item;
@@ -1184,7 +1228,7 @@ export class ParteDoPC {
             this.avisarMudanca(t.id, t);
           }
         }
-        if (fechadas) await this.gravarTarefas(tarefas);
+        if (fechadas || semVolta) await this.gravarTarefas(tarefas);
         return { ok: true, mensagem: 'Esqueci o PC "' + this.rotulo(pc) + '"' + (fechadas ? ' e fechei ' + fechadas + ' tarefa(s) aberta(s) dele' : '') + '. Para ligar de novo, abra "Ligar conector do PC" nele.' };
       }
       if (typeof a.apelido === 'string') pc.apelido = a.apelido.trim().slice(0, 40);
@@ -1275,11 +1319,12 @@ export class ParteDoPC {
       }
       // 18/12 (receitas): tarefa de tela (não editor) → chave do lugar (+ cliente) e, se houver, como deu certo antes.
       if (a.sem_receita === true || a.sem_receita === 'true') t.sem_receita = true;
-      if (RECEITAS.LIGADAS && !t.sem_receita && this.usaTela(t) && pasta !== 'editor') {
+      // Revisor 24P (bug 2): só com cliente real (sem cliente ou "nenhum" a receita de uma marca ia para outra).
+      if (RECEITAS.LIGADAS && !t.sem_receita && t.cliente && this.usaTela(t) && pasta !== 'editor') {
         const chave = chaveReceita(texto, t.cliente);
         if (chave) {
           t.chaveReceita = chave;
-          const usar = await this.receitasPara(pc.id, chave);
+          const usar = await this.receitasPara(pc.id, chave, t.cliente);
           if (usar.length) { t.receita = textoReceitas(usar); t.receitaUsada = { chave, n: usar.length, de: usar.map(x => x.quando) }; }
         }
       }
