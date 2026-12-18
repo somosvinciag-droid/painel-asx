@@ -277,6 +277,7 @@ export const SUGESTOES = {
   cliente_misturado: ['fazem o conferente apitar (mistura de clientes)', 'revisar a ficha e os pedidos desse cliente'],
   cedeu_vez: ['seguram a tela tempo demais', 'dividir em tarefas menores'],
   pausou_repeticao: ['giram em falso e pausam sozinhas', 'revisar receita/caminho'],
+  muitas_voltas: ['batem o teto de voltas automáticas (tentar sozinho)', 'deixar o pedido mais claro ou dividir a tarefa'],
   voltou: ['terminam esperando algo de fora', 'pedir só depois que estiver pronto ou esperar menos'],
   lenta: ['passam da meta de tempo', 'achar o passo lento (login, caminho, receita) e encurtar'],
   espera_uso: ['ficam esperando o PC achar que ninguém está mexendo no mouse/teclado', 'consertar o detector de uso no programa do PC (thread de instalação)']

@@ -3528,5 +3528,100 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
 
   off = base;
 }
+{ // 32AS (18/12) teto de voltas automáticas por tarefa (economia de crédito): no máximo AUTO.MAX continuações sozinhas
+  const { AUTO, autoPode, PC_INSTRUCOES } = await import('../src/pc.js');
+  const { resumoProblemas } = await import('../src/esteira.js');
+  const S = 'sessao-as-000001';
+  const fim = (P, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, sessao: S, ...extra }, K1), '/pc/resultado', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const pôr = async (P, id, n) => { const l = await P.tarefas(); l.find(x => x.id === id).voltasAuto = n; await P.gravarTarefas(l); };
+  async function nova(extraT = {}) {
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push(titulo + ': ' + texto); };
+    const a = await T(P, { texto: 'No Meta, ative a campanha de teste', pc: L, tela: true, revisar: false, ...extraT });
+    await poll(P, K1);
+    return { P, a, av };
+  }
+  conf('32AS ligado por constante, teto 3, print reserva a última', AUTO.ligado === true && AUTO.MAX === 3 && AUTO.RESERVA === 1 &&
+    autoPode({ voltasAuto: 2 }, 'conferir') && autoPode({ voltasAuto: 2 }, 'insistir') && autoPode({ voltasAuto: 2 }, 'retentar') &&
+    !autoPode({ voltasAuto: 2 }, 'print') && autoPode({ voltasAuto: 1 }, 'print') && !autoPode({ voltasAuto: 3 }, 'insistir'));
+  // Cadeia: 1 volta anterior (simulada; depois do 32AT a volta do print não puxa outras) → conferir negativo (2) →
+  // erro passageiro/retentar (3) → "não consegui" (insistir) barrado no teto.
+  async function cadeia() {
+    const x = await nova();
+    if (AUTO.ligado) await pôr(x.P, x.a.id, 1); const r1 = { pedindo_print: true };
+    const v1 = await ver(x.P, x.a.id);
+    const r2 = (await fim(x.P, x.a.id, 'feita', 'A conta de anúncios está restrita.')).o;
+    const r3 = (await fim(x.P, x.a.id, 'erro', 'API Error: 529 Overloaded. Tente novamente.')).o;
+    const v3 = await ver(x.P, x.a.id);
+    await poll(x.P, K1);
+    const n = x.av.length;
+    const r4 = (await fim(x.P, x.a.id, 'erro', 'Não consegui ativar a campanha.')).o;
+    const itens = (await poll(x.P, K1, { ids: [] })).o.tarefas || [];
+    return { ...x, r1, r2, r3, r4, v1, v3, n, itens, t: await tarefa(x.P, x.a.id), v: await ver(x.P, x.a.id) };
+  }
+  const c = await cadeia();
+  conf('32AS print, conferir e retentar: as 3 voltas saem e contam', c.r1.pedindo_print && c.r2.conferindo && c.r3.retentou && c.t.voltasAuto === 3, { r1: c.r1, r2: c.r2, r3: c.r3, n: c.t.voltasAuto });
+  conf('32AS ver_tarefa_pc mostra voltas_auto (1 depois do print, 3 depois do retentar)', c.v1.voltas_auto === 1 && c.v3.voltas_auto === 3, { v1: c.v1.voltas_auto, v3: c.v3.voltas_auto });
+  conf('32AS 4ª (insistir) para no teto: entrega o erro como veio, sem continuação ao PC', !c.r4.insistiu && c.t.estado === 'erro' && !c.t.insistiu &&
+    !c.itens.some(i => i.id === c.a.id), { r4: c.r4, t: c.t.estado, itens: c.itens });
+  conf('32AS nota curta na resposta, no andamento e no ver_tarefa_pc', /Não consegui ativar a campanha\.\n\n\(Parei de tentar sozinho depois de 3 voltas\.\)$/.test(c.t.resposta) &&
+    /Parei de tentar sozinho depois de 3 voltas/.test(c.v.teto_voltas || '') && /insistir/.test(c.v.teto_voltas) && c.v.voltas_auto === 3 &&
+    c.t.progresso.some(l => /^Parei de tentar sozinho depois de 3 voltas \(teto: insistir\)/.test(l)), { r: c.t.resposta, v: c.v.teto_voltas });
+  conf('32AS aviso no celular (erro) com a nota numa linha própria', c.av.length === c.n + 1 && /tarefa com erro/.test(c.av.at(-1)) && /\nParei de tentar sozinho depois de 3 voltas\./.test(c.av.at(-1)), c.av.slice(c.n));
+  const probs = (await c.P.s.get('pcProblemas')) || [];
+  const res = resumoProblemas(probs);
+  conf('32AS o que melhorar anota "muitas voltas"', probs.some(y => y.tipo === 'muitas_voltas' && y.id === c.a.id) &&
+    res.some(y => y.tipo === 'muitas_voltas' && /teto de voltas automáticas/.test(y.texto)), res);
+  // Prioridade: com 2 voltas feitas, conferir negativo ainda vai; print cobrado não (a última fica para o que é mais importante).
+  { const x = await nova(); await pôr(x.P, x.a.id, 2);
+    const r = (await fim(x.P, x.a.id, 'feita', 'Pronto, ativei a campanha.')).o; const t = await tarefa(x.P, x.a.id);
+    conf('32AS teto perto: print cobrado não usa a última volta (entrega feita com a nota)', !r.pedindo_print && t.estado === 'feita' && !t.pediuPrint &&
+      /\(Parei de tentar sozinho depois de 2 voltas\.\)$/.test(t.resposta) && t.voltasAuto === 2, { r, t: t.estado, resp: t.resposta }); }
+  { const x = await nova(); await pôr(x.P, x.a.id, 2);
+    const r = (await fim(x.P, x.a.id, 'feita', 'A conta de anúncios está restrita.')).o; const t = await tarefa(x.P, x.a.id);
+    conf('32AS teto perto: conferir negativo usa a última volta', r.conferindo && t.voltasAuto === 3 && !t.tetoAuto, r); }
+  { const x = await nova({ revisar: true }); await pôr(x.P, x.a.id, 2);
+    const r = (await fim(x.P, x.a.id, 'feita', 'Pronto, ativei a campanha.')).o;
+    const r2 = (await fim(x.P, x.a.id, 'feita', 'APROVADO')).o; const t = await tarefa(x.P, x.a.id);
+    conf('32AS teto com revisão: a revisão roda (não conta) e a nota sai na entrega final', r.revisando && !r2.revisando && t.estado === 'feita' && t.voltasAuto === 2 &&
+      /aprovada/.test(t.resposta) && /\(Parei de tentar sozinho depois de 2 voltas\.\)$/.test(t.resposta) && !t.tetoPend, { r, r2, resp: t.resposta }); }
+  // Continuação pelo limite no teto: fica a pergunta (com as opções intactas) e o aviso traz a nota.
+  { const x = await nova({ texto: 'copia as fotos para a pasta nova', tela: false }); await pôr(x.P, x.a.id, 3);
+    const perg = 'Bati o limite de tempo. Continuo? 1) Sim 2) Não';
+    const r = (await fim(x.P, x.a.id, 'pergunta', perg, { limite_tipo: true })).o; const t = await tarefa(x.P, x.a.id);
+    conf('32AS limite no teto: não continua sozinha; pergunta sem a nota dentro, aviso com a nota', !r.continuou && t.estado === 'pergunta' && t.resposta === perg &&
+      /\nParei de tentar sozinho depois de 3 voltas\./.test(x.av.at(-1) || '') && /2\) Não/.test(x.av.at(-1) || ''), { r, t: t.estado, av: x.av });
+    // Ação pedida pelo Leonardo não tem teto: a resposta dele continua na mesma sessão.
+    const rr = await F(x.P, 'responder_tarefa_pc', { id: x.a.id, texto: '1', esperar: false });
+    const q = ((await poll(x.P, K1)).o.tarefas || []).find(i => i.id === x.a.id);
+    conf('32AS teto não bloqueia responder_tarefa_pc', !rr.erro && q && q.tipo === 'continuar' && q.sessao === S && q.texto.includes('1'), { rr, q }); }
+  { const x = await nova(); await pôr(x.P, x.a.id, 3);
+    const r = await T(x.P, { texto: 'No Meta, ative a campanha de teste de novo', pc: L, tela: true, revisar: false, pc_confirmado: true });
+    const t = await tarefa(x.P, r.id);
+    conf('32AS teto não bloqueia pc_confirmado (tarefa nova começa do zero)', !r.erro && t && !t.voltasAuto && !(await ver(x.P, r.id)).voltas_auto, { r, t }); }
+  // Volta sozinha ("aguardando") no teto: não marca a volta; o aviso diz que parou de tentar.
+  { const x = await nova({ texto: 'No Meta, suba o anúncio de teste' }); await pôr(x.P, x.a.id, 3);
+    await fim(x.P, x.a.id, 'feita', 'Subi o anúncio com print salvo em C:\\tarefas\\as\\anuncio.png; aguardando análise do Meta.');
+    const t = await tarefa(x.P, x.a.id);
+    conf('32AS volta sozinha no teto: não marca a volta, aviso com a nota', t.estado === 'feita' && !t.voltar && t.voltarParou &&
+      /Parei de tentar sozinho depois de 3 voltas e ainda estava esperando/.test(x.av.at(-1) || '') && t.tetoAuto && t.tetoAuto.barrou.includes('voltar'), { t: t.estado, voltar: t.voltar, av: x.av }); }
+  // Empurrão no teto: o vigiar só avisa (não pede para mudar de caminho).
+  { const base = { sessao: S, estado: 'rodando', texto: 'x' };
+    conf('32AS empurrão no teto: não empurra (só o aviso, como sem_empurrao)', (new ParteDoPC({ ctx: { storage: {} } })).podeEmpurrar({ ...base, voltasAuto: 2 }) &&
+      !(new ParteDoPC({ ctx: { storage: {} } })).podeEmpurrar({ ...base, voltasAuto: 3 })); }
+  // Tarefa comum (sem voltas): nada muda, sem voltas_auto.
+  { const x = await nova();
+    await fim(x.P, x.a.id, 'feita', 'Ativei a campanha. Print salvo em C:\\tarefas\\as\\ok.png');
+    const v = await ver(x.P, x.a.id);
+    conf('32AS tarefa sem voltas: sem voltas_auto nem nota', v.estado === 'feita' && v.voltas_auto === undefined && !v.teto_voltas && !/Parei de tentar/.test(v.resposta), v); }
+  // Desligado = antigo: a 4ª volta (insistir) sai, nada é contado.
+  { AUTO.ligado = false;
+    const d = await cadeia();
+    AUTO.ligado = true;
+    conf('32AS AUTO.ligado = false: igual a antes (insiste na 4ª, sem contador, sem nota)', d.r4.insistiu && !d.t.voltasAuto && !d.v.voltas_auto && !d.t.tetoAuto &&
+      d.itens.some(i => i.id === d.a.id && i.tipo === 'continuar'), { r4: d.r4, n: d.t.voltasAuto }); }
+  conf('32AS PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

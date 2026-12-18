@@ -115,6 +115,22 @@ export function semPrintDoQueMexeu(resposta, arquivos) {
   const r = semAcento(resposta);
   return !TEM_PRINT.test(r + '\n' + semAcento((arquivos || []).join('\n'))) && !NAO_MUDOU.test(r);
 }
+// 32AS (18/12, economia de crédito): teto de voltas automáticas por tarefa (as continuações que o servidor manda sem o
+// Leonardo pedir). Cada mecanismo é "uma vez", mas somados davam 6+. Contam: retentar, empurrão, insistir (e o "não
+// achei" da pergunta), conferir negativo, print cobrado, continuação pelo limite e cada volta sozinha. NÃO contam a
+// revisão (limite próprio), dar a vez na tela (só devolve a tela) e o que o Leonardo pede (responder, pc_confirmado).
+// Ordem quando o teto está perto: 1) conferir negativo e insistir (não afirmar errado) e 2) retentar, limite, empurrão
+// e volta sozinha (terminar o trabalho) vão até a última volta; 3) print cobrado (só prova de algo já feito) não usa
+// a última (RESERVA). Passou do teto: entrega como está com a nota "parei de tentar sozinho depois de N voltas".
+// Desligar: AUTO.ligado = false (igual a antes, nem conta).
+export const AUTO = { ligado: true, MAX: 3, RESERVA: 1, PRIORIDADE: { conferir: 1, insistir: 1, retentar: 2, limite: 2, empurrao: 2, voltar: 2, print: 3 } };
+export function autoPode(t, tipo) {
+  if (!AUTO.ligado) return true;
+  const teto = AUTO.MAX - ((AUTO.PRIORIDADE[tipo] || 2) >= 3 ? AUTO.RESERVA : 0);
+  return (t.voltasAuto || 0) < teto;
+}
+function contarAuto(t) { if (AUTO.ligado) t.voltasAuto = (t.voltasAuto || 0) + 1; }
+const notaTeto = n => 'Parei de tentar sozinho depois de ' + n + ' voltas.';
 // Revisor V (V1): em pergunta, insistir SÓ quando é "onde está / qual pasta / qual arquivo / qual link / em que lugar";
 // nunca em pergunta que pede licença para mexer, com opções Sim/Não, nem em tarefa urgente.
 const PERG_ONDE = /\bonde (esta|estao|fica|ficam|ele|ela|eles|elas|encontro|acho|salv|guard)|\b(qual|quais|em qual|em que|que) (a |o )?(pasta|pastas|arquivo|arquivos|link|links|lugar|caminho|diretorio)\b|\bem que lugar\b/;
@@ -548,7 +564,7 @@ export class ParteDoPC {
   // urgente: o PC para e o resultado "cancelada" vira continuação). Precisa da sessão; editor, vídeo, revisão, pausa,
   // ceder, sem_empurrao e VIGIA.EMPURRAO = false ficam de fora (só o aviso, como antes).
   podeEmpurrar(t) {
-    return VIGIA.EMPURRAO !== false && !t.sem_empurrao && !!t.sessao && !t.empurrou && t.estado === 'rodando' && !t.aguardando &&
+    return VIGIA.EMPURRAO !== false && !t.sem_empurrao && !!t.sessao && !t.empurrou && t.estado === 'rodando' && !t.aguardando && autoPode(t, 'empurrao') &&
       !ehVideo(t) && !t.rev && !t.ceder && !t.pausada && !t.cancelou;
   }
 
@@ -827,7 +843,7 @@ export class ParteDoPC {
       // 18/12 (empurrão): o PC parou a tarefa mas o resultado não chegou → continua direto na mesma sessão.
       if (t.estado === 'rodando' && t.empurrar && t.sessao && agora - (t.empurrouEm || 0) > PC_REENTREGAR_MS) {
         empurrar.push([t, t.empurrar]);
-        delete t.empurrar; t.estado = 'fila';
+        delete t.empurrar; t.estado = 'fila'; contarAuto(t);   // 32AS
         t.empurrouContinuou = true;   // Revisor 24P (bug 7): o "cancelada" que chegar atrasado é ignorado
         t.progresso = (t.progresso || []).concat('Parou o caminho travado: continua na mesma sessão por outro jeito.').slice(-PC_MAX_LINHAS);
         mudou = true;
@@ -1053,10 +1069,13 @@ export class ParteDoPC {
     delete t.item;
     t.atualizado = Date.now();
     // 18/12: erro passageiro (rede, timeout, 429, 5xx) → tenta de novo UMA vez sozinho, sem avisar.
-    const retentar = this.deveRetentar(t, estado, pausou || cedeu || voltouPrint);
+    // 32AS: teto de voltas automáticas. Cada mecanismo que ia voltar sozinho pergunta antes; barrado = anota em teto.
+    const teto = [];
+    const pode = tipo => { if (autoPode(t, tipo)) return true; teto.push(tipo); return false; };
+    const retentar = this.deveRetentar(t, estado, pausou || cedeu || voltouPrint) && pode('retentar');
     // 18/12: voltou "não consegui/não encontrei" → insiste UMA vez na mesma sessão antes de entregar.
     // (a pergunta de limite do tipo segue o caminho dela: continua sozinha ou vai para ele)
-    const insistir = !retentar && this.deveInsistir(t, estado, pausou || cedeu || voltouPrint || (estado === 'pergunta' && c.limite_tipo === true));
+    const insistir = !retentar && this.deveInsistir(t, estado, pausou || cedeu || voltouPrint || (estado === 'pergunta' && c.limite_tipo === true)) && pode('insistir');
     // 18/12 (conserto 2): conferente no fim: a resposta traz nome ou dado de outro cliente?
     let conferente = null;
     if (t.cliente && t.estado !== 'cancelada' && !insistir && !retentar && !empurrado) {
@@ -1071,7 +1090,7 @@ export class ParteDoPC {
     // Retentativa: como o insistir, fica "fila" e segura a vez da tela (não libera nem avisa). Com sessão continua
     // de onde parou; sem sessão manda de novo como nova.
     if (retentar) {
-      t.retentou = Date.now();
+      t.retentou = Date.now(); contarAuto(t);
       t.erroPassageiro = String(t.resposta || '').slice(0, 300);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Deu um erro passageiro: tentei de novo sozinho (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1081,6 +1100,7 @@ export class ParteDoPC {
       return json({ ok: true, retentou: true });
     }
     if (empurrado) {
+      contarAuto(t);   // 32AS: o empurrão já foi liberado pelo teto no vigiar (podeEmpurrar); aqui só conta
       t.atualizado = antes;   // o vigiar só considera "passo novo" o andamento que vier depois do empurrão
       await this.gravarTarefas(lista);
       await this.entregar(pc.id, this.itemContinuar(t, textoEmp));
@@ -1089,7 +1109,7 @@ export class ParteDoPC {
     // Como a continuação por limite: fica "fila" e entregue = 0, então segura a vez da tela (não libera nem avisa).
     if (insistir) {
       const perg = estado === 'pergunta';
-      t.insistiu = Date.now();
+      t.insistiu = Date.now(); contarAuto(t);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat(perg ? 'Perguntou onde está algo: pedi para procurar sozinho antes de perguntar (uma vez só).'
         : 'Disse que não conseguiu: pedi para tentar mais 2 caminhos antes de entregar (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1100,8 +1120,8 @@ export class ParteDoPC {
       return json({ ok: true, insistiu: true });
     }
     // 28Z: feita com conclusão negativa/alerta grave sem prova → confere de outros 2 jeitos (uma vez), antes da revisão.
-    if (this.deveConferir(t, estado, pausou || cedeu || empurrado || voltouPrint)) {
-      t.conferiuNegativo = Date.now();
+    if (this.deveConferir(t, estado, pausou || cedeu || empurrado || voltouPrint) && pode('conferir')) {
+      t.conferiuNegativo = Date.now(); contarAuto(t);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Concluiu algo negativo sem prova: pedi para conferir de outros 2 jeitos (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
@@ -1110,8 +1130,8 @@ export class ParteDoPC {
       return json({ ok: true, conferindo: true });
     }
     // 31AP: mexeu na tela e não mandou print → pede o print UMA vez (peso leve, sem mudar nada), antes da revisão.
-    if (this.devePrint(t, estado, pausou || cedeu || empurrado)) {
-      t.pediuPrint = Date.now();
+    if (this.devePrint(t, estado, pausou || cedeu || empurrado) && pode('print')) {
+      t.pediuPrint = Date.now(); contarAuto(t);
       t.antesPrint = String(t.resposta || '').slice(0, 19000);   // Revisor AT: a entrega de verdade (a volta só traz o print)
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Mexeu na tela e não mandou print: pedi o print do resultado (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1121,21 +1141,33 @@ export class ParteDoPC {
     }
     // 18/12: entregou "aguardando" algo de fora (e ainda há volta): a revisão fica para a entrega final.
     const espera = t.estado === 'feita' && !t.rev && this.podeVoltar(t) && pareceEsperando(t.resposta);
-    const aindaVolta = espera && (!t.voltar || t.voltar.vezes < VIGIA.VOLTAR_MIN.length);
+    const aindaVolta = espera && (!t.voltar || t.voltar.vezes < VIGIA.VOLTAR_MIN.length) && autoPode(t, 'voltar');
     // 18/12 (conserto 3): revisor. Enquanto revisa, a tarefa segue "rodando" e nada é avisado.
+    if (teto.length) t.tetoPend = [...new Set([...(t.tetoPend || []), ...teto])];   // 32AS: a nota sai depois da revisão
     const rev = aindaVolta ? null : await this.revisar(t, pc, g);
     if (rev) { await this.gravarTarefas(lista); await this.entregar(pc.id, rev); return json({ ok: true, revisando: true }); }
     // Esteira: parou só porque bateu o limite curto do tipo (agente 1.10.0+ manda limite_tipo) → continua UMA vez
     // sozinha, com o limite de sempre (45 min), sem perguntar ao Leonardo. Na segunda vez fica a pergunta.
     let continuou = false;
-    if (c.limite_tipo === true && t.estado === 'pergunta' && !t.continuou && t.sessao && (t.limite_min || LIMITE_MAX_MIN) < LIMITE_MAX_MIN) {
-      t.continuou = Date.now();
+    if (c.limite_tipo === true && t.estado === 'pergunta' && !t.continuou && t.sessao && (t.limite_min || LIMITE_MAX_MIN) < LIMITE_MAX_MIN && pode('limite')) {
+      t.continuou = Date.now(); contarAuto(t);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min' + (t.limiteMotivo ? '' : ' do tipo') + ': continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
       continuou = true;
     }
     // Confere de novo depois da revisão também (a entrega final revisada pode seguir "aguardando").
     const volta = continuou ? null : this.marcarVolta(t, t.estado === 'feita' && !t.rev && this.podeVoltar(t) && pareceEsperando(t.resposta));
+    if (volta && volta.teto) teto.push('voltar');
+    // 32AS: bateu o teto → entrega como está (feita/erro/pergunta), com a nota, e anota "muitas voltas" no o que melhorar.
+    const barrou = [...new Set([...(t.tetoPend || []), ...teto])];
+    if (!continuou) delete t.tetoPend;
+    const notaT = barrou.length && !continuou && t.estado !== 'cancelada' ? notaTeto(t.voltasAuto || 0) : '';
+    if (notaT) {
+      t.tetoAuto = { n: t.voltasAuto || 0, barrou };
+      // (na pergunta a nota não entra na resposta: estragaria as opções "1) … 2) …"; vai no aviso e no ver_tarefa_pc)
+      if (!(volta && volta.teto) && t.estado !== 'pergunta') t.resposta = (t.resposta + '\n\n(' + notaT + ')').slice(0, 20000);
+      t.progresso = (t.progresso || []).concat(notaT.replace(/\.$/, '') + ' (teto: ' + t.tetoAuto.barrou.join(', ') + ').').slice(-PC_MAX_LINHAS);
+    }
     if (t.estado === 'pergunta' && !t.pergDesde) t.pergDesde = Date.now();
     // Com volta marcada o cronômetro só fecha na entrega final (a espera entre as voltas conta como espera).
     if ((t.estado === 'feita' && !(volta && volta.min)) || t.estado === 'erro') await this.anotarTempo(pc.id, t);
@@ -1150,6 +1182,7 @@ export class ParteDoPC {
     // 18/12 (o que melhorar): erro, pergunta e "não consegui" mesmo depois de insistir.
     if (t.estado === 'erro' || t.estado === 'pergunta') await this.anotarProblema(t.estado, t);
     if (t.insistiu && ['feita', 'erro'].includes(t.estado) && desistiu(t.resposta)) await this.anotarProblema('desistiu', t);
+    if (notaT) await this.anotarProblema('muitas_voltas', t);
     // 18/12 (receitas): feita de verdade (sem "aguardando" pendente, sem conferente apitando) → guarda como fez.
     if (t.estado === 'feita' && !(volta && volta.min) && !conferente) { try { await this.guardarReceita(pc.id, t); } catch (e) { /* sem receita */ } }
     if (conferente) await this.anotarProblema('cliente_misturado', t);
@@ -1168,7 +1201,7 @@ export class ParteDoPC {
         titulo = (temDinheiro(t.texto + '\n' + (t.resposta || '')) ? 'Dinheiro em jogo: p' : 'P') + 'ergunta do ' + quem + (num ? ' (' + num + ')' : '') + (pausou ? ' — pausada' : '');
         let toques = null;
         try { toques = await this.criarToques(t, p, titulo); } catch (e) { toques = null; }
-        texto = (num ? num + ' · ' : '') + p.pergunta + (p.opcoes.length ? '\n' + p.opcoes.join('\n') : '') +
+        texto = (num ? num + ' · ' : '') + p.pergunta + (p.opcoes.length ? '\n' + p.opcoes.join('\n') : '') + (notaT ? '\n' + notaT : '') +
           '\nPedido: ' + curto(t.texto, 70) + ' (id ' + t.id + ')\nResponda pelo Claude: "' + (num || t.id) + ': sua resposta"' + (toques ? ' ou toque numa opção.' : '.') + rodape;
         let r = null;
         try { r = await this.avisar(texto, titulo, { tarefa: t.id, prioridade: 4, chave: 'pergunta ' + (t.pergDesde || ''), ...(toques ? { actions: toques.actions } : {}) }); } catch (e) { /* sem aviso */ }
@@ -1180,9 +1213,11 @@ export class ParteDoPC {
         titulo = (volta && volta.min ? 'esperando algo de fora (confiro de novo em ' + volta.min + ' min)' : t.estado === 'feita' ? 'tarefa pronta' : 'tarefa com erro') + ' — ' + quem;
         // 18/12: entregue "aguardando": o aviso diz que o servidor confere de novo sozinho (ele não precisa cobrar).
         const nota = !volta ? '' : volta.min ? '\nConfiro de novo sozinho às ' + hora(t.voltar.em) + ' (em ' + volta.min + ' min; volta ' + volta.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + ').'
-          : '\nParei de conferir sozinho depois de ' + volta.vezes + ' voltas e ainda estava esperando. Confira você ou mande de novo.';
+          : '\n' + (volta.teto ? notaT.replace(/\.$/, '') : 'Parei de conferir sozinho depois de ' + volta.vezes + ' voltas') + ' e ainda estava esperando. Confira você ou mande de novo.';
         const jaTentou = t.estado === 'erro' && t.retentou ? '\nJá tentei de novo sozinho uma vez (parecia erro passageiro) e falhou de novo.' : '';
-        texto = t.texto.slice(0, 80) + ' — ' + String(t.resposta || '').slice(0, 160) + nota + jaTentou + rodape;
+        // 32AS: a nota do teto vai numa linha própria (no fim da resposta podia ser cortada).
+        const resp = notaT && !volta ? String(t.resposta || '').replace('\n\n(' + notaT + ')', '') : String(t.resposta || '');
+        texto = t.texto.slice(0, 80) + ' — ' + resp.slice(0, 160) + nota + jaTentou + (notaT && !volta ? '\n' + notaT : '') + rodape;
       }
       // 18/12: pergunta e erro com prioridade 4 (como antes); pronta com 3 (menos barulho).
       try { await this.avisar(texto, titulo, { tarefa: t.id, prioridade: t.estado === 'feita' ? 3 : 4 }); } catch (e) { /* sem aviso */ }
@@ -1258,10 +1293,11 @@ export class ParteDoPC {
       return null;
     }
     const feitas = t.voltar ? t.voltar.vezes : 0;    // voltas já mandadas
-    if (feitas >= VIGIA.VOLTAR_MIN.length) {
+    const noTeto = feitas < VIGIA.VOLTAR_MIN.length && !autoPode(t, 'voltar');   // 32AS: teto de voltas automáticas
+    if (feitas >= VIGIA.VOLTAR_MIN.length || noTeto) {
       delete t.voltar; t.voltas = feitas; t.voltarParou = true;
       linha('Parei de conferir sozinho depois de ' + feitas + ' voltas (ainda esperando).');
-      return { parou: true, vezes: feitas };
+      return noTeto ? { parou: true, vezes: feitas, teto: true } : { parou: true, vezes: feitas };
     }
     const min = VIGIA.VOLTAR_MIN[feitas];
     const agora = Date.now();
@@ -1286,6 +1322,7 @@ export class ParteDoPC {
       t.estado = 'fila';
       t.paradoMs = (t.paradoMs || 0) + Math.max(0, agora - (v.desde || agora));   // cronômetro: entre voltas é espera
       t.voltar = { vezes: v.vezes, oque: v.oque, conferindo: agora };
+      contarAuto(t);   // 32AS
       delete t.pausada; delete t.semNovo; delete t.vistos;
       t.atualizado = agora;
       t.progresso = (t.progresso || []).concat('Volta ' + v.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + ': conferindo se terminou o que estava esperando.').slice(-PC_MAX_LINHAS);
@@ -1498,6 +1535,7 @@ export class ParteDoPC {
       if (t.limiteMotivo) { m.limite_min = t.limite_min; m.limite_motivo = t.limiteMotivo; }   // 31AO: só quando passou do tipo
       if (t.receitaUsada) m.receita = 'Usou ' + t.receitaUsada.n + ' receita(s) de "' + t.receitaUsada.chave + '" (como deu certo antes neste PC).';
       if (t.rev) m.revisando = 'Revisão ' + t.rev.revisoes + ' de ' + REVISOR.MAX_REVISOES + (t.rev.fase === 'corrigir' ? ' (corrigindo)' : '');
+      if (AUTO.ligado && t.voltasAuto > 0) m.voltas_auto = t.voltasAuto;   // 32AS
       if (t.aguardando) m.esperando_tela = true;
       else if (t.aba) m.aba = t.aba;   // 28AA: rodando numa vaga de aba
       // 25T: PC sem vaga e esta esperando vaga → posição na fila (a mais velha é a 1).
@@ -1535,10 +1573,12 @@ export class ParteDoPC {
     if (t.limiteMotivo) r.limite_motivo = t.limiteMotivo;   // 31AO
     if (t.aguardando) r.esperando_tela = 'Esperando a tela deste PC ficar livre (outra tarefa está usando a tela). Começa sozinha.';
     if (t.conferiuNegativo && t.estado === 'feita' && !t.rev) r.conferido = true;   // 28Z: passou pela segunda volta (conferiu o negativo)
+    if (AUTO.ligado && t.voltasAuto > 0) r.voltas_auto = t.voltasAuto;   // 32AS
+    if (t.tetoAuto) r.teto_voltas = notaTeto(t.tetoAuto.n) + ' Não fez: ' + t.tetoAuto.barrou.join(', ') + '.';
     if (t.retentou) r.retentou = 'Deu um erro passageiro às ' + hora(t.retentou) + ' (' + curto(t.erroPassageiro, 120) + ') e tentou de novo sozinho uma vez.';
     // 18/12: entregue "aguardando" algo de fora: quando o servidor confere de novo sozinho.
     if (t.voltar && t.voltar.em) { r.volta_em = hora(t.voltar.em); r.volta = 'Confere sozinho de novo na mesma sessão (volta ' + t.voltar.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + '): ' + t.voltar.oque; }
-    if (t.voltarParou) r.parou_de_conferir = 'Conferiu sozinho ' + t.voltas + ' vezes e ainda estava esperando; parou de conferir.';
+    if (t.voltarParou && !(t.tetoAuto && t.tetoAuto.barrou.includes('voltar'))) r.parou_de_conferir = 'Conferiu sozinho ' + t.voltas + ' vezes e ainda estava esperando; parou de conferir.';
     else if (t.voltas && !t.voltar) r.voltas = t.voltas;
     if (t.estado === 'pergunta') r.pergunta = t.resposta;
     if (['feita', 'erro', 'cancelada'].includes(t.estado)) r.resposta = completo ? t.resposta : String(t.resposta || '').slice(0, 1500);
