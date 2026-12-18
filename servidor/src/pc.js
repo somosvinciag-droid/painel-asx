@@ -45,6 +45,14 @@ export function seqNtfy(chave) {
   const s = String(chave == null ? '' : chave).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 61);
   return s ? 'pc-' + s : '';
 }
+// 18/12: responder pergunta com 1 toque no aviso do celular (botões do ntfy). false = desliga (o aviso volta a ser
+// só texto e a rota /pc/toque não faz nada).
+const TOQUE = true;
+const TOQUE_MS = 2 * 60 * 60 * 1000;            // cada botão vale 2 h e uma vez só
+const TOQUE_MAX_OPCAO = 40;                     // opção mais longa que isso não vira botão
+const TOQUE_USADO = 'Essa resposta já foi usada ou venceu. Responda pelo Claude.';
+// Pergunta (ou opção) que fala disto nunca ganha botão: a resposta é do Leonardo, pensando, pelo Claude.
+const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*|\bpublic\w*|\bpost(ar|e|o|a|ad\w*)\b|\bapag\w*|\bexclu\w*|\bdelet\w*|\bremov\w*|(envi|mand)\w* (a |uma |as |essa |esta )?(mensage|msg|whats|e-?mail|resposta)|(mensage\w*|whats\w*|e-?mail|respond\w*|direct)[^.\n]{0,40}\bclientes?\b|aceit\w* (os |as )?(termo|condic|polit)|\btermos\b|\bsenha|\bcodigo|\bcartao|\bassin\w*/;
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
@@ -81,6 +89,10 @@ function resumoCurto(x) {
   let a = 0x811c9dc5, b = 0x9747b28c;
   for (let i = 0; i < x.length; i++) { const c = x.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822507) + (b >>> 13); }
   return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+async function hashToque(token) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pc-toque:' + token));
+  return Array.from(new Uint8Array(d), x => x.toString(16).padStart(2, '0')).join('');
 }
 
 export class ParteDoPC {
@@ -151,6 +163,7 @@ export class ParteDoPC {
       await this.s.put('pcPendentes', pend.slice(-4));
       return json({ ok: true, ligado: false, codigo, vale_minutos: PC_CODIGO_MS / 60000 });
     }
+    if (p === '/pc/toque') return this.toque(request);   // botão do aviso: o token é a chave
     // daqui para baixo: só PC ligado
     const a = request.headers.get('Authorization') || '';
     const chave = a.startsWith('Bearer ') ? a.slice(7) : '';
@@ -158,11 +171,23 @@ export class ParteDoPC {
     const h = await sha256(chave);
     const pc = (await this.pcs()).find(x => iguais(x.hash, h));
     if (!pc) return json({ erro: 'PC não ligado' }, 403);
+    await this.guardarOrigem(request);
 
     if (p === '/pc/pedidos') return this.pedidos(request, json, pc);
     if (p === '/pc/andamento') return this.andamento(request, json, pc);
     if (p === '/pc/resultado') return this.resultado(request, json, pc);
     return json({ erro: 'rota desconhecida' }, 404);
+  }
+
+  // 18/12 (botões do aviso): a URL pública do Worker não está no código (workers.dev depende da conta). Guarda a
+  // origem que o PC ligado usa para falar com o servidor (requisição autenticada, só https): é a mesma que o celular
+  // alcança. Só grava quando muda.
+  async guardarOrigem(request) {
+    let o = '';
+    try { o = new URL(request.url).origin; } catch (e) { return; }
+    if (!/^https:\/\/[a-z0-9.-]+$/i.test(o) || o === this.origemVista) return;
+    if ((await this.s.get('pcOrigem')) !== o) await this.s.put('pcOrigem', o);
+    this.origemVista = o;
   }
 
   async tarefas() { return (await this.s.get('pcTarefas')) || []; }
@@ -192,7 +217,7 @@ export class ParteDoPC {
   // 18/12 (mensagens duplicadas): todo aviso do PC ao celular passa por aqui. O mesmo título + texto em menos de
   // 10 min não sai de novo. Guarda só um resumo curto (hash) com a hora; os velhos saem.
   // opcoes (opcional): { tarefa: id } → seq da tarefa; { pc: id } → seq do agente daquele PC (caiu/voltou);
-  // { prioridade } 1 a 5. Sem opcoes, chama avisarCelular com 2 argumentos (como antes).
+  // { prioridade } 1 a 5; { actions } botões do ntfy. Sem opcoes, chama avisarCelular com 2 argumentos (como antes).
   async avisar(texto, titulo, opcoes) {
     const agora = Date.now();
     const k = 'pcAvisados';
@@ -207,7 +232,90 @@ export class ParteDoPC {
       if (seq) extra.seq = seq;
     }
     if (o.prioridade) extra.prioridade = o.prioridade;
+    if (Array.isArray(o.actions) && o.actions.length) extra.actions = o.actions;
     return Object.keys(extra).length ? this.c.avisarCelular(texto, titulo, extra) : this.c.avisarCelular(texto, titulo);
+  }
+
+  // ---------------------------------------------------------------- resposta (Claude ou toque no aviso)
+
+  // O mesmo que responder_tarefa_pc faz com a resposta (sem esperar o fim). Devolve a tarefa dona da tela, se a
+  // resposta ficou guardada esperando a vez. Os botões do aviso desta pergunta param de valer aqui.
+  async continuarComResposta(t, lista, texto) {
+    await this.apagarToques(t.id);
+    t.estado = 'fila';
+    if (t.pergDesde) { t.pergMs = (t.pergMs || 0) + Date.now() - t.pergDesde; delete t.pergDesde; }
+    t.progresso = (t.progresso || []).concat('Leonardo respondeu: ' + texto.slice(0, 200)).slice(-PC_MAX_LINHAS);
+    delete t.pausada; delete t.semNovo; delete t.vistos;
+    delete t.voltar;   // 18/12: a conversa assumiu; a volta sozinha marcada não vale mais
+    t.atualizado = Date.now();
+    const dono = this.usaTela(t) ? await this.telaDe(t.pc || 'pc1', lista.filter(x => x !== t)) : null;
+    if (dono) {
+      t.aguardando = true; t.paradoDesde = Date.now();
+      t.continuar = texto.slice(0, 4000);
+      await this.gravarTarefas(lista);
+      return dono;
+    }
+    await this.gravarTarefas(lista);
+    await this.entregar(t.pc || 'pc1', this.itemContinuar(t, texto.slice(0, 4000)));
+    return null;
+  }
+
+  // Toques guardados por sha256 do token (o token em si só existe no aviso). Os vencidos saem a cada gravação.
+  async toques() {
+    const agora = Date.now();
+    return Object.fromEntries(Object.entries((await this.s.get('pcToques')) || {}).filter(([, x]) => agora - x.criado < TOQUE_MS));
+  }
+
+  async apagarToques(id, manter = []) {
+    const tudo = (await this.s.get('pcToques')) || {};
+    const fica = Object.fromEntries(Object.entries(await this.toques()).filter(([h, x]) => x.id !== id || manter.includes(h)));
+    if (Object.keys(tudo).length !== Object.keys(fica).length) await this.s.put('pcToques', fica);
+  }
+
+  // Botões para a pergunta, se ela pode ter: 2 ou 3 opções curtas, sem dinheiro e sem nada que seja dele decidir
+  // com calma (pagar, publicar, apagar, mensagem a cliente, termos, senha…). Sem a URL pública conhecida, sem botão.
+  async criarToques(t, p, titulo) {
+    if (!TOQUE || p.opcoes.length < 2 || p.opcoes.length > 3) return null;
+    const origem = await this.s.get('pcOrigem');
+    if (!origem) return null;
+    const tudo = t.texto + '\n' + (t.resposta || '');
+    if (temDinheiro(tudo) || TOQUE_PERIGO.test(semAcento(t.resposta)) || TOQUE_PERIGO.test(semAcento(p.opcoes.join('\n')))) return null;
+    const rotulos = p.opcoes.map(o => o.replace(/^\d{1,2}\)\s*/, ''));
+    if (rotulos.some(r => !r || r.length > TOQUE_MAX_OPCAO || r.endsWith('…'))) return null;
+    const lista = await this.toques();
+    const novos = [], actions = [];
+    for (let i = 0; i < p.opcoes.length; i++) {
+      const b = crypto.getRandomValues(new Uint8Array(16));
+      const token = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+      const h = await hashToque(token);
+      lista[h] = { id: t.id, opcao: p.opcoes[i], criado: Date.now(), q: resumoCurto(String(t.resposta || '')), titulo: String(titulo).slice(0, 120) };
+      novos.push(h);
+      actions.push({ action: 'http', label: rotulos[i], url: origem + '/pc/toque?t=' + token, method: 'POST', body: '', clear: true });
+    }
+    await this.s.put('pcToques', lista);
+    return { actions, novos };
+  }
+
+  // POST /pc/toque?t=<token> (botão do aviso). Sem outra autenticação: o token aleatório de 128 bits é a chave,
+  // vale 2 h e uma vez só. Sempre 200 com texto simples (o ntfy só mostra se deu certo).
+  async toque(request) {
+    const texto = (x, st = 200) => new Response(x, { status: st, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+    if (request.method !== 'POST') return texto('Use o botão do aviso.', 405);   // GET (prévia de link) não gasta o token
+    let token = '';
+    try { token = new URL(request.url).searchParams.get('t') || ''; } catch (e) { /* sem token */ }
+    if (!TOQUE || !/^[0-9a-f]{32}$/.test(token)) return texto(TOQUE_USADO);
+    const h = await hashToque(token);
+    const x = (await this.toques())[h];
+    if (!x) return texto(TOQUE_USADO);
+    await this.apagarToques(x.id);   // uma vez só: some este e os outros botões da mesma pergunta antes de responder
+    const lista = await this.tarefas();
+    const t = lista.find(y => y.id === x.id);
+    // A pergunta tem que ser a mesma do aviso (outra pergunta mais nova na mesma tarefa não aceita o botão velho).
+    if (!t || t.estado !== 'pergunta' || resumoCurto(String(t.resposta || '')) !== x.q) return texto(TOQUE_USADO);
+    if (!(await this.pcs()).some(p => p.id === (t.pc || 'pc1'))) return texto('O PC dessa tarefa não está mais ligado. Responda pelo Claude.');
+    await this.continuarComResposta(t, lista, x.opcao);
+    try { await this.avisar('Respondido: ' + x.opcao, x.titulo, { tarefa: t.id }); } catch (e) { /* sem aviso */ }
+    return texto('Respondido: ' + x.opcao);
   }
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
@@ -612,8 +720,16 @@ export class ParteDoPC {
         const p = lerPergunta(t.resposta);
         const num = t.num ? 'P' + t.num : '';
         titulo = (temDinheiro(t.texto + '\n' + (t.resposta || '')) ? 'Dinheiro em jogo: p' : 'P') + 'ergunta do ' + quem + (num ? ' (' + num + ')' : '') + (pausou ? ' — pausada' : '');
+        let toques = null;
+        try { toques = await this.criarToques(t, p, titulo); } catch (e) { toques = null; }
         texto = (num ? num + ' · ' : '') + p.pergunta + (p.opcoes.length ? '\n' + p.opcoes.join('\n') : '') +
-          '\nPedido: ' + curto(t.texto, 70) + ' (id ' + t.id + ')\nResponda pelo Claude: "' + (num || t.id) + ': sua resposta".' + rodape;
+          '\nPedido: ' + curto(t.texto, 70) + ' (id ' + t.id + ')\nResponda pelo Claude: "' + (num || t.id) + ': sua resposta"' + (toques ? ' ou toque numa opção.' : '.') + rodape;
+        let r = null;
+        try { r = await this.avisar(texto, titulo, toques ? { tarefa: t.id, prioridade: 4, actions: toques.actions } : { tarefa: t.id, prioridade: 4 }); } catch (e) { /* sem aviso */ }
+        // Aviso repetido (não saiu): os botões novos não existem no celular; os do aviso que saiu continuam valendo.
+        // Saiu: só os botões novos valem (os de um aviso anterior desta tarefa saem).
+        if (toques) { try { if (r && r.repetido) { const l = await this.toques(); toques.novos.forEach(h => delete l[h]); await this.s.put('pcToques', l); } else await this.apagarToques(t.id, toques.novos); } catch (e) { /* nada */ } }
+        return json({ ok: true });
       } else {
         titulo = (volta && volta.min ? 'esperando algo de fora (confiro de novo em ' + volta.min + ' min)' : t.estado === 'feita' ? 'tarefa pronta' : 'tarefa com erro') + ' — ' + quem;
         // 18/12: entregue "aguardando": o aviso diz que o servidor confere de novo sozinho (ele não precisa cobrar).
@@ -1214,21 +1330,8 @@ export class ParteDoPC {
       if (['fila', 'rodando'].includes(t.estado)) return { erro: 'Essa tarefa ainda está rodando. Espere acabar ou cancele.' };
       if (t.estado === 'cancelada') return { erro: 'Essa tarefa foi cancelada e não volta a rodar. Se o Leonardo quiser, mande uma tarefa nova.' };
       if (!(await this.pcs()).some(p => p.id === (t.pc || 'pc1'))) return { erro: 'O PC dessa tarefa não está mais ligado ao conector.' };
-      t.estado = 'fila';
-      if (t.pergDesde) { t.pergMs = (t.pergMs || 0) + Date.now() - t.pergDesde; delete t.pergDesde; }
-      t.progresso = (t.progresso || []).concat('Leonardo respondeu: ' + texto.slice(0, 200)).slice(-PC_MAX_LINHAS);
-      delete t.pausada; delete t.semNovo; delete t.vistos;
-      delete t.voltar;   // 18/12: a conversa assumiu; a volta sozinha marcada não vale mais
-      t.atualizado = Date.now();
-      const dono = this.usaTela(t) ? await this.telaDe(t.pc || 'pc1', lista.filter(x => x !== t)) : null;
-      if (dono) {
-        t.aguardando = true; t.paradoDesde = Date.now();
-        t.continuar = texto.slice(0, 4000);
-        await this.gravarTarefas(lista);
-        return { ...(await this.resumoTarefa(t)), aviso: 'Resposta guardada. A tela desse PC está com outra tarefa (' + dono.id + '); esta continua sozinha quando a tela ficar livre.' };
-      }
-      await this.gravarTarefas(lista);
-      await this.entregar(t.pc || 'pc1', this.itemContinuar(t, texto.slice(0, 4000)));
+      const dono = await this.continuarComResposta(t, lista, texto);
+      if (dono) return { ...(await this.resumoTarefa(t)), aviso: 'Resposta guardada. A tela desse PC está com outra tarefa (' + dono.id + '); esta continua sozinha quando a tela ficar livre.' };
       const fim = await this.esperarFim(t.id, PC_ESPERA_FERRAMENTA_MS);
       const atual = (await this.tarefas()).find(x => x.id === t.id) || t;
       return fim ? this.resumoTarefa(atual) : { ...(await this.resumoTarefa(atual)), aviso: 'Continuando no PC. Pergunte depois com ver_tarefa_pc.' };
@@ -1245,6 +1348,7 @@ export class ParteDoPC {
       const esperava = !!t.aguardando;
       delete t.voltar;
       t.estado = 'cancelada'; t.cancelou = true;
+      await this.apagarToques(t.id);   // 18/12: os botões do aviso desta tarefa param de valer
       delete t.aguardando;
       delete t.continuar;
       delete t.item;
@@ -1326,7 +1430,7 @@ export const PC_INSTRUCOES =
   'RECEITAS: tarefa de tela feita guarda a linha "COMO FIZ" por PC + lugar + cliente; a próxima igual recebe como deu certo antes (receita no ver_tarefa_pc); sem_receita = true desliga. ' +
   'ESPERA DE FORA: tarefa entregue "aguardando" algo (análise, upload, render, código) é conferida de novo sozinha na mesma sessão em 10, 20 e 30 min (volta_em no ver_tarefa_pc); sem_voltar = true desliga. ' +
   'perguntas_pc = lista única de tudo que espera o Leonardo (todos os PCs e conversas); toda resposta traz esperando_voce ' +
-  'quando há algo. Cada pergunta aberta tem um número (P1, P2…, o mesmo do aviso no celular): use-o com o Leonardo e no responder_tarefa_pc. estado_pc traz o link do painel. ' +
+  'quando há algo. Cada pergunta aberta tem um número (P1, P2…, o mesmo do aviso no celular): use-o com o Leonardo e no responder_tarefa_pc. Pergunta simples (2-3 opções, sem dinheiro) pode ser respondida por ele no botão do aviso: se a tarefa já saiu de "pergunta", não pergunte de novo. estado_pc traz o link do painel. ' +
   'EDITOR TOLEDO: mudança no editor = tarefa (onde = "editor") só no ramo previa de %USERPROFILE%\\Editor Toledo\\repo ' +
   '(VERSAO, NOVIDADES.md, testes, push previa); com 100% dos testes a mesma tarefa libera (push previa:principal, ' +
   'py.bat --atualizar, seguranca.py integridade criar + conferir); falhou = não libera e conta. "volta" = py.bat --voltar. ' +

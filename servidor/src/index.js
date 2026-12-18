@@ -241,6 +241,7 @@ export class Central {
 
   // 18/12: opcoes (opcional) = { seq, prioridade }. seq vira o sequence_id do ntfy: um aviso novo com o mesmo seq
   // SUBSTITUI o anterior no celular (um aviso por tarefa). prioridade 1 a 5 (padrão 4, como antes).
+  // actions (opcional): até 3 botões do ntfy ({ action: 'http', label, url, method, body, clear }).
   async avisarCelular(texto, titulo = 'Painel ASX', opcoes = {}) {
     const topico = await this.ctx.storage.get('ntfy');
     if (!topico) return { erro: 'A central ainda não mandou o canal do ntfy.' };
@@ -248,6 +249,7 @@ export class Central {
     const corpo = { topic: topico, message: texto, title: titulo, tags: ['red_car'], priority: 4 };
     if ([1, 2, 3, 4, 5].includes(o.prioridade)) corpo.priority = o.prioridade;
     if (typeof o.seq === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.seq)) corpo.sequence_id = o.seq;
+    if (Array.isArray(o.actions) && o.actions.length) corpo.actions = o.actions.slice(0, 3);
     const r = await fetch('https://ntfy.sh/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

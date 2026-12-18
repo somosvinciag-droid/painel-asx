@@ -1095,5 +1095,90 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('editor: não recebe nem guarda receita', it && !/Da última vez/.test(it.texto) && !/caminho|Cortes/.test(JSON.stringify(Object.keys(await rec()).filter(x => !x.includes('meta:'))) ) && !(await rec())[g + '|meta:herbomel'].some(x => /Cortes/.test(x.como_fiz)), it && it.texto);
   off = 0;
 }
+{ // 22J (18/12) responder pergunta com 1 toque no aviso do celular (botões http do ntfy, token de 128 bits, 2 h, 1 vez)
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const rq = (body, k, path = '/pc/pedidos') => ({ ...req(body, k), url: ORIG + path, method: 'POST' });
+  const toque = (P, url, method = 'POST') => P.rota({ url, method, headers: { get: () => '' }, json: async () => ({}) }, '/pc/toque', U);
+  const novoT = async (comOrigem = true) => {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    if (comOrigem) await P.rota(rq({}, K1), '/pc/pedidos', U);
+    return [P, av];
+  };
+  const perguntar = async (P, k, pc, resposta, texto = 'organiza os arquivos da pasta') => {
+    const t = await T(P, { texto, pc, tela: false, revisar: false });
+    await P.rota(rq({}, k), '/pc/pedidos', U);
+    await P.rota(rq({ id: t.id, estado: 'pergunta', resposta }, k, '/pc/resultado'), '/pc/resultado', U);
+    return t;
+  };
+  const nToques = async P => Object.keys((await P.s.get('pcToques')) || {}).length;
+  // A) 2 opções sem dinheiro → 2 botões e 2 tokens
+  { const [P, av] = await novoT();
+    conf('origem pública guardada da requisição autenticada do PC', (await P.s.get('pcOrigem')) === ORIG);
+    const a = await perguntar(P, K1, L, 'Qual pasta?\n1) Downloads\n2) Documentos');
+    const q = av.at(-1), acts = (q.opcoes || {}).actions || [];
+    conf('pergunta com 2 opções sem dinheiro: 2 botões http POST com token aleatório', acts.length === 2 && acts.map(x => x.label).join() === 'Downloads,Documentos' &&
+      acts.every(x => x.action === 'http' && x.method === 'POST' && x.clear === true && new RegExp('^' + ORIG + '/pc/toque\\?t=[0-9a-f]{32}$').test(x.url)) && acts[0].url !== acts[1].url && (await nToques(P)) === 2 && /toque numa opção/.test(q.texto), q);
+    conf('o token não fica guardado em claro', !JSON.stringify(await P.s.get('pcToques')).includes(acts[0].url.split('=')[1]));
+    let r = await toque(P, acts[0].url, 'GET');
+    conf('GET (prévia de link) não gasta o token', r.status === 405 && (await nToques(P)) === 2 && (await ver(P, a.id)).estado === 'pergunta');
+    r = await toque(P, acts[0].url);
+    const it = (await poll(P, K1)).o.tarefas.find(x => x.id === a.id);
+    conf('tocar: 200, responde a tarefa com a opção (mesmo caminho do responder_tarefa_pc)', r.status === 200 && (await r.text()) === 'Respondido: 1) Downloads' && it && it.tipo === 'continuar' && /1\) Downloads/.test(it.texto) && (await ver(P, a.id)).estado !== 'pergunta', { it });
+    conf('avisa "Respondido" com o mesmo título da pergunta e apaga o outro token', av.at(-1).texto === 'Respondido: 1) Downloads' && av.at(-1).titulo === q.titulo && (await nToques(P)) === 0, av.at(-1));
+    r = await toque(P, acts[0].url); const r2 = await toque(P, acts[1].url);
+    conf('tocar de novo (ou a outra opção): não faz nada', r.status === 200 && (await r.text()) === 'Essa resposta já foi usada ou venceu. Responda pelo Claude.' && /já foi usada/.test(await r2.text()) && ids(await poll(P, K1)).every(x => !x.includes(a.id)));
+    r = await toque(P, ORIG + '/pc/toque?t=zz');
+    conf('token inválido: 200 com o texto e nada feito', r.status === 200 && /já foi usada ou venceu/.test(await r.text()));
+  }
+  // B) dinheiro em jogo, "publicar", 4 opções, opção longa, sem origem conhecida → sem botão
+  { const [P, av] = await novoT();
+    await perguntar(P, K1, L, 'A campanha ficou ativa gastando R$ 5 por dia. Deixo ligada? 1) Sim 2) Não', 'confere a campanha');
+    conf('pergunta com dinheiro: sem botão e sem token', !(av.at(-1).opcoes || {}).actions && (await nToques(P)) === 0, av.at(-1));
+    await perguntar(P, K2, G, 'O vídeo ficou pronto.\n1) Publicar agora\n2) Esperar');
+    conf('opção "publicar": sem botão', !(av.at(-1).opcoes || {}).actions && (await nToques(P)) === 0, av.at(-1));
+    await perguntar(P, K1, L, 'Mando a mensagem para o cliente? 1) Sim 2) Não');
+    conf('pergunta de mensagem a cliente (opções Sim/Não): sem botão', !(av.at(-1).opcoes || {}).actions && (await nToques(P)) === 0, av.at(-1));
+    await perguntar(P, K2, G, 'Qual?\n1) A\n2) B\n3) C\n4) D');
+    conf('4 opções: sem botão', !(av.at(-1).opcoes || {}).actions, av.at(-1));
+    await perguntar(P, K1, L, 'Qual nome?\n1) Relatório completo de dezembro com todas as abas\n2) Resumo');
+    conf('opção longa: sem botão', !(av.at(-1).opcoes || {}).actions, av.at(-1));
+    const [P2, av2] = await novoT(false);
+    const x = await T(P2, { texto: 'organiza', pc: L, tela: false, revisar: false }); await poll(P2, K1);
+    await P2.rota(req({ id: x.id, estado: 'pergunta', resposta: 'Qual pasta?\n1) Downloads\n2) Documentos' }, K1), '/pc/resultado', U);
+    conf('sem a URL pública conhecida: sem botão (aviso de sempre)', !(av2.at(-1).opcoes || {}).actions && /Responda pelo Claude/.test(av2.at(-1).texto), av2.at(-1));
+  }
+  // C) vencido (2 h) e resposta pelo Claude invalidam
+  { const [P, av] = await novoT();
+    const a = await perguntar(P, K1, L, 'Qual pasta?\n1) Downloads\n2) Documentos');
+    const acts = av.at(-1).opcoes.actions;
+    off += 2 * 3600e3 + 60e3;
+    let r = await toque(P, acts[0].url);
+    conf('token vencido (2 h): não faz nada', /já foi usada ou venceu/.test(await r.text()) && (await ver(P, a.id)).estado === 'pergunta');
+    off = 0;
+    const b = await perguntar(P, K2, G, 'Qual mês?\n1) Novembro\n2) Dezembro');
+    const bt = av.at(-1).opcoes.actions;
+    await F(P, 'responder_tarefa_pc', { id: b.id, texto: 'Dezembro' });
+    conf('resposta pelo Claude apaga os tokens daquela pergunta', !Object.values((await P.s.get('pcToques')) || {}).some(x => x.id === b.id));
+    await poll(P, K2);
+    r = await toque(P, bt[0].url);
+    conf('tocar depois da resposta pelo Claude: não faz nada', /já foi usada/.test(await r.text()) && ids(await poll(P, K2)).every(x => !x.includes(b.id)));
+    const c = await perguntar(P, K1, L, 'Qual cor?\n1) Azul\n2) Verde');
+    const ct = av.at(-1).opcoes.actions;
+    await F(P, 'cancelar_tarefa_pc', { id: c.id });
+    r = await toque(P, ct[1].url);
+    conf('tarefa cancelada: botão não faz nada', /já foi usada/.test(await r.text()) && (await ver(P, c.id)).estado === 'cancelada');
+  }
+  // D) avisarCelular: 2 argumentos como antes; com actions manda os botões ao ntfy
+  { const { Central } = await import('../src/index.js'); const enviados = []; const fOrig = globalThis.fetch;
+    globalThis.fetch = async (u, o) => { enviados.push(JSON.parse(o.body)); return { ok: true }; };
+    const fake = { ctx: { storage: { get: async () => 'topicoteste123' } } };
+    await Central.prototype.avisarCelular.call(fake, 'oi', 'título');
+    await Central.prototype.avisarCelular.call(fake, 'oi', 'título', { actions: [1, 2, 3, 4].map(i => ({ action: 'http', label: 'o' + i, url: ORIG + '/pc/toque?t=x' })) });
+    globalThis.fetch = fOrig;
+    conf('avisarCelular com 2 argumentos: sem actions; com actions: no máximo 3', !('actions' in enviados[0]) && enviados[0].title === 'título' && enviados[1].actions.length === 3, enviados);
+  }
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
