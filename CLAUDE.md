@@ -648,3 +648,13 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      igual em 24 h volta com `aviso_login` e o pedido leva a linha "estava deslogado" (não é barrada). `novidades`
      (até 5) nas respostas das ferramentas do PC. Desligar: `LOGINS = false` (esteira.js),
      `NOVIDADES.ligado = false` (pc.js).
+  25. Revisor AC (4f0bdc2): `pareceDeslogado` ignora login que deu certo; só ferramentas que mostram novidades marcam
+     visto; "voltou" de madrugada sai com prioridade 1; gasto alto guardado por dia (máx. 2).
+  26. Conferir antes de negar (1ec76e4): feita negativa sem prova ganha uma continuação "confira de 2 jeitos"
+     (`t.conferiuNegativo`). Desligar: `CONFERIR_NEGATIVO.ligado = false` ou `sem_conferir` na tarefa.
+  27. Tarefas lentas (5b804b5): `pcDuracoes` (14 dias, 300) por PC + lugar; "lenta" no o que melhorar; `mais_lentas`
+     em gasto_pc/painel; `costuma_levar` em tarefa_no_pc. Desligar: `LENTAS.ligado = false`.
+  28. Fila por abas (67e56c9): só liga com o agente mandando `abas: N` em /pc/pedidos; tarefa só de navegador pega
+     vaga de aba. Desligar: `ABAS.ligado = false`.
+  29. Botão "Mandar p/ outro PC" (eb6dfdf): tarefa da fila parada (PC fora 5 min, espera 15 min) com o outro PC
+     livre ganha botão; o toque move como pc_confirmado. Nunca sozinho. Desligar: `OUTRO_PC.ligado = false`.
