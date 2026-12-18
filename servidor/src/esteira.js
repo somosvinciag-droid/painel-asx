@@ -70,7 +70,10 @@ const PESOS_OK = ['leve', 'normal', 'forte'];
 //  - Meta da Mineirita/Labevic saiu: não se sabe ao certo em qual PC está o login (falta o Leonardo confirmar).
 const META_FORTE = /\bmeta\b|facebook|instagram|business (suite|manager)|gerenciador de anuncios/;
 const META_FRACO = /anunci|campanha|gerenciador|business/;
-export function falaDeMeta(t) { return META_FORTE.test(t) || (META_FRACO.test(t) && !/google/.test(t)); }
+// Revisor AR: com o cliente no mapa (30AJ), "campanha" de um pedido da Loja Integrada/Merchant Center da Herbomel no PC
+// do Leonardo era barrada como Meta. Palavra fraca não conta como Meta quando o texto fala de Google ou dessas lojas.
+const NAO_META = /google|loja integrada|merchant center|mercado livre/;
+export function falaDeMeta(t) { return META_FORTE.test(t) || (META_FRACO.test(t) && !NAO_META.test(t)); }
 export const MAPA_LOGINS = [
   { assunto: 'Meta da Herbomel', pc: 'gabriela', se: t => /herbomel/.test(t) && falaDeMeta(t) },
   { assunto: 'Evo Garage (Meta, Instagram, Google Meu Negócio)', pc: 'gabriela', se: t => /\bevo\b|evo garage|evo garagem|funilaria/.test(t) && (falaDeMeta(t) || /meu negocio|perfil da empresa|google business/.test(t)) },
@@ -981,7 +984,7 @@ export function painelHtml(d) {
   const cartoes = pcs.map(p => `
   <section class="pc">
     <h2><span class="bola ${p.online ? 'on' : 'off'}"></span>${esc(p.nome)}</h2>
-    <p class="sub">${p.online ? 'ligado' : 'sem sinal há ' + quando(p.visto)} · ${p.tarefas_hoje} tarefas hoje · US$ ${Number(p.gasto_hoje || 0).toFixed(2)}</p>
+    <p class="sub">${p.online ? 'ligado' : p.visto ? 'sem sinal há ' + quando(p.visto) : 'ainda não deu sinal'} · ${p.tarefas_hoje} tarefas hoje · US$ ${Number(p.gasto_hoje || 0).toFixed(2)}</p>
     <h3>Tela (uma por vez)</h3>${itens(p.tela, 'livre')}
     ${p.abas_n > 0 ? '<h3>Abas: ' + p.abas.length + ' de ' + p.abas_n + '</h3>' + itens(p.abas, 'nenhuma aba em uso') : ''}
     ${p.fila_tela.length ? '<h3>Esperando a tela</h3>' + itens(p.fila_tela, '') : ''}

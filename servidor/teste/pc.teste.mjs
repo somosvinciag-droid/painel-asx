@@ -2983,5 +2983,49 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('30AN PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = base;
 }
+{ // 31AR (18/12) revisor AR dos commits e91fdb6 (bom dia/botão), 6f71c5d (mapa com cliente) e 6387c7f (painel visual)
+  const E = await import('../src/esteira.js');
+  const P = await setup();
+  await F(P, 'ficha_cliente', { cliente: 'Herbomel', texto: 'Ficha de teste.' });
+  await F(P, 'ficha_cliente', { cliente: 'Mineirita', texto: 'Ficha de teste.' });
+  // Bug 1: com o cliente no mapa, "campanha" de um pedido da Loja Integrada/Merchant Center (logins no PC do Leonardo) virava "Meta da Herbomel".
+  let r = await T(P, { texto: 'Na Loja Integrada, crie o cupom NATAL10 para a campanha de Natal', pc: L, tela: true, cliente: 'Herbomel' });
+  conf('31AR Loja Integrada da Herbomel ("campanha" no texto) no PC do Leonardo: passa', !!r.id && r.pc.startsWith(L), r);
+  r = await T(P, { texto: 'No Merchant Center, confira os produtos da campanha de shopping', pc: L, tela: true, cliente: 'Herbomel' });
+  conf('31AR Merchant Center da Herbomel no PC do Leonardo: passa', !!r.id, r);
+  r = await T(P, { texto: 'Suba a campanha nova com os 3 vídeos', pc: L, tela: true, cliente: 'Herbomel' });
+  conf('31AR campanha da Herbomel sem outra loja no texto, no PC do Leonardo: segue pedindo confirmação (Meta fica no PC Gabriela)', r.erro && /PC Gabriela/.test(r.erro) && /pc_confirmado/.test(r.erro), r);
+  r = await T(P, { texto: 'Suba a campanha nova com os 3 vídeos', pc: L, tela: true, cliente: 'Herbomel', pc_confirmado: 'true' });
+  conf('31AR pc_confirmado ("true") libera e não troca de PC', !!r.id && r.pc.startsWith(L), r);
+  r = await T(P, { texto: 'No Google Ads, suba a campanha nova', pc: L, tela: true, cliente: 'Mineirita' });
+  conf('31AR Mineirita com Google Ads no PC do Leonardo: passa', !!r.id, r);
+  r = await T(P, { texto: 'Suba a campanha no gerenciador de anúncios', pc: G, tela: true, cliente: 'Mineirita' });
+  conf('31AR Mineirita (sem regra de PC no mapa): passa', !!r.id, r);
+  conf('31AR Instagram da Herbomel segue sendo Meta', E.falaDeMeta('poste no instagram da herbomel') && E.falaDeMeta('suba a campanha'), '');
+  // Bug 2: PC que nunca deu sinal aparecia "sem sinal há 20 mil dias" nos detalhes do painel.
+  const P3 = novo(); await ligar(P3, K1, 'Leonardo', L); await T(P3, { texto: 'Renomeie a pasta Y', tela: false });
+  const h3 = E.painelHtml(await E.dadosPainel(P3));
+  conf('31AR painel: PC que nunca deu sinal diz "ainda não deu sinal" (sem "dias")', !/dias/.test(h3) && /ainda não deu sinal/.test(h3), (h3.match(/sem sinal[^<]*/) || [])[0]);
+  // Conferido sem bug: todo texto que vem de tarefa, pergunta, PC, cliente e login sai escapado.
+  const x = '<img src=x onerror=alert(1)>';
+  const P2 = novo(); await ligar(P2, K1, 'Leonardo', x);
+  const a = await T(P2, { texto: x + ' arquivo', tela: false, cliente: 'nenhum' });
+  const b = await T(P2, { texto: x + ' tela', tela: true, cliente: 'nenhum' });
+  await poll(P2, K1, { ids: [] }); await res(P2, K1, a.id);
+  await P2.rota(req({ id: b.id, estado: 'pergunta', resposta: x + ' pergunta' }, K1), '/pc/resultado', U);
+  const d = await E.dadosPainel(P2);
+  d.logins = [x + ': deslogado']; d.lentas = [{ texto: x, tendencia: 'piorou' }]; d.melhorar = [{ texto: x }]; d.clientes = [{ cliente: x, tarefas: 1, minutos: 1, custo: 1 }];
+  const h = E.painelHtml(d);
+  conf('31AR painel escapa tarefa, pergunta, nome do PC, cliente e login', !/<img/i.test(h) && h.includes('&lt;img'), (h.match(/<img[^>]*>/gi) || []));
+  const longo = 'Ligue para o cliente no 35 90000-0000 e mande o endereço Rua Tal, 100, Centro, para o motoboy levar o pedido';
+  const c = await T(P2, { texto: longo, tela: false, cliente: 'nenhum' });
+  await poll(P2, K1, { ids: [] }); await res(P2, K1, c.id);
+  const hc = E.painelHtml(await E.dadosPainel(P2));
+  conf('31AR prontas hoje mostram só o começo do pedido (como as outras listas)', !hc.includes('Centro, para o motoboy') && hc.includes('Ligue para o cliente'), '');
+  // Conferido sem bug: "Prontas hoje" usa o dia de Brasília (23 h de Brasília = dia seguinte em UTC).
+  const dia = Date.now() - ((Date.now() - 3 * 3600e3) % 86400e3);   // 0 h de Brasília de hoje, em ms (UTC 3 h)
+  const n = async ag => (await E.dadosPainel(P2, ag)).pcs[0].prontas_n;
+  conf('31AR prontas hoje pelo dia de Brasília', await n(dia + 23 * 3600e3) === 2 && await n(dia + 24 * 3600e3 + 30 * 60e3) === 0, [await n(dia + 23 * 3600e3), await n(dia + 24.5 * 3600e3)]);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
