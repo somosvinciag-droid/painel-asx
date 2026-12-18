@@ -605,3 +605,22 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   8. Pergunta com dinheiro em jogo: `temDinheiro` (R$, gasto, verba, orçamento, cobrança, pagamento, campanha
      ativa/ligada) → depois do aviso dos 15 min, lembra a cada 30 min (`VIGIA.DINHEIRO_MS`), só das 7 h às 23 h, no
      máximo 8 vezes (`DINHEIRO_MAX`). Desfazer: git revert do commit "Vigia: pergunta com dinheiro em jogo".
+- Melhoria contínua, noite 18/12 (só servidor; lista em /mnt/project-files/melhoria-continua/pcs.md, fora do repo):
+  9. Regras fixas (`REGRAS_TELA` em esteira.js) vão junto de toda tarefa de tela (não editor); aviso de "sem passo
+     novo" em 8 min (`VIGIA.TRAVOU_TELA_MS`; manutenção 12, vídeo/editor 25); resumo das 22 h lista o que ficou pronto
+     por PC. Desfazer: `REGRAS_TELA = ''` ou git revert f33fb87.
+  10. Insistir: volta "não consegui/não achei" → `deveInsistir` manda continuar na mesma sessão com `TEXTO_INSISTIR`
+     (uma vez). Desligar: `sem_insistir`. Desfazer: git revert cf61f63.
+  11. Perguntas: aviso traz a pergunta e o número P1/P2 (`numerar`); dinheiro primeiro no perguntas_pc;
+     `responder_tarefa_pc` aceita `numero`. `avisar(texto, titulo)` não repete o mesmo aviso em 10 min (`pcAvisados`).
+     Desfazer: git revert 8752767.
+  12. Volta sozinha: entregue "aguardando" algo de fora (`pareceEsperando`) é conferida de novo na mesma sessão em
+     `VIGIA.VOLTAR_MIN` = 10, 20, 30 min (`voltarAgora`). Desligar: `sem_voltar`. Desfazer: git revert ff66e7a.
+  13. Erro passageiro (rede, timeout, 429, 5xx): `deveRetentar` tenta de novo uma vez sem aviso; login/senha/saldo/
+     pagamento nunca. Desligar: `sem_retentar`. Desfazer: git revert ee9462d.
+  14. Vez justa: tarefa comum com a tela há `VIGIA.VEZ_JUSTA_MS` (25 min) e outra de tela esperando há 5 min cede a vez
+     uma vez (caminho do urgente). Desligar: `VEZ_JUSTA_MS = 0` ou `sem_ceder`. Desfazer: git revert 3354337.
+  15. Empurrão: antes do aviso de parado, com sessão conhecida, pede uma vez que a tarefa mude de caminho
+     (`textoEmpurrao`); só avisa se mais metade do limite passar sem passo. Desligar: `VIGIA.EMPURRAO = false` ou
+     `sem_empurrao`. Precisa que o agente mande `sessao` no /pc/andamento para valer na 1ª rodada.
+     Desfazer: git revert 75dc4b0.
