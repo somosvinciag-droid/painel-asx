@@ -704,4 +704,9 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   58. Interruptor sem publicar (deda4c6): `ajustar_pc { interruptor: "NOME.campo", valor }` (lista branca com faixas;
       `valor: null` ou `voltar: true` volta ao padrão), chave `pcInterruptores`, aplicado nas portas de entrada e no
       vigiar(); estado_pc/painel mostram só o que mudou. Desligar tudo: `INTERRUPTORES.ligado = false`.
-  Desfazer a noite (itens 41+ e 33BO-33BQ): tabela em `servidor/DESFAZER-NOITE-18-12.md` (teste 33BU confere os nomes).
+  59. Revisor BR (a934e02): `VIGIA.GUARDA` e `PC_DONO.ligado` fora da lista branca; horas e `VIGIA.DINHEIRO_MAX` em faixa.
+  60. Dormindo só dele (681fc9d): `SEM_PERGUNTAR.SO_DELE_DORMINDO`. Disco com contexto (ac7a3e9): `DISCO.SO_COM_CONTEXTO`.
+  61. Pergunta de anúncio guardada (481d904): `VIGIA.GUARDA_ANUNCIO` (orçamento/conjunto/lance/criativo + verbo de mudança).
+  62. Revisor da noite inteira (004e549): `BOM_DIA.JUNTA_ENC` (encerrada das 7 h dentro do bom dia), `VOLTA_PERDIDA.HERDA`.
+  63. Aviso limpo (6d70ca5): `AVISO_LIMPO` (`limparAviso`, `cortarPalavra`) no aviso de pronta/erro e nas novidades.
+  Desfazer a noite (itens 41+ e 33BO-33BT): tabela em `servidor/DESFAZER-NOITE-18-12.md` (teste 33BU confere os nomes).
