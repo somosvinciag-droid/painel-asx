@@ -665,3 +665,7 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   32. Continuação (4dcab35): entregue e sem andamento conta como "sem passo novo" desde a entrega; fim repetido com
      mesmo gasto é ignorado. Desligar: `CONTINUACAO.ligado = false`.
   33. Testes estáveis (2774345): `hora(h)` lê o relógio uma vez; placar com Math.floor.
+  34. Revisor AI (9584982): bom dia com pergunta de dinheiro = prioridade 4; "parou" não apaga o botão na mesma volta.
+  35. Mapa com cliente (052cb5a): tarefa_no_pc confere texto + cliente; PC sem sinal nunca (visto 0) avisa e "voltou".
+  36. Painel visual (6387c7f): linha por PC, esperando você, prontas hoje, mais lentas, logins, o que melhorar.
+     Desligar: `PAINEL.ligado = false`.
