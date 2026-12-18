@@ -318,16 +318,23 @@ const DISCO_CHEIO = /\bdisco( c:?| \(c:\)| local)?( (esta|ficou|estava|ta))?( (t
 // Nuvem, memória e placa de vídeo não são o disco do PC.
 const DISCO_FORA = /google drive|onedrive|one drive|dropbox|icloud|\bnuvem\b|\bcloud\b|\bram\b|memoria|\bvram\b|pendrive|placa de video|\bgpu\b/;
 const DISCO_ECO = /o disco tinha [\d.,]+ gb livres; libere/;   // a nossa própria linha repetida pelo PC não é leitura nova
+// Revisor BL: "Drive" sozinho é o Google Drive (nuvem), a não ser que a linha fale de uma unidade (C:, "hard drive").
+const DISCO_DRIVE = /\bdrive\b/, DISCO_UNIDADE = /\b[a-z]:|\b(hard|local|disk) drive\b/;
+// Revisor BL: quanto precisa ("precisa de 5 GB livres", "deixe 1 GB livre") não é o que o disco tem.
+const DISCO_PRECISA = /\b(precis\w*|necessari\w*|requer\w*|exig\w*|pelo menos|ao menos|no minimo|minimo de|deix(e|ar)|liber(e|ar)|need\w*|requir\w*|at least)\s+(de\s+|ter\s+|uns\s+|cerca de\s+)?$/;
+// Revisor BL: "2.048 MB" / "1.024 GB" é milhar (pt-BR), não decimal; "0,00", "4,31" e "1.6" seguem decimais.
+function numLido(x) { const s = String(x); return Number(/^[1-9]\d{0,2}[.,]\d{3}$/.test(s) ? s.replace(/[.,]/, '') : s.replace(',', '.')); }
 // O último valor dito (o estado mais novo); com "C:" logo antes, prefere esse. null = o texto não fala do espaço.
 export function lerDisco(texto) {
   if (DISCO.ligado === false) return null;
   const achou = [];
   for (const linha of semAcento(texto).split(/\n+/)) {
-    if (!linha.trim() || DISCO_FORA.test(linha) || DISCO_ECO.test(linha)) continue;
+    if (!linha.trim() || DISCO_FORA.test(linha) || DISCO_ECO.test(linha) || (DISCO_DRIVE.test(linha) && !DISCO_UNIDADE.test(linha))) continue;
     const daLinha = [];
     for (const m of linha.matchAll(DISCO_NUM)) {
-      const n = Number(String(m[1] || m[3]).replace(',', '.')), u = m[2] || m[4];
+      const n = numLido(m[1] || m[3]), u = m[2] || m[4];
       if (!isFinite(n)) continue;
+      if (m[1] && DISCO_PRECISA.test(linha.slice(Math.max(0, m.index - 40), m.index + m[0].indexOf(m[1])))) continue;   // revisor BL
       const gb = /^t/.test(u) ? n * 1024 : /^m/.test(u) ? n / 1024 : n;
       daLinha.push({ gb, i: m.index, c: /\bc:\s*\)?[^\d]{0,25}$/.test(linha.slice(Math.max(0, m.index - 30), m.index + 1)) });
     }
@@ -555,7 +562,8 @@ export function naoEncerra(t) {
   // só a pergunta decide. SO_LEITURA_PERGUNTA = false volta ao de antes.
   if (VIGIA.SO_LEITURA_PERGUNTA !== false && /\b(so|somente|apenas)\s+(de\s+)?(leitura|ler)\b/.test(bruto)) {
     const q = semAcento(t.resposta || '').replace(CREDITO, ' ');
-    return temDinheiro(q) || SO_ELE_FECHA.test(q);
+    // Revisor BL: "Desativo o conjunto 2?", "Vi o boost ligado. Desligo?" (pausar/ativar/desligar algo de anúncio) segue guardada.
+    return temDinheiro(q) || SO_ELE_FECHA.test(q) || (/\b(paus|ativ|desativ|reativ|deslig|lig)\w*/.test(q) && /\b(conjunto|ad ?sets?|boost|impulsion|anunci|campanha)/.test(q));
   }
   // Revisor BH: R$ ou campanha/anúncio com ativ/gast em QUALQUER lugar do pedido (mesmo depois de "não") segue guardada.
   if (/r\$/.test(bruto) || (/\bcampanha|\banunci/.test(bruto) && /\bativ|\bgast/.test(bruto))) return true;
@@ -1186,7 +1194,8 @@ export async function dadosPainel(P, agora = Date.now()) {
     const alheio = !pcDele(pc), online = agora - visto < 75e3;
     out.push({
       nome: pc.apelido || pc.nome, online, visto, versao: info.versao || '',
-      alheio, longe: alheio && !online && agora - visto >= PC_DONO.FORA_LONGO_MS,   // 33BI: uma linha só no painel
+      // Revisor BL: com tarefa ativa (rodando, fila, pergunta) o cartão continua, para não esconder a tarefa dele.
+      alheio, longe: alheio && !online && agora - visto >= PC_DONO.FORA_LONGO_MS && !minhas.some(t => ['rodando', 'fila', 'pergunta'].includes(t.estado)),   // 33BI: uma linha só no painel
       abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       tela: rodando.filter(t => P.usaTela(t) && !(nAbas > 0 && t.aba)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),

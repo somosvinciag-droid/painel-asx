@@ -4594,5 +4594,85 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BJ desligado (SO_LEITURA_PERGUNTA = false): volta a guardar', E.naoEncerra(rel), 0);
   E.VIGIA.SO_LEITURA_PERGUNTA = true;
 }
+{ // 33BL (revisor BL da rodada 14): disco (frases que davam aviso falso, milhar, linha velha), PC de outra pessoa
+  // (as tarefas dele seguem, cartão com tarefa ativa) e pergunta só leitura que pede para pausar/ativar.
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const falsos = ['a planilha tem 2 GB', 'baixei 1,5 GB', 'o vídeo final ficou com 2,3 GB', 'RAM 8 GB', 'o Drive tem 1 GB livre', 'a placa tem 6 GB',
+    'Preciso de 2 GB livres para exportar', 'o export precisa de 5 GB disponíveis', 'o vídeo tem 2 GB; deixe 1 GB livre', 'libere 3 GB livres'];
+  const ruins = falsos.filter(f => E.lerDisco(f) !== null).map(f => [f, E.lerDisco(f)]);
+  conf('33BL frases sem espaço livre do disco (tamanho, RAM, Drive, placa, quanto precisa) não contam', !ruins.length, ruins);
+  const certos = [['disco C: com 0,00 GB livres', 0], ['O disco tem 4,31 GB livres', 4.31], ['C: 1.6 GB free', 1.6], ['disco cheio', 0], ['Error: no space left on device', 0],
+    ['There is not enough space on the disk.', 0], ['2.048 MB livres no disco', 2], ['disco C: 1.024 GB livres', 1024], ['C: drive has 1,2 GB free', 1.2],
+    ['Deixei 30 GB livres no disco', 30], ['liberei 20 GB, agora o disco C: tem 50 GB livres', 50]];
+  const errs = certos.filter(([f, v]) => E.lerDisco(f) !== v).map(([f, v]) => [f, v, E.lerDisco(f)]);
+  conf('33BL disco: vírgula, ponto e milhar lidos certo; "deixei"/"liberei" contam', !errs.length, errs);
+  // Linha do disco: vai 1 vez na tarefa de vídeo; continuação não repete; disco voltou a ter espaço → sai antes de entregar.
+  { const P = await setup();
+    const a = await T(P, { texto: 'Abra o navegador e confira a página da loja', tela: true, pc: L });
+    await poll(P, K1); await and(P, K1, a.id);
+    await P.rota(req({ id: a.id, linha: 'disco C: com 1,0 GB livres' }, K1), '/pc/andamento', U);
+    const v = await T(P, { texto: 'Editar o vídeo novo da cliente no CapCut', tela: true, pc: L });
+    const tv = (await P.tarefas()).find(x => x.id === v.id);
+    conf('33BL vídeo esperando a tela: a linha do disco entra 1 vez', tv.aguardando && (tv.extra.match(/o disco tinha/g) || []).length === 1, tv.extra);
+    conf('33BL continuação não leva a linha do disco', !/o disco tinha/.test(P.itemContinuar(tv, 'Continue.').texto), 0);
+    await P.rota(req({ id: a.id, linha: 'Limpei: disco C: com 80 GB livres' }, K1), '/pc/andamento', U);
+    await P.rota(req({ id: a.id, estado: 'feita', resposta: 'ok' }, K1), '/pc/resultado', U);
+    const it = (await poll(P, K1, { ids: [] })).o.tarefas.find(x => x.id === v.id);
+    conf('33BL disco voltou a ter espaço: a tarefa sai sem a linha velha', it && it.texto.includes('CapCut') && !/o disco tinha/.test(it.texto), it && it.texto.slice(-200));
+  }
+  // PC de outra pessoa: as tarefas dele seguem normais; com tarefa ativa o cartão aparece mesmo fora do ar há muito.
+  { const P = await setup(); const M = 'PC do Marco', K4 = 'd'.repeat(40);
+    await ligar(P, K4, 'DESKTOP-MARCO', M);
+    const a = await T(P, { texto: 'Organize a pasta de fotos', pc: M, tela: false });
+    const r1 = await poll(P, K4, { ids: [], livres: 3 });
+    await and(P, K4, a.id);
+    await P.rota(req({ id: a.id, estado: 'pergunta', resposta: 'Apago os duplicados? 1) Sim 2) Não' }, K4), '/pc/resultado', U);
+    const pg = await F(P, 'perguntas_pc', {});
+    const rr = await F(P, 'responder_tarefa_pc', { id: a.id, texto: '1' });
+    const r2 = await poll(P, K4, { ids: [], livres: 3 });
+    await and(P, K4, a.id);
+    await P.rota(req({ id: a.id, estado: 'feita', resposta: 'Feito.' }, K4), '/pc/resultado', U);
+    conf('33BI/33BL PC do Marco: recebe a tarefa, pergunta entra no perguntas_pc, resposta volta e fecha feita',
+      ids(r1).includes('nova:' + a.id) && pg.perguntas.some(x => x.id === a.id) && !rr.erro && r2.o.tarefas.some(x => x.id === a.id) && (await ver(P, a.id)).estado === 'feita', { r1: ids(r1), rr, r2: ids(r2) });
+    const b = await T(P, { texto: 'Renomeie fotos da viagem', pc: M, tela: false });
+    await poll(P, K4, { ids: [], livres: 3 }); await and(P, K4, b.id);
+    const base = off; off += 7 * 3600e3; await poll(P, K1, {});
+    let d = await E.dadosPainel(P), pm = d.pcs.find(p => p.nome === M), html = E.painelHtml(d);
+    conf('33BL PC do Marco fora do ar 7 h com tarefa rodando: cartão com a tarefa (não vira linha só)', pm.alheio && !pm.longe && pm.arquivos.some(x => x.id === b.id) && /<h2><span class="bola off"><\/span>PC do Marco/.test(html), pm);
+    await P.rota(req({ id: b.id, estado: 'feita', resposta: 'ok' }, K4), '/pc/resultado', U);
+    off += 60e3; await poll(P, K1, {});
+    d = await E.dadosPainel(P); pm = d.pcs.find(p => p.nome === M);
+    conf('33BL sem tarefa ativa: volta a ser linha só', pm.longe === true, pm);
+    off = base;
+  }
+  // Fumaça do painel: disco baixo, PC alheio longe e PC alheio com tarefa; nada de "undefined"/"NaN" e nome escapado.
+  { const P = await setup(); const M = 'PC <Marco>&', K4 = 'd'.repeat(40), K5 = 'e'.repeat(40);
+    await ligar(P, K4, 'DESKTOP-MARCO', M); await ligar(P, K5, 'DESKTOP-ANA', 'PC da Ana');
+    const a = await T(P, { texto: 'Organize <fotos> & "vídeos"', pc: 'PC da Ana', tela: false });
+    await poll(P, K5, { ids: [], livres: 3 }); await and(P, K5, a.id);
+    await poll(P, K4, { ids: [], livres: 3 });
+    const b = await T(P, { texto: 'Liste a pasta', pc: L, tela: false });
+    await poll(P, K1); await P.rota(req({ id: b.id, linha: 'disco C: com 0,4 GB livres' }, K1), '/pc/andamento', U);
+    const base = off; off += 8 * 3600e3; await poll(P, K1, {}); await P.rota(req({ id: b.id, linha: 'disco C: com 0,4 GB livres' }, K1), '/pc/andamento', U);
+    const d = await E.dadosPainel(P), html = E.painelHtml(d);
+    const pM = d.pcs.find(p => /Marco/.test(p.nome)), pA = d.pcs.find(p => p.nome === 'PC da Ana');
+    conf('33BL fumaça do painel: sem "undefined"/"NaN", nome escapado, disco baixo, alheio longe e alheio com tarefa',
+      !/undefined|NaN/.test(html) && !/<Marco>/.test(html) && /PC &lt;Marco&gt;&amp;/.test(html) && /disco <b class="al">0,4 GB livres/.test(html) &&
+      pM.longe === true && pA.alheio && !pA.longe && /Organize &lt;fotos&gt;/.test(html), { und: (html.match(/.{60}(undefined|NaN).{20}/g) || []), pM, pA });
+    off = base;
+  }
+  // Pergunta de pedido só leitura que pede para pausar/ativar/desligar algo do anúncio: segue guardada (só ele fecha).
+  const tx = 'Conta da cliente no Meta. SÓ LEITURA: não mudar nada. Relatório de gasto.';
+  const guard = ['Achei o anúncio ativo. Pauso?', 'Quer que eu desative o conjunto 2?', 'Ativo o adset parado?', 'Vi o boost ligado. Desligo?'];
+  const sol = guard.filter(r => !E.naoEncerra({ texto: tx, resposta: r }));
+  conf('33BL só leitura: pergunta de pausar/ativar/desligar conjunto, adset, boost ou anúncio segue guardada', !sol.length, sol);
+  conf('33BL só leitura: pergunta sem ação de anúncio ainda fecha', !E.naoEncerra({ texto: tx, resposta: 'Como prefere seguir? 1) Você exporta 2) Leio 20 páginas' }) &&
+    !E.naoEncerra({ texto: tx, resposta: 'A planilha ficou ativa no Drive. Ligo para você?' }), 0);
+  E.VIGIA.SO_LEITURA_PERGUNTA = false;
+  conf('33BL desligado (SO_LEITURA_PERGUNTA = false): guarda como antes', E.naoEncerra({ texto: tx, resposta: 'Desativo o conjunto 2?' }), 0);
+  E.VIGIA.SO_LEITURA_PERGUNTA = true;
+  conf('33BL PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

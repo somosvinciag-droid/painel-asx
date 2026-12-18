@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -666,7 +666,7 @@ export class ParteDoPC {
   }
   // 33BG: espaço livre do disco por PC ({ gb, em, avisado }). Abaixo de DISCO.MIN_GB: um aviso a cada 6 h + "o que melhorar".
   async discoDe(pcId) { if (!DISCO.ligado) return null; try { return (await this.s.get('pcDisco:' + pcId)) || null; } catch (e) { return null; } }
-  async notarDisco(pc, gb) {
+  async notarDisco(pc, gb, daRota) {
     if (!DISCO.ligado || typeof gb !== 'number' || !pc) return null;
     try {
       const k = 'pcDisco:' + pc.id, agora = Date.now();
@@ -674,6 +674,18 @@ export class ParteDoPC {
       const avisar = gb < DISCO.MIN_GB && pcDele(pc) && !(agora - (ant.avisado || 0) < DISCO.AVISO_MS);
       const d = { gb, em: agora, ...(avisar ? { avisado: agora } : ant.avisado ? { avisado: ant.avisado } : {}) };
       await this.s.put(k, d);
+      // Revisor BL: o disco voltou a ter espaço → a linha "o disco tinha X GB livres" sai das tarefas deste PC que ainda vão
+      // (re)começar (também na lista que a rota já leu, para ela não gravar a linha de volta).
+      if (gb >= DISCO.MIN_GB) {
+        const tirar = l => { let mudou = false; for (const t of l || []) {
+          if ((t.pc || 'pc1') !== pc.id) continue;
+          if (t.extra && t.extra.includes(DISCO_LINHA_INI)) { t.extra = tirarLinhaDisco(t.extra); mudou = true; }
+          if (t.item && typeof t.item.texto === 'string' && t.item.texto.includes(DISCO_LINHA_INI)) { t.item = { ...t.item, texto: tirarLinhaDisco(t.item.texto) }; mudou = true; }
+        } return mudou; };
+        tirar(daRota);
+        const lista = await this.tarefas();
+        if (tirar(lista)) await this.gravarTarefas(lista);
+      }
       if (avisar) {
         const nome = String(pc.apelido || pc.nome || 'PC').slice(0, 40), rot = /^pc\b/i.test(nome) ? nome : 'PC ' + nome;
         await this.anotarProblema('disco_cheio', { pc: pc.id, id: 'disco:' + pc.id + ':' + agora }, 'pc:' + nome);
@@ -1044,7 +1056,7 @@ export class ParteDoPC {
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
     // 28Y: tarefa que mudou para outro PC pelo botão: o PC antigo, se começou mesmo assim, para.
     if (!t && lista.some(x => x.id === id && x.movidaDe === pc.id)) return json({ ok: true, cancelar: true });
-    await this.notarDisco(pc, numDisco(c.disco_gb) ?? lerDisco(String(c.linha || '').slice(0, 300)));   // 33BG
+    await this.notarDisco(pc, numDisco(c.disco_gb) ?? lerDisco(String(c.linha || '').slice(0, 300)), lista);   // 33BG
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
     if (typeof c.sessao === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(c.sessao)) t.sessao = c.sessao;   // 18/12: se o agente mandar
     if (t.estado === 'cancelada' || ((t.pausada || t.ceder || t.empurrar) && t.estado === 'rodando')) {
@@ -1086,7 +1098,7 @@ export class ParteDoPC {
     const lista = await this.tarefas();
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
-    await this.notarDisco(pc, numDisco(c.disco_gb) ?? lerDisco(String(c.resposta ?? '').slice(0, 20000)));   // 33BG
+    await this.notarDisco(pc, numDisco(c.disco_gb) ?? lerDisco(String(c.resposta ?? '').slice(0, 20000)), lista);   // 33BG
     const estado = ['feita', 'erro', 'pergunta', 'cancelada'].includes(c.estado) ? c.estado : 'feita';
     // 29AH: o mesmo resultado chegando de novo (a resposta do 1º envio se perdeu e o agente mandou o fim guardado outra
     // vez) não mata a continuação nem soma o gasto 2 vezes. Só com gasto de verdade (tokens): rodada nova nunca tem o
