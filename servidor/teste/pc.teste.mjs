@@ -528,5 +528,29 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   await P.rota(req({ id: f.id, estado: 'cancelada', resposta: '' }, K2), '/pc/resultado', U);
   conf('cancelada pelo Leonardo continua cancelada', (await ver(P, f.id)).estado === 'cancelada', 0);
 }
+{ // 15 urgente (reclamação 19)
+  const P = await setup();
+  const a = await T(P, { texto: 'edita a planilha de preços no navegador', pc: L, tela: true, revisar: false });
+  await poll(P, K1); await and(P, K1, a.id);
+  const b = await T(P, { texto: 'confere o post do Instagram', pc: L, tela: true });
+  conf('comum com tela ocupada: espera', b.esperando_tela || /espera na fila/.test(b.aviso || ''), b);
+  const u = await T(P, { texto: 'pausa a campanha de vendas da Herbomel no gerenciador', pc: L, tela: true, pc_confirmado: true });
+  conf('pausar campanha = urgente: passa na frente e pede a vez', /Urgente/.test(u.aviso || '') && /dar a vez/.test(u.aviso || ''), u);
+  let r = await and(P, K1, a.id);
+  conf('a tarefa da tela recebe o pedido de parar no próximo passo', r.o.cancelar === true, r.o);
+  r = await P.rota(req({ id: a.id, estado: 'cancelada', resposta: '', sessao: 'sessao-aaaa-1111' }, K1), '/pc/resultado', U);
+  const itens = (await poll(P, K1)).o.tarefas;
+  conf('a urgente começa antes da comum que esperava', itens.length === 1 && itens[0].id === u.id, itens);
+  const va = await ver(P, a.id);
+  conf('a que deu a vez volta para a fila (não vira pergunta)', va.estado === 'fila' && va.esperando_tela, va);
+  await res(P, K1, u.id);
+  const it2 = (await poll(P, K1)).o.tarefas;
+  conf('depois da urgente, a que deu a vez continua na mesma sessão', it2.length === 1 && it2[0].id === a.id && it2[0].tipo === 'continuar' && it2[0].sessao === 'sessao-aaaa-1111', it2);
+  await res(P, K1, a.id);
+  const it3 = (await poll(P, K1)).o.tarefas;
+  conf('e por último a comum que esperava', it3.length === 1 && it3[0].id === b.id, it3);
+  const n = await T(P, { texto: 'confere se a campanha está pausada, não pause nada', pc: G, tela: true });
+  conf('"não pause": não é urgente', !(await P.tarefas()).find(x => x.id === n.id).urgente, n);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

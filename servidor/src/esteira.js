@@ -93,6 +93,18 @@ export function conferirMapa(texto, pc, pcs) {
   return { assunto: r.assunto, pc_certo: certo.apelido || certo.nome };
 }
 
+// 18/12 (reclamação 19: a pausa urgente da Herbomel esperou 32 min na fila da tela, gastando).
+// Urgente = o Claude da conversa marcou urgente, ou o pedido é para parar gasto (pausar/desligar campanha ou anúncio).
+// urgente = false desliga a detecção automática.
+export function ehUrgente(a, texto) {
+  if (a.urgente === true || a.urgente === 'true') return true;
+  if (a.urgente === false || a.urgente === 'false') return false;
+  const t = semAcento(texto);
+  if (/\burgente\b|\burgencia\b/.test(t)) return true;
+  if (/\bnao (paus|pare|desliga|desativ|suspend)/.test(t)) return false;
+  return /\b(paus|pare\b|parar|desliga|desativ|suspend)\w*[^.\n]{0,60}(campanha|anuncio|conjunto|gasto|verba)/.test(t);
+}
+
 // Dia no fuso do Brasil (o mesmo de somarGasto).
 export function diaBR(ms = Date.now()) { return new Date(ms - 3 * 3600e3).toISOString().slice(0, 10); }
 export function horaBRnum(ms = Date.now()) { return new Date(ms - 3 * 3600e3).getUTCHours(); }
