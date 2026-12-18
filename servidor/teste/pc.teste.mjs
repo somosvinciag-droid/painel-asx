@@ -272,7 +272,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   // 15/12: o resumo das 22 h não entra aqui (o teste falhava quando rodava perto das 20 h).
   P.c.avisarCelular = async (texto, titulo) => { if (!/^Resumo/.test(titulo)) avisos.push(titulo + ': ' + texto); };
   await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
-  const r = await T(P, { texto: 'publica o post', pc: L, tela: true });
+  const r = await T(P, { texto: 'organiza o post', pc: L, tela: true });   // 32AY: "publica" nunca encerra sozinha (VIGIA.GUARDA)
   await poll(P, K1); await res(P, K1, r.id, 'pergunta');
   avisos.length = 0;
   let v = await P.vigiar();
@@ -3727,6 +3727,117 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     off -= 40 * 60e3;
     conf('32AW sem espera por uso: a demorada segue anotada (duração e "lenta")', (await x.P.duracoes()).length === 1 && (await x.P.problemas()).some(p => p.tipo === 'lenta')); }
   conf('32AW AUTO segue ligado e PC_INSTRUCOES igual', AUTO.ligado === true && (await import('../src/pc.js')).PC_INSTRUCOES.length === 2554);
+}
+{ // 32AY (18/12) 3 estranhezas do painel: (A) pergunta de 25 h aberta e pergunta com dinheiro que encerrava;
+  // (B) cronômetro somava o tempo na pergunta como espera da tela; (C) limite do editor ignorava as medições de vídeo
+  const E = await import('../src/esteira.js');
+  const { CRONO } = await import('../src/pc.js');
+  const fimS = (P, k, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, ...extra }, k), '/pc/resultado', U);
+  const ir = ms => { off += ms - Date.now(); };
+  const hora = h => { const n = Date.now(); let d = n - n % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const estadoDe = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  // A1) a do painel: criada 23h50, pergunta 23h57, lembretes do regime antigo (15 min e 2 h), regime novo chega às 23h36
+  // do dia seguinte (21 min antes das 24 h). Antes: às 24 h é madrugada → espera as 7 h e mais 1 h (aberta com 28 h).
+  async function antiga(liga) {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push({ titulo, texto, h: E.horaBRnum(Date.now()) }); };
+    await ligar(P, K1, 'Leonardo', L);
+    ir(hora(23) + 50 * 60e3);
+    const a = await T(P, { texto: 'Ver como exportar os dados da loja', pc: L, tela: false, revisar: false });
+    await poll(P, K1);
+    ir(Date.now() + 7 * 60e3);
+    await fimS(P, K1, a.id, 'pergunta', 'Como exporto? 1) CSV 2) Excel 3) Planilha', { sessao: 'sessao-32ay-0001' });
+    const t0 = Date.now();
+    E.VIGIA.PERG_ACORDADO = false;   // regime antigo
+    for (const m of [16, 121]) { ir(t0 + m * 60e3); await E.vigiar(P, Date.now()); }
+    E.VIGIA.PERG_ACORDADO = true; E.VIGIA.ENCERRA_ANTIGA = liga;
+    av.length = 0;
+    let em28 = null, fechou = null;
+    for (let m = 23 * 60 + 40; m <= 33 * 60; m += 5) {
+      ir(t0 + m * 60e3); await E.vigiar(P, Date.now());
+      const t = await estadoDe(P, a.id);
+      if (m >= 28 * 60 && !em28) em28 = t.estado;
+      if (!fechou && t.estado === 'cancelada') fechou = { h: E.horaBRnum(Date.now()), horas: Math.round((Date.now() - t0) / 360e3) / 10 };
+    }
+    E.VIGIA.ENCERRA_ANTIGA = true;
+    return { em28, fechou, enc: av.filter(x => /encerradas/.test(x.titulo)) };
+  }
+  let x = await antiga(false);
+  conf('32AY A (prova, ENCERRA_ANTIGA = false): a pergunta antiga segue aberta com 28 h e só fecha às 8 h', x.em28 === 'pergunta' && x.fechou && x.fechou.h === 8, x);
+  x = await antiga(true);
+  conf('32AY A antiga: encerra na primeira volta depois das 24 h (madrugada), sem esperar a manhã', x.em28 === 'cancelada' && x.fechou && x.fechou.horas <= 24.1, x);
+  conf('32AY A antiga: o aviso de encerrada não toca de madrugada; sai uma vez às 7 h com a tarefa', x.enc.length === 1 && x.enc[0].h === 7 && /exportar os dados/.test(x.enc[0].texto), x.enc);
+  // A2) pergunta com dinheiro (ou campanha/publicação): nunca encerra; depois das 24 h, no máximo 1 lembrete por dia, acordado
+  async function guardada(pergunta, pedido, dias, guarda = true) {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push({ titulo, texto, t: Date.now(), h: E.horaBRnum(Date.now()), dia: E.diaBR(Date.now()) }); };
+    await ligar(P, K1, 'Leonardo', L);
+    ir(hora(10));
+    const a = await T(P, { texto: pedido, pc: L, tela: false, revisar: false });
+    await poll(P, K1);
+    await fimS(P, K1, a.id, 'pergunta', pergunta, { sessao: 'sessao-32ay-0002' });
+    const t0 = Date.now(); av.length = 0;
+    E.VIGIA.GUARDA = guarda;
+    for (let m = 1; m <= dias * 24 * 4; m++) { ir(t0 + m * 15 * 60e3 + 1000); await E.vigiar(P, Date.now()); }
+    E.VIGIA.GUARDA = true;
+    const lem = av.filter(y => /esperando você|Bom dia|Último aviso|encerradas|dinheiro/.test(y.titulo) && y.t >= t0 + 24 * 3600e3 && y.texto.includes(pedido.slice(0, 20)) || (/^Bom dia/.test(y.titulo) && y.t >= t0 + 24 * 3600e3 && /P1/.test(y.texto)));
+    const porDia = {}; lem.forEach(y => { porDia[y.dia] = (porDia[y.dia] || 0) + 1; });
+    return { estado: (await estadoDe(P, a.id)).estado, porDia, horas: lem.map(y => y.h), ultimo: av.some(y => /Último aviso|encerradas/.test(y.titulo) || /último aviso/.test(y.texto)) };
+  }
+  x = await guardada('A campanha está ativa gastando R$ 30 por dia. Pauso? 1) Sim 2) Não', 'Conferir a campanha da Herbomel', 2, false);
+  conf('32AY A (prova, GUARDA = false): a pergunta com dinheiro era encerrada sozinha', x.estado === 'cancelada', x);
+  x = await guardada('A campanha está ativa gastando R$ 30 por dia. Pauso? 1) Sim 2) Não', 'Conferir a campanha da Herbomel', 4);
+  conf('32AY A dinheiro: 4 dias depois segue aberta, sem "último aviso" nem "encerrada"', x.estado === 'pergunta' && !x.ultimo, x);
+  conf('32AY A dinheiro: depois das 24 h no máximo 1 lembrete por dia, só de 7 h às 23 h', Object.keys(x.porDia).length >= 3 && Object.values(x.porDia).every(n => n === 1) && x.horas.every(h => h >= 7 && h < 23), x);
+  x = await guardada('Posso publicar o post agora? 1) Sim 2) Não', 'Preparar o post do Instagram', 2);
+  conf('32AY A publicação: também não encerra sozinha', x.estado === 'pergunta' && !x.ultimo, x);
+  conf('32AY naoEncerra: loja/exportar não é guardada; anúncio ativo e gasto são', !E.naoEncerra({ texto: 'Ver como exportar os dados da loja', resposta: 'Como exporto? 1) CSV 2) Excel' }) &&
+    E.naoEncerra({ texto: 'confere o anúncio', resposta: 'Está ativo. Pauso?' }) && E.naoEncerra({ texto: 'relatório', resposta: 'O gasto passou do limite. Sigo?' }), 0);
+  // B) cronômetro: pergunta sem passo antes (e a de antes, sem pergDesde nem comecou) não entra na espera da tela
+  async function crono(liga, antigaSemCampos = false) {
+    CRONO.PERGUNTA_FORA = liga;
+    const P = novo(); await ligar(P, K1, 'Leonardo', L);
+    const a = await T(P, { texto: 'abre a loja e exporta os dados', pc: L, tela: true, revisar: false });
+    await poll(P, K1);
+    off += 2 * 60e3;
+    await fimS(P, K1, a.id, 'pergunta', 'Como exporto? 1) CSV 2) Excel 3) PDF', { sessao: 'sessao-32ay-0003' });
+    if (antigaSemCampos) { const l = await P.tarefas(); const t = l.find(y => y.id === a.id); delete t.pergDesde; delete t.comecou; await P.s.put('pcTarefas', l); }
+    off += 7 * 3600e3;
+    await F(P, 'responder_tarefa_pc', { id: a.id, texto: '1', esperar: false });
+    await poll(P, K1);
+    await P.rota(req({ id: a.id, linha: 'exportando' }, K1), '/pc/andamento', U);
+    off += 20 * 60e3;
+    await fimS(P, K1, a.id, 'feita', 'ok');
+    CRONO.PERGUNTA_FORA = true;
+    return { tempo: (await ver(P, a.id)).tempo, tela: ((await F(P, 'gasto_pc', {})).tempos.por_tipo.find(y => y.tipo === 'tela') || {}) };
+  }
+  x = await crono(false);
+  conf('32AY B (prova, PERGUNTA_FORA = false): as 7 h na pergunta entram na espera da tela (e contam 2 vezes)', x.tempo.espera_min >= 420 && x.tempo.esperando_voce_min === 420 && x.tempo.trabalho_min === 0, x);
+  x = await crono(true);
+  conf('32AY B: espera da tela 0, trabalho 22 min, 7 h à parte em "esperando você"', x.tempo.espera_min === 0 && x.tempo.trabalho_min === 22 && x.tempo.esperando_voce_min === 420 && x.tela.espera_min === 0, x);
+  x = await crono(true, true);
+  conf('32AY B tarefa de antes (sem pergDesde nem comecou): a pergunta conta da última atualização e fica fora da espera', x.tempo.espera_min === 0 && x.tempo.esperando_voce_min === 420 && x.tempo.trabalho_min === 22, x);
+  // C) limite real do editor: 6 medições de vídeo de ~48 min no PC do Leonardo → editor novo sai acima de 30 (teto 45)
+  const P = await setup();
+  const pcL = (await P.pcs()).find(p => p.apelido === L).id;
+  const agora = Date.now();
+  const med = (min, i, chave = 'video') => ({ quando: agora - (i + 1) * 3600e3, pc: pcL, chave, onde: 'vídeo/editor', seg: min * 60, tipo: 'video' });
+  await P.s.put('pcDuracoes', [46, 47, 48, 48, 49, 50].map((m, i) => med(m, i)).concat([40, 40, 40].map((m, i) => med(m, i, 'tela'))));
+  const lim = async r => (await estadoDe(P, r.id)).limite_min;
+  E.LIMITE_REAL.VIDEO = false;
+  let r = await T(P, { texto: 'edita o vídeo das abelhas', pc: L, onde: 'editor' });
+  conf('32AY C (prova, VIDEO = false): editor com mediana 48 min medida ainda sai com 30', (await lim(r)) === 30, r);
+  E.LIMITE_REAL.VIDEO = true;
+  r = await T(P, { texto: 'edita o vídeo do própolis', pc: L, onde: 'editor' });
+  conf('32AY C: editor novo sai com limite > 30 (p75 × 1,3 no teto de 45), motivo pelo histórico', (await lim(r)) === 45 && /pelo histórico/.test(r.limite_motivo || ''), r);
+  r = await T(P, { texto: 'edita o vídeo do mel', pc: L, onde: 'editor', cliente: 'Herbomel' });
+  conf('32AY C: com cliente (chave video:cliente) usa as medições de vídeo do mesmo PC', (await lim(r)) === 45, r);
+  r = await T(P, { texto: 'edita o vídeo do mel', pc: G, onde: 'editor' });
+  conf('32AY C: outro PC sem medição fica 30', (await lim(r)) === 30, r);
+  r = await T(P, { texto: 'organiza as janelas abertas', pc: L, tela: true });
+  conf('32AY C: tela sem lugar não usa o grupo "tela" (fica o do tipo)', (await lim(r)) === 15, r);
+  conf('32AY C chaveLimite: lugar vale, vídeo vale, tela solta não', E.chaveLimite({ chave: 'meta:x', lugar: true }) === 'meta:x' && E.chaveLimite({ chave: 'video:x', lugar: false }) === 'video:x' && E.chaveLimite({ chave: 'tela', lugar: false }) === null, 0);
+  off = 0;
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

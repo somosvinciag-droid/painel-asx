@@ -387,7 +387,17 @@ export function costumaLevar(lista, pc, chave, agora = Date.now()) {
 // PC + lugar nos últimos LENTAS.DIAS × FATOR, com MIN_AMOSTRAS ou mais) e (N × FATOR, se o pedido diz "~N min" /
 // "leva uns N minutos"), com teto min(LIMITE_MAX_MIN, TETO_MIN). Nunca abaixo do tipo. Manutenção do PC não muda.
 // Desligar: LIMITE_REAL.ligado = false (volta a ser só o tipo).
-export const LIMITE_REAL = { ligado: true, FATOR: 1.3, MIN_AMOSTRAS: 3, TETO_MIN: 45 };
+// 32AY (painel: "vídeo/editor no PC do Leonardo: mediana 48 min" e tarefa nova do editor ainda com 30): o editor e o
+// vídeo são medidos com a chave "video" (ou "video:cliente"), que não é "lugar", e o limite só olhava lugar. Agora
+// VIDEO = true faz o limite do editor/vídeo usar as medições de vídeo do mesmo PC (de qualquer cliente). false = antes.
+export const LIMITE_REAL = { ligado: true, FATOR: 1.3, MIN_AMOSTRAS: 3, TETO_MIN: 45, VIDEO: true };
+// A chave que o limite consulta para a tarefa (null = só o tipo): lugar de verdade, ou vídeo/editor (32AY).
+export function chaveLimite(kl) {
+  if (!kl) return null;
+  if (kl.lugar) return kl.chave;
+  return LIMITE_REAL.VIDEO && /^video(:|$)/.test(kl.chave) ? kl.chave : null;
+}
+const grupoVideo = c => LIMITE_REAL.VIDEO && /^video(:|$)/.test(String(c || ''));
 const PEDIDO_MIN = /(?:~\s*|\b(?:leva|levar|levam|demora|demorar|dura|durar)\s+(?:uns |umas |cerca de |mais ou menos |por volta de |quase |ate )?)(\d{1,3})\s*(?:min\b|minutos?\b)/;
 export function minutosDoPedido(texto) {
   const m = semNegacoes(semAcento(texto)).match(PEDIDO_MIN);
@@ -403,7 +413,8 @@ export function limiteReal({ tipo, limiteTipo, texto, lista, pc, chave, agora = 
   if (limiteTipo >= teto) return base;
   let hist = 0, med = null;
   if (chave) {
-    const seg = (lista || []).filter(x => x && x.pc === pc && x.chave === chave && x.quando >= agora - LENTAS.DIAS * 86400e3 && x.quando <= agora && x.seg > 0).map(x => x.seg);
+    const mesma = x => x.chave === chave || (grupoVideo(chave) && grupoVideo(x.chave));   // 32AY: vídeo de qualquer cliente
+    const seg = (lista || []).filter(x => x && x.pc === pc && mesma(x) && x.quando >= agora - LENTAS.DIAS * 86400e3 && x.quando <= agora && x.seg > 0).map(x => x.seg);
     if (seg.length >= LIMITE_REAL.MIN_AMOSTRAS) { hist = Math.ceil(p75(seg) / 60 * LIMITE_REAL.FATOR); med = Math.max(1, Math.round(mediana(seg) / 60)); }
   }
   const n = minutosDoPedido(texto);
@@ -479,7 +490,20 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // Revisor V (V3): de madrugada (fora de PERG_MANHA às PERG_NOITE) "PC voltou" e "Vez na tela" não saem (de manhã
   // perdem valor) e "Gasto dos PCs alto" fica guardado e sai às 7 h. Parou de responder, terminou, erro e travou saem
   // a qualquer hora. MADRUGADA_QUIETA = false volta ao de antes.
-  MADRUGADA_QUIETA: true };
+  MADRUGADA_QUIETA: true,
+  // 32AY (pergunta de 25 h ainda aberta; outra de campanha que pode estar gastando): (1) pergunta com dinheiro, gasto,
+  // campanha/anúncio ou publicação NUNCA encerra sozinha: depois das 24 h lembra no máximo 1 vez por dia, acordado
+  // (o aviso das 7 h já conta). GUARDA = false volta ao de antes. (2) Pergunta que veio do regime antigo (ganhou o
+  // lembrete das 2 h e nunca o "último aviso") e passou das 24 h encerra já, mesmo de madrugada (o aviso de encerrada
+  // sai na primeira volta acordado). ENCERRA_ANTIGA = false volta ao de antes (esperava as 7 h e mais 1 h).
+  GUARDA: true, GUARDA_DIA_MS: 24 * 3600e3, ENCERRA_ANTIGA: true };
+// 32AY: pergunta que só ele fecha (ver VIGIA.GUARDA): dinheiro (temDinheiro) ou campanha/anúncio/publicação.
+const SO_ELE_FECHA = /\bpublic|\bcampanha|\banunci|impulsion/;
+export function naoEncerra(t) {
+  if (VIGIA.GUARDA === false || !t) return false;
+  const x = (t.texto || '') + '\n' + (t.resposta || '');
+  return temDinheiro(x) || SO_ELE_FECHA.test(semAcento(x));
+}
 
 // 28Y (reclamação: tarefa 30-40 min na fila de um PC, ou o PC caiu, com o outro PC livre): o vigia oferece UM botão
 // "Mandar p/ outro PC" no aviso do celular quando (a) o PC da tarefa está fora do ar há FORA_MS com ela na fila, ou
@@ -653,8 +677,11 @@ export async function vigiar(P, agora = Date.now()) {
     if (x.desde !== desde) { x.desde = desde; delete x.a1; delete x.a2; delete x.ult; delete x.nd; delete x.n; delete x.u1; }
     const parada = agora - desde;
     const comDinheiro = () => temDinheiro(t.texto + '\n' + (t.resposta || ''));
+    const guarda = naoEncerra(t);   // 32AY: só ele fecha
+    const diaria = () => { if (acordado && agora - (x.ult || 0) >= VIGIA.GUARDA_DIA_MS) { x.ult = agora; (comDinheiro() ? dinheiro : novas2h).push(t); } };
     if (!novo) {   // como era antes (PERG_ACORDADO = false)
-      if (parada >= VIGIA.ENCERRAR_MS) encerrar(t);
+      if (parada >= VIGIA.ENCERRAR_MS && guarda) diaria();
+      else if (parada >= VIGIA.ENCERRAR_MS) encerrar(t);
       else if (parada >= VIGIA.PERGUNTA_2_MS && !x.a2) { x.a1 = x.a2 = x.ult = agora; novas2h.push(t); }
       else if (parada >= VIGIA.PERGUNTA_1_MS && !x.a1) { x.a1 = x.ult = agora; novas15.push(t); }
       else if (x.a1 && acordado && agora - (x.ult || x.a1) >= VIGIA.DINHEIRO_MS && (x.nd || 0) < VIGIA.DINHEIRO_MAX && comDinheiro()) {
@@ -662,9 +689,11 @@ export async function vigiar(P, agora = Date.now()) {
       }
       continue;
     }
+    // 32AY: veio do regime antigo (lembrete das 2 h, a2, e nunca o "último aviso") e já passou das 24 h → encerra já.
+    if (VIGIA.ENCERRA_ANTIGA !== false && !guarda && x.a2 && !x.u1 && parada >= VIGIA.ENCERRAR_MS) { encerrar(t); continue; }
     if (!acordado) continue;   // dormindo: nada sai; o que cairia agora vai no aviso das 7 h
-    const ultimoJa = parada >= VIGIA.ENCERRAR_MS - VIGIA.PERG_ULTIMO_MS;
-    if (parada >= VIGIA.ENCERRAR_MS && x.u1 && agora - x.u1 >= VIGIA.PERG_ULTIMO_MS) { encerrar(t); continue; }
+    const ultimoJa = !guarda && parada >= VIGIA.ENCERRAR_MS - VIGIA.PERG_ULTIMO_MS;
+    if (!guarda && parada >= VIGIA.ENCERRAR_MS && x.u1 && agora - x.u1 >= VIGIA.PERG_ULTIMO_MS) { encerrar(t); continue; }
     if (fazManha && parada >= VIGIA.PERGUNTA_1_MS) {
       x.a1 = x.a1 || agora; x.ult = agora; x.n = x.n || 0;
       if (ultimoJa && !x.u1) x.u1 = agora;
@@ -673,6 +702,7 @@ export async function vigiar(P, agora = Date.now()) {
     }
     if (ultimoJa && !x.u1) { x.u1 = x.ult = agora; ultimos.push(t); continue; }
     if (parada >= VIGIA.PERGUNTA_1_MS && !x.a1) { x.a1 = x.ult = agora; x.n = 1; novas15.push(t); continue; }
+    if (guarda && parada >= VIGIA.ENCERRAR_MS) { diaria(); continue; }   // 32AY: nunca encerra; 1 lembrete por dia
     if (!x.a1 || x.u1) continue;
     const desdeUlt = agora - (x.ult || x.a1);
     if (comDinheiro()) {
@@ -710,9 +740,14 @@ export async function vigiar(P, agora = Date.now()) {
       texto: linhasManha + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });   // 29AE: com o bom dia, vai dentro dele
     feito.manha = manha.map(m => m.t.id);
   }
-  if (feito.encerradas.length) {
-    avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)', opcoes: umaSo(feito.encerradas.map(id => ({ id }))),
-      texto: lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')').join('\n') + '\nO que já foi feito continua feito.' });
+  // 32AY: encerrada de madrugada (regime antigo) não toca o celular: o aviso fica guardado e sai acordado.
+  const linhasEnc = lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')');
+  if (feito.encerradas.length && quieto && novo) v.encGuardadas = [].concat(v.encGuardadas || []).concat(linhasEnc).slice(-10);
+  else if (feito.encerradas.length || (v.encGuardadas && !quieto)) {
+    const todas = [].concat(v.encGuardadas || []).concat(linhasEnc);
+    avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)', opcoes: !(v.encGuardadas || []).length ? umaSo(feito.encerradas.map(id => ({ id }))) : undefined,
+      texto: todas.join('\n') + '\nO que já foi feito continua feito.' });
+    delete v.encGuardadas;
   }
   if (mudouLista) await P.gravarTarefas(lista);
 

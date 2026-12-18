@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -123,6 +123,12 @@ export function semPrintDoQueMexeu(resposta, arquivos) {
 // e volta sozinha (terminar o trabalho) vão até a última volta; 3) print cobrado (só prova de algo já feito) não usa
 // a última (RESERVA). Passou do teto: entrega como está com a nota "parei de tentar sozinho depois de N voltas".
 // Desligar: AUTO.ligado = false (igual a antes, nem conta).
+// 32AY (painel: "tela: 1 tarefa, trabalho 20 min, espera 454,9 min"): tarefa que virava pergunta sem passo antes (sem
+// "comecou") só ganhava o começo depois da resposta, e o tempo parado na pergunta entrava na ESPERA da tela (contado 2
+// vezes, junto do "esperando você"). Agora, ao virar pergunta (ou na resposta, para as de antes sem pergDesde), o
+// começo fica na entrega ao PC (ou na hora da pergunta). Espera = só fila da tela/vez. Desligar: CRONO.PERGUNTA_FORA = false.
+export const CRONO = { PERGUNTA_FORA: true };
+const comecoAte = (t, ate) => (t.entregue && t.entregue >= (t.criado || 0) && t.entregue <= ate ? t.entregue : ate);
 export const AUTO = { ligado: true, MAX: 3, RESERVA: 1, PRIORIDADE: { conferir: 1, insistir: 1, retentar: 2, limite: 2, empurrao: 2, voltar: 2, print: 3 } };
 export function autoPode(t, tipo) {
   if (!AUTO.ligado) return true;
@@ -347,8 +353,11 @@ export class ParteDoPC {
   // resposta ficou guardada esperando a vez. Os botões do aviso desta pergunta param de valer aqui.
   async continuarComResposta(t, lista, texto) {
     await this.apagarToques(t.id);
+    // 32AY: pergunta de antes (sem pergDesde) conta desde a última atualização, e o começo nunca fica depois dela.
+    const pd = t.pergDesde || (CRONO.PERGUNTA_FORA && t.estado === 'pergunta' ? t.atualizado : 0);
+    if (CRONO.PERGUNTA_FORA && pd && !t.comecou) t.comecou = comecoAte(t, pd);
     t.estado = 'fila';
-    if (t.pergDesde) { t.pergMs = (t.pergMs || 0) + Date.now() - t.pergDesde; delete t.pergDesde; }
+    if (pd) { t.pergMs = (t.pergMs || 0) + Math.max(0, Date.now() - pd); delete t.pergDesde; }
     t.progresso = (t.progresso || []).concat('Leonardo respondeu: ' + texto.slice(0, 200)).slice(-PC_MAX_LINHAS);
     delete t.pausada; delete t.semNovo; delete t.vistos;
     delete t.voltar;   // 18/12: a conversa assumiu; a volta sozinha marcada não vale mais
@@ -1183,6 +1192,7 @@ export class ParteDoPC {
       t.progresso = (t.progresso || []).concat(notaT.replace(/\.$/, '') + ' (teto: ' + t.tetoAuto.barrou.join(', ') + ').').slice(-PC_MAX_LINHAS);
     }
     if (t.estado === 'pergunta' && !t.pergDesde) t.pergDesde = Date.now();
+    if (CRONO.PERGUNTA_FORA && t.estado === 'pergunta' && !t.comecou) t.comecou = comecoAte(t, t.pergDesde);   // 32AY
     // Com volta marcada o cronômetro só fecha na entrega final (a espera entre as voltas conta como espera).
     if ((t.estado === 'feita' && !(volta && volta.min)) || t.estado === 'erro') await this.anotarTempo(pc.id, t);
     await this.gravarTarefas(lista);
@@ -1888,8 +1898,8 @@ export class ParteDoPC {
       // 31AO (S1): limite pela duração real (histórico do PC + lugar ou "~N min" no pedido); nunca abaixo do tipo.
       if (LIMITE_REAL.ligado) {
         try {
-          const kl = chaveLenta(t, this.usaTela(t));
-          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: tipo.limite_min, texto, lista: kl && kl.lugar ? await this.duracoes() : [], pc: pc.id, chave: kl && kl.lugar ? kl.chave : null });
+          const ck = chaveLimite(chaveLenta(t, this.usaTela(t)));   // 32AY: vídeo/editor também (chave "video")
+          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: tipo.limite_min, texto, lista: ck ? await this.duracoes() : [], pc: pc.id, chave: ck });
           if (lr.motivo && lr.limite_min > tipo.limite_min) { t.limiteTipo = tipo.limite_min; t.limite_min = lr.limite_min; t.limiteMotivo = lr.motivo; }
         } catch (e) { /* fica o do tipo */ }
       }
