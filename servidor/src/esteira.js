@@ -522,7 +522,17 @@ export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIO
 // bom dia das 7 h junta tudo. Tocam normal: pergunta ou erro com dinheiro, tarefa urgente (pausar/desligar campanha ou
 // urgente = true), aviso com { urgente: true } e tarefa criada há menos de RECENTE_MIN (ele mandou e está esperando).
 // Desligar: SILENCIO.ligado = false (volta ao de antes).
-export const SILENCIO = { ligado: true, de: 23, ate: 7, PRIORIDADE: 2, RECENTE_MIN: 30 };
+// Revisor BC: "criada há pouco" só conta se a tarefa parece vir dele (sem origem, ou origem celular/chat/voz/carro);
+// origem de sessão automática (rotina, canal, Duet, gatilho, melhoria...) ou de outro PC não conta. RECENTE_SO_DELE = false
+// volta ao de antes (qualquer origem).
+export const SILENCIO = { ligado: true, de: 23, ate: 7, PRIORIDADE: 2, RECENTE_MIN: 30, RECENTE_SO_DELE: true };
+const ORIGEM_AUTO = /rotina|autom|agend|gatilho|trigger|cron|vigia|melhoria|\bcanal|thread|duet|sessao/;
+const ORIGEM_DELE = /celular|\bchat\b|conversa|\bvoz\b|carro|central|whats|leonardo/;
+export function origemDele(t) {
+  if (SILENCIO.RECENTE_SO_DELE === false) return true;
+  const o = semAcento(t && t.origem);
+  return !o || (!ORIGEM_AUTO.test(o) && ORIGEM_DELE.test(o));
+}
 export function deMadrugada(ms = Date.now()) {
   const h = horaBRnum(ms);
   return SILENCIO.de > SILENCIO.ate ? h >= SILENCIO.de || h < SILENCIO.ate : h >= SILENCIO.de && h < SILENCIO.ate;
@@ -531,7 +541,7 @@ export function deMadrugada(ms = Date.now()) {
 export function tocaDeNoite(t, agora = Date.now()) {
   if (!t) return false;
   if (t.urgente === true || ehUrgente(t, t.texto || '')) return true;
-  if (agora - (t.criado || 0) < SILENCIO.RECENTE_MIN * 60e3) return true;
+  if (agora - (t.criado || 0) < SILENCIO.RECENTE_MIN * 60e3 && origemDele(t)) return true;
   return ['pergunta', 'erro'].includes(t.estado) && temDinheiro((t.texto || '') + '\n' + (t.resposta || ''));
 }
 
@@ -783,8 +793,10 @@ export async function vigiar(P, agora = Date.now()) {
     feito.manha = manha.map(m => m.t.id);
   }
   // 32AY: encerrada de madrugada (regime antigo) não toca o celular: o aviso fica guardado e sai acordado.
+  let encNoite = [];
   const linhasEnc = lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')');
   if (feito.encerradas.length && quieto && novo) v.encGuardadas = [].concat(v.encGuardadas || []).concat(linhasEnc).slice(-10);
+  else if (bomDia && (v.encGuardadas || []).length) { encNoite = [].concat(v.encGuardadas).concat(linhasEnc); delete v.encGuardadas; }   // Revisor BC: vai dentro do bom dia
   else if (feito.encerradas.length || (v.encGuardadas && !quieto)) {
     const todas = [].concat(v.encGuardadas || []).concat(linhasEnc);
     avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)', opcoes: !(v.encGuardadas || []).length ? umaSo(feito.encerradas.map(id => ({ id }))) : undefined,
@@ -1009,14 +1021,16 @@ export async function vigiar(P, agora = Date.now()) {
         (erros.length > BOM_DIA.ERROS ? '\n• e mais ' + (erros.length - BOM_DIA.ERROS) : ''));
     }
     for (const g of gastoNoite) partes.push(g.titulo + ':\n' + g.texto);
+    if (encNoite.length) partes.push('Encerradas (24 h sem resposta):\n' + encNoite.join('\n') + '\nO que já foi feito continua feito.');
     if (perg.length) {
       partes.push((perg.length === 1 ? '1 pergunta esperando você' : perg.length + ' perguntas esperando você') + ':\n' +
         (novo ? linhasManha : perg.map(t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + '\n  ' + curto(t.texto)).join('\n')) +
         '\nResponda pelo Claude (é só dizer o número, ex.: P1).');
     }
-    feito.bomDia = { prontas: prontas.length, erros: erros.length, gasto: gastoNoite.length, perguntas: perg.length, saiu: partes.length > 0 };
+    feito.bomDia = { prontas: prontas.length, erros: erros.length, gasto: gastoNoite.length, perguntas: perg.length, encerradas: encNoite.length, saiu: partes.length > 0 };
     // Revisor AI: pergunta com dinheiro em jogo não perde o destaque (prioridade 4, como o aviso das 7 h de antes).
-    const prio = perg.some(t => temDinheiro(t.texto + '\n' + (t.resposta || ''))) ? Math.max(4, BOM_DIA.PRIORIDADE) : BOM_DIA.PRIORIDADE;
+    // Revisor BC: a pergunta que só ele fecha (VIGIA.GUARDA: campanha, anúncio, publicação) também leva prioridade alta.
+    const prio = perg.some(t => temDinheiro(t.texto + '\n' + (t.resposta || '')) || naoEncerra(t)) ? Math.max(4, BOM_DIA.PRIORIDADE) : BOM_DIA.PRIORIDADE;
     if (partes.length) avisos.push({ titulo: BOM_DIA.TITULO, opcoes: { prioridade: prio }, texto: partes.join('\n\n') });
   }
 

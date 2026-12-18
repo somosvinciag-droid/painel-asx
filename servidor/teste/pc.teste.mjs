@@ -3770,7 +3770,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
       if (!fechou && t.estado === 'cancelada') fechou = { h: E.horaBRnum(Date.now()), horas: Math.round((Date.now() - t0) / 360e3) / 10 };
     }
     E.VIGIA.ENCERRA_ANTIGA = true;
-    return { em28, fechou, enc: av.filter(x => /encerradas/.test(x.titulo)) };
+    return { em28, fechou, enc: av.filter(x => /encerradas/i.test(x.titulo + '\n' + x.texto)) };   // Revisor BC: às 7 h vai dentro do bom dia
   }
   let x = await antiga(false);
   conf('32AY A (prova, ENCERRA_ANTIGA = false): a pergunta antiga segue aberta com 28 h e só fecha às 8 h', x.em28 === 'pergunta' && x.fechou && x.fechou.h === 8, x);
@@ -4007,6 +4007,101 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('32AZ SILENCIO.ligado = false: volta ao de antes (os 7 avisos tocam; pronta 3, pergunta 4, erro 4)', d.noiteAv.length === 7 && d.noiteAv.every(toca) &&
     p(d.r.pronta) === 3 && p(d.r.perg) === 4 && p(d.r.erro) === 4, d.noiteAv.map(a => a.titulo + ' p' + p(a)));
   conf('32AZ PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  off = base;
+}
+{ // 33BC (18/12) revisor BC de de2a71c (GUARDA/ENCERRA_ANTIGA), bf097c8 (SEM_PERGUNTAR) e 8907a48 (SILENCIO)
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const base = off;
+  const irPara = hm => { let d = Date.now() - Date.now() % 60e3 + 60e3; while (E.horaMin(d) !== hm) d += 60e3; off += d - Date.now(); };
+  const pr = a => (a.extra && a.extra.prioridade) || 4;
+  const fimB = (P, k, id, estado, resposta, sessao = 'sessao-bc-000001') => P.rota(req({ id, estado, resposta, sessao }, k), '/pc/resultado', U);
+  const pega = P => { const av = []; P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto: String(texto), titulo: String(titulo), extra: extra || null, h: E.horaMin(Date.now()), dia: E.diaBR(Date.now()), em: Date.now() }); return { ok: true }; }; return av; };
+  // BC1/BC2: pergunta com dinheiro (texto real) e pergunta só de publicação; mandadas 00:30, pergunta às 02:00, vigia 3 dias.
+  const REAL = 'A campanha não está pausada (status Ativa no gerenciador). Ela pode começar a gastar R$ 5 por dia. Quer que eu: 1) pause a campanha agora ou 2) deixe como está?';
+  async function guardada(pedido, pergunta, dias = 3) {
+    const P = await setup(); const av = pega(P);
+    irPara('00:30');
+    const a = await T(P, { texto: pedido, pc: L, tela: false, revisar: false });
+    await poll(P, K1); irPara('02:00');
+    await fimB(P, K1, a.id, 'pergunta', pergunta);
+    const t0 = Date.now();
+    for (let m = 1; m <= dias * 96; m++) { off += 15 * 60e3; await E.vigiar(P, Date.now()); }
+    const bd = av.filter(x => x.titulo === E.BOM_DIA.TITULO).map(x => x.em);
+    const de7 = av.filter(x => bd.includes(x.em));   // tudo o que saiu na mesma volta do bom dia
+    const porDia = {}; de7.forEach(x => { porDia[x.dia] = (porDia[x.dia] || []).concat(x.titulo + ' p' + pr(x)); });
+    const depois24 = av.filter(x => x.em >= t0 + 24 * 3600e3 && !/^Resumo dos PCs/.test(x.titulo));
+    return { P, a, av, primeiro: av.find(x => x.extra && x.extra.seq === 'pc-' + a.id) || null, porDia, depois24, estado: (await P.tarefas()).find(x => x.id === a.id).estado };
+  }
+  conf('33BC detecção: texto real é GUARDA e dinheiro; R$, gastar, campanha, anúncio, orçamento e publicar entram', E.naoEncerra({ texto: 'Conferir a campanha da Herbomel', resposta: REAL }) && E.temDinheiro(REAL) &&
+    ['custa R$ 10, sigo?', 'Posso gastar mais?', 'A campanha caiu. Refaço?', 'O anúncio foi reprovado. Subo de novo?', 'O orçamento acabou. Sigo?', 'Posso publicar agora?'].every(q => E.naoEncerra({ texto: 'x', resposta: q })));
+  console.log('  33BC anotado: "pausar" sozinho, sem campanha/anúncio/gasto no texto ("Quer que eu pause?"), não é GUARDA: ' + !E.naoEncerra({ texto: 'x', resposta: 'Quer que eu pause?' }));
+  let x = await guardada('Conferir a campanha da Herbomel', REAL);
+  conf('33BC real de madrugada: o aviso da pergunta toca como dinheiro (prioridade 4, "Dinheiro em jogo")', x.primeiro && pr(x.primeiro) === 4 && /^Dinheiro em jogo/.test(x.primeiro.titulo), x.primeiro);
+  conf('33BC real: 3 dias depois segue aberta (nunca encerra sozinha)', x.estado === 'pergunta' && !x.av.some(y => /encerrad|Último aviso/.test(y.titulo)), x.estado);
+  conf('33BC real: na volta das 7 h de cada dia sai UM aviso só (o bom dia, prioridade 4), nada de lembrete separado', Object.keys(x.porDia).length === 3 &&
+    Object.values(x.porDia).every(l => l.length === 1 && l[0] === E.BOM_DIA.TITULO + ' p4'), x.porDia);
+  conf('33BC real: depois das 24 h só o bom dia lembra (1 por dia, nenhum calado)', x.depois24.length === 2 && x.depois24.every(y => y.titulo === E.BOM_DIA.TITULO && pr(y) === 4 && /P1/.test(y.texto)), x.depois24.map(y => y.dia + ' ' + y.h + ' ' + y.titulo));
+  // BC2: pergunta só de publicação (GUARDA sem R$): o bom dia, que é o lembrete diário dela, vai com prioridade alta.
+  E.VIGIA.GUARDA = false;
+  x = await guardada('Preparar o post do Instagram', 'Posso publicar o post agora? 1) Sim 2) Não', 1);
+  E.VIGIA.GUARDA = true;
+  conf('33BC (prova, GUARDA = false): pergunta de publicação no bom dia das 7 h ia com prioridade 3', JSON.stringify(Object.values(x.porDia)) === JSON.stringify([[E.BOM_DIA.TITULO + ' p3']]), x.porDia);
+  x = await guardada('Preparar o post do Instagram', 'Posso publicar o post agora? 1) Sim 2) Não');
+  conf('33BC publicação: na volta das 7 h um aviso só por dia, o bom dia com prioridade 4', Object.keys(x.porDia).length === 3 && Object.values(x.porDia).every(l => l.length === 1 && l[0] === E.BOM_DIA.TITULO + ' p4') && x.estado === 'pergunta', x.porDia);
+  // BC3: pergunta do regime antigo encerrada de madrugada + uma tarefa pronta de noite → às 7 h UM aviso (bom dia) com as duas.
+  async function antiga(bomDia = true) {
+    const P = await setup(); const av = pega(P);
+    irPara('23:50');
+    const a = await T(P, { texto: 'Ver como exportar os dados da loja', pc: L, tela: false, revisar: false });
+    await poll(P, K1); off += 7 * 60e3;
+    await fimB(P, K1, a.id, 'pergunta', 'Como exporto? 1) CSV 2) Excel', 'sessao-bc-000002');
+    const t0 = Date.now();
+    E.VIGIA.PERG_ACORDADO = false;
+    for (const m of [16, 121]) { off += t0 + m * 60e3 - Date.now(); await E.vigiar(P, Date.now()); }
+    E.VIGIA.PERG_ACORDADO = true; E.BOM_DIA.ligado = bomDia;
+    off += t0 + 24 * 3600e3 + 60e3 - Date.now();
+    const b = await T(P, { texto: 'Renomear as fotos da pasta Eventos', pc: G, tela: false, revisar: false });
+    av.length = 0;
+    for (let i = 0; i < 4 * 30; i++) { off += 15 * 60e3; await poll(P, K1); await poll(P, K2); if (i === 4) await fimB(P, K2, b.id, 'feita', 'Pronto: fotos renomeadas.', 'sessao-bc-000003'); await E.vigiar(P, Date.now()); }
+    E.BOM_DIA.ligado = true;
+    const t = (await P.tarefas()).find(y => y.id === a.id);
+    return { av, de7: av.filter(y => y.h.startsWith('07:')), enc: av.filter(y => /encerradas/i.test(y.titulo + '\n' + y.texto)), t };
+  }
+  x = await antiga(false);
+  conf('33BC (prova, BOM_DIA desligado): a encerrada de madrugada sai à parte às 7 h, uma vez', x.enc.length === 1 && x.enc[0].h.startsWith('07:') && /^Tarefas encerradas/.test(x.enc[0].titulo), x.enc.map(y => y.h + ' ' + y.titulo));
+  x = await antiga(true);
+  console.log('  33BC às 7 h: ' + x.de7.map(y => y.titulo + ' p' + pr(y)).join(', '));
+  conf('33BC encerrada de madrugada: às 7 h sai UM aviso só, o bom dia, com a pronta e a encerrada (nada solto)', x.de7.length === 1 && x.de7[0].titulo === E.BOM_DIA.TITULO &&
+    /Renomear as fotos/.test(x.de7[0].texto) && /Encerradas \(24 h sem resposta\):\n• Ver como exportar os dados da loja/.test(x.de7[0].texto) && /O que já foi feito continua feito/.test(x.de7[0].texto), x.de7);
+  conf('33BC encerrada: aparece uma vez só (nem de madrugada, nem repetida depois)', x.enc.length === 1 && x.enc[0].h.startsWith('07:'), x.enc.map(y => y.h + ' ' + y.titulo));
+  conf('33BC encerrada: a tarefa fica cancelada com o feito e a pergunta guardados', x.t.estado === 'cancelada' && /O que já tinha sido feito continua feito/.test(x.t.resposta) && /Como exporto\?/.test(x.t.resposta), x.t.resposta);
+  // BC4: "mandou há pouco" de madrugada só conta se parece vir dele. Critério: sem origem, ou origem com celular/chat/
+  // conversa/voz/carro/central/whats/leonardo; origem com rotina/automático/agendada/gatilho/canal/Duet/thread/melhoria
+  // (sessão automática) ou de outro PC NÃO conta. urgente continua tocando sempre.
+  async function recente(origem, extra = {}) {
+    const P = await setup(); const av = pega(P);
+    irPara('01:50');
+    const a = await T(P, { texto: 'Converter o vídeo da pasta Brutos para mp4', pc: G, tela: false, revisar: false, ...(origem ? { origem } : {}), ...extra });
+    await poll(P, K2); irPara('02:00');
+    await fimB(P, K2, a.id, 'feita', 'Pronto: vídeo convertido.', 'sessao-bc-000004');
+    const y = av.find(z => z.extra && z.extra.seq === 'pc-' + a.id);
+    return y ? pr(y) : null;
+  }
+  const casos = { sem: await recente(null), celular: await recente('celular'), chat: await recente('chat principal'), rotina: await recente('canal estudos (rotina automática)'),
+    duet: await recente('Duet - canal melhoria contínua'), outroPc: await recente('PC Gabriela'), urgAuto: await recente('rotina da madrugada', { urgente: true, tela: true }) };
+  E.SILENCIO.RECENTE_SO_DELE = false;
+  const antes = await recente('canal estudos (rotina automática)');
+  E.SILENCIO.RECENTE_SO_DELE = true;
+  conf('33BC (prova, RECENTE_SO_DELE = false): tarefa de rotina automática mandada há 10 min tocava de madrugada', antes === 3, antes);
+  conf('33BC recente de madrugada: sem origem, celular e chat tocam (3); rotina, Duet/canal e outro PC ficam calados (2)', casos.sem === 3 && casos.celular === 3 && casos.chat === 3 &&
+    casos.rotina === 2 && casos.duet === 2 && casos.outroPc === 2, casos);
+  conf('33BC urgente de sessão automática continua tocando de madrugada', casos.urgAuto >= 3, casos.urgAuto);
+  conf('33BC origemDele: critério escrito', E.origemDele({}) && E.origemDele({ origem: 'Celular' }) && E.origemDele({ origem: 'voz no carro' }) && !E.origemDele({ origem: 'gatilho agendado' }) &&
+    !E.origemDele({ origem: 'thread do canal' }) && !E.origemDele({ origem: 'PC Gabriela' }));
+  // BC5 (só anotado, sem mudança): a frase "está dormindo" sobre outra pessoa também liga o "não pergunte".
+  console.log('  33BC anotado: "o cliente está dormindo, manda amanhã" liga SEM_PERGUNTAR: ' + E.pedeSemPerguntar('Prepare a resposta ao cliente (o cliente está dormindo, manda amanhã)'));
+  conf('33BC PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = base;
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
