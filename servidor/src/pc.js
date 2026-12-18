@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -149,6 +149,52 @@ function soltarPrint(t, nota = 'Não veio o print: ') {
 // meio da volta: segue erro, com a entrega de antes junto. antesVolta = a entrega guardada ao mandar a volta (sai em
 // qualquer resultado). Desligar: VOLTA_PERDIDA.ligado = false.
 export const VOLTA_PERDIDA = { ligado: true, LINHA: 'A conferência automática não chegou ao PC; a entrega acima é a de antes.' };
+// 33BN (desligar um conserto exigia mudar o código e publicar de novo): ajustar_pc { interruptor: "NOME.campo", valor }
+// muda na hora um item da LISTA BRANCA abaixo (só liga/desliga e limites numéricos desta noite, com faixa segura; nada de
+// chave, URL, token ou texto). Fica numa chave só ('pcInterruptores') e é aplicado por cima das constantes no começo de
+// cada rota, ferramenta, painel e vigiar(); antes de aplicar, volta ao que era o que foi mudado da vez anterior (não vaza
+// entre DOs/testes). valor null ou voltar = true = volta ao padrão do código. Desligar tudo: INTERRUPTORES.ligado = false.
+export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
+const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
+  ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS };
+const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA',
+  'AUTO.ligado', 'DISCO.ligado', 'PC_DONO.ligado', 'VIGIA.GUARDA', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
+  'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
+  'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
+  'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
+  'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS'];
+// [mínimo, máximo, aceita fração]
+const INTERR_NUM = { 'AUTO.MAX': [0, 10], 'AUTO.RESERVA': [0, 5], 'OUTRO_PC.MAX_POR_PC': [0, 10], 'DISCO.MIN_GB': [0, 50], 'SILENCIO.de': [0, 23],
+  'SILENCIO.ate': [0, 23], 'SILENCIO.PRIORIDADE': [1, 5], 'SILENCIO.RECENTE_MIN': [0, 240], 'VIGIA.SEM_PASSO_NOVO': [10, 200], 'VIGIA.DINHEIRO_MAX': [0, 20],
+  'VIGIA.PERG_MANHA': [0, 23], 'VIGIA.PERG_NOITE': [0, 23], 'VIGIA.PERG_MAX': [0, 20], 'VIGIA.RESUMO_HORA': [0, 23], 'BOM_DIA.DESDE_HORA': [0, 23],
+  'BOM_DIA.LINHAS': [1, 20], 'LIMITE_REAL.FATOR': [1, 3, true], 'LIMITE_REAL.TETO_MIN': [10, 60], 'PRINT_PROVA.LIMITE_MIN': [1, 30], 'ABAS.MAX': [1, 8],
+  'LENTAS.META_MIN': [1, 120], 'LENTAS.META_VIDEO_MIN': [1, 240], 'PAINEL.PRONTAS_MAX': [1, 20], 'NOVIDADES.MAX': [0, 20] };
+const interrAlvo = n => { const [o, c] = n.split('.'); return [INTERR_OBJ[o], c]; };
+// Padrão do código (lido ao carregar o módulo, antes de qualquer mudança).
+export const INTERR_PADRAO = Object.fromEntries([...INTERR_SIM, ...Object.keys(INTERR_NUM)].map(n => { const [o, c] = interrAlvo(n); return [n, o[c]]; }));
+const INTERR_APLICADO = new Map();   // nome -> { antes, valor } (o que este módulo mudou por último)
+export function nomeInterruptor(x) { const q = String(x || '').trim().toLowerCase(); return Object.keys(INTERR_PADRAO).find(n => n.toLowerCase() === q) || null; }
+export function valorInterruptorOk(nome, v) {
+  if (typeof INTERR_PADRAO[nome] === 'boolean') return typeof v === 'boolean' ? null : nome + ' só aceita true ou false.';
+  const f = INTERR_NUM[nome];
+  if (typeof v !== 'number' || !Number.isFinite(v)) return nome + ' só aceita número.';
+  if (v < f[0] || v > f[1] || (!f[2] && !Number.isInteger(v))) return nome + ' aceita ' + (f[2] ? '' : 'número inteiro ') + 'de ' + f[0] + ' a ' + f[1] + '.';
+  return null;
+}
+export function aplicarInterruptores(salvos) {
+  for (const [n, x] of INTERR_APLICADO) { const [o, c] = interrAlvo(n); if (o[c] === x.valor) o[c] = x.antes; }
+  INTERR_APLICADO.clear();
+  if (!INTERRUPTORES.ligado || !salvos || typeof salvos !== 'object') return [];
+  const mudados = [];
+  for (const [n, v] of Object.entries(salvos)) {
+    if (!(n in INTERR_PADRAO) || valorInterruptorOk(n, v)) continue;   // item que saiu da lista ou valor inválido: ignora
+    const [o, c] = interrAlvo(n);
+    INTERR_APLICADO.set(n, { antes: o[c], valor: v });
+    o[c] = v;
+    mudados.push({ nome: n, valor: v, padrao: INTERR_PADRAO[n] });
+  }
+  return mudados;
+}
 function guardarAntes(t) { if (VOLTA_PERDIDA.ligado && t.estado === 'feita') t.antesVolta = String(t.resposta || '').slice(0, 19000); }
 function fecharComAntes(t) {
   const antes = t.antesPrint !== undefined ? t.antesPrint : t.antesVolta;
@@ -225,6 +271,13 @@ export class ParteDoPC {
 
   get s() { return this.c.ctx.storage; }
 
+  // 33BN: aplica os interruptores guardados por cima das constantes (e desfaz os de antes). Devolve os mudados.
+  async interruptores() {
+    let salvos = {};
+    try { salvos = (await this.s.get(INTERRUPTORES.CHAVE)) || {}; } catch (e) { salvos = {}; }
+    return aplicarInterruptores(salvos);
+  }
+
   // ---------------------------------------------------------------- PCs ligados
 
   async pcs() {
@@ -267,6 +320,7 @@ export class ParteDoPC {
 
   async rota(request, p, util) {
     const { json, sha256, iguais } = util;
+    await this.interruptores();   // 33BN
     if (p === '/pc/registrar') {
       const c = await request.json().catch(() => ({}));
       const chave = String(c.chave || '');
@@ -615,7 +669,7 @@ export class ParteDoPC {
   }
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
-  vigiar(agora) { return vigiar(this, agora); }
+  async vigiar(agora) { await this.interruptores(); return vigiar(this, agora); }   // 33BN: interruptores antes
   async painel() { return painelHtml(await dadosPainel(this)); }
 
   // Último sinal de que a tarefa existe no PC: andamento, sinal de vida (ids) ou entrega.
@@ -1791,6 +1845,7 @@ export class ParteDoPC {
   }
 
   async ferramenta(nome, a, util) {
+    await this.interruptores();   // 33BN
     const inicio = Date.now();
     let visto = 0;
     try { visto = (await this.s.get('pcVistoEm')) || 0; } catch (e) { visto = 0; }
@@ -1889,6 +1944,24 @@ export class ParteDoPC {
     }
 
     if (nome === 'ajustar_pc') {
+      // 33BN: interruptor sem publicar de novo (não precisa de pc: vale para o servidor todo).
+      if (a.interruptor !== undefined) {
+        if (!INTERRUPTORES.ligado) return { erro: 'Interruptor desligado no código (INTERRUPTORES.ligado = false).' };
+        const n = nomeInterruptor(a.interruptor);
+        if (!n) return { erro: 'Esse nome não está na lista de interruptores. Use NOME.campo, ex.: SILENCIO.ligado, AUTO.MAX.' };
+        const salvos = (await this.s.get(INTERRUPTORES.CHAVE)) || {};
+        const voltar = a.voltar === true || a.valor === null;
+        if (!voltar) {
+          if (a.valor === undefined) return { erro: 'Falta valor (ou valor null para voltar ao padrão).' };
+          const err = valorInterruptorOk(n, a.valor);
+          if (err) return { erro: err };
+        }
+        if (voltar || a.valor === INTERR_PADRAO[n]) delete salvos[n]; else salvos[n] = a.valor;
+        if (Object.keys(salvos).length) await this.s.put(INTERRUPTORES.CHAVE, salvos); else await this.s.delete(INTERRUPTORES.CHAVE);
+        await this.interruptores();
+        const v = n in salvos ? salvos[n] : INTERR_PADRAO[n];
+        return { ok: true, interruptor: n, valor: v, padrao: INTERR_PADRAO[n], mensagem: n in salvos ? n + ' = ' + v + ' (padrão ' + INTERR_PADRAO[n] + '), já valendo.' : n + ' voltou ao padrão (' + INTERR_PADRAO[n] + ').' };
+      }
       const e = await this.escolher(a.pc, true);
       if (e.erro) return e;
       const lista = await this.pcs();
@@ -1937,8 +2010,10 @@ export class ParteDoPC {
       const andando = [];
       for (const t of tarefas.filter(t => ['fila', 'rodando', 'pergunta'].includes(t.estado))) andando.push(await this.resumoTarefa(t));
       const pend = ((await this.s.get('pcPendentes')) || []).filter(x => Date.now() - x.criado < PC_CODIGO_MS);
+      const mudados = await this.interruptores();   // 33BN: só aparece quando há algum mudado
       return {
         pcs,
+        ...(mudados.length ? { interruptores: Object.fromEntries(mudados.map(x => [x.nome, x.valor + ' (padrão ' + x.padrao + ')'])) } : {}),
         ...(util && util.painel ? { painel: util.painel } : {}),
         esperando_codigo: pend.map(x => x.nome),
         tarefas_em_andamento: andando,
@@ -2222,7 +2297,7 @@ const campoPc = { type: 'string', description: 'apelido ("PC do Leonardo", "PC G
 export const PC_FERRAMENTAS = [
   { name: 'ligar_pc', description: 'Liga um PC do Leonardo ao conector com o código de 6 dígitos da janela "Ligar conector do PC".', inputSchema: { type: 'object', properties: { codigo: { type: 'string' }, apelido: { type: 'string', description: 'ex.: "PC do Leonardo"' }, principal: { type: 'boolean' }, novo: { type: 'boolean', description: 'outro PC com o mesmo nome do Windows (com o OK dele)' }, trocar: { type: 'boolean', description: 'mesmo PC, chave nova (com o OK dele)' } }, required: ['codigo'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'estado_pc', description: 'PCs ligados (online, versão, tela ocupada) e tarefas em andamento.', inputSchema: sem, annotations: { readOnlyHint: true } },
-  { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC.', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, dele: { type: 'boolean', description: 'false = PC de outra pessoa (não avisa o celular dele)' }, esquecer: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC. interruptor + valor: liga/desliga um conserto sem publicar (lista fixa; valor null volta ao padrão).', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, dele: { type: 'boolean', description: 'false = PC de outra pessoa (não avisa o celular dele)' }, esquecer: { type: 'boolean' }, interruptor: { type: 'string', description: 'NOME.campo, ex.: SILENCIO.ligado' }, valor: { type: ['boolean', 'number', 'null'] } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = tela/mouse/navegador; false = arquivos/terminal (editor: false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = gasta bem menos; padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = devolve o resultado do MESMO pedido neste PC nas últimas 12 h' }, pc_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou este PC para login de outro' }, cliente: { type: 'string', description: 'cliente da ficha ou "nenhum"' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' }, urgente: { type: 'boolean', description: 'true = fura a fila da tela (automático para pausar/desligar campanha); false desliga' }, sem_pausa: { type: 'boolean', description: 'não pausar quando gira em falso' }, sem_ceder: { type: 'boolean', description: 'não dar a vez na tela' }, sem_insistir: { type: 'boolean', description: 'aceita "não consegui" de primeira' }, sem_retentar: { type: 'boolean', description: 'erro passageiro não tenta de novo' }, sem_empurrao: { type: 'boolean', description: 'parada só avisa, sem empurrão' }, sem_voltar: { type: 'boolean', description: 'não volta para conferir o que ficou aguardando' }, sem_receita: { type: 'boolean', description: 'não usa nem guarda receita' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (automático para cliente/dinheiro); false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: 'ver_tarefa_pc', description: 'Estado de uma tarefa (pelo id). Rodando: espera até 45 s pelo fim e responde curto com a previsão.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, completo: { type: 'boolean', description: 'resposta e andamento inteiros' }, esperar: { type: 'boolean', description: 'false = não espera' } }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela). Diga o id OU o número da pergunta (P1, P2…).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, numero: { type: 'string', description: 'número da pergunta, ex.: "P2" (o do aviso no celular e do perguntas_pc)' }, texto: { type: 'string' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' } }, required: ['texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },

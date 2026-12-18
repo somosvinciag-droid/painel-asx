@@ -4845,6 +4845,71 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
       E.linhaMadrugada({}, []) === '' && E.linhaMadrugada({ calado: 1 }) === 'Sozinho de madrugada: 1 aviso calado.', { longa, n: longa.length });
   }
   conf('33BM constante ligada e PC_INSTRUCOES não cresceu', E.BOM_DIA.MADRUGADA === true && PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+{ // 33BN (18/12) interruptor sem publicar de novo: ajustar_pc { interruptor: "NOME.campo", valor } muda um item da lista
+  // branca na hora (guardado em 'pcInterruptores', aplicado no começo de rota/ferramenta/vigiar/painel); valor null volta.
+  const E = await import('../src/esteira.js');
+  const M = await import('../src/pc.js');
+  const base = off;
+  const irPara = hm => { let d = Date.now() - Date.now() % 60e3 + 60e3; while (E.horaMin(d) !== hm) d += 60e3; off += d - Date.now(); };
+  const prio = a => a ? ((a.extra && a.extra.prioridade) || 4) : null;
+  // Tarefa comum mandada às 00:30 que fica pronta às 02:00: com o silêncio sai calada (p2); sem ele toca (p3).
+  async function prontaDeNoite(P) {
+    const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ titulo: String(titulo), extra: extra || null }); return { ok: true }; };
+    irPara('00:30');
+    const t = await T(P, { texto: 'Renomear as fotos da pasta Eventos pela data', pc: G, tela: false, revisar: false, sem_insistir: true, sem_retentar: true });
+    await poll(P, K2); irPara('02:00');
+    await P.rota(req({ id: t.id, estado: 'feita', resposta: 'Pronto: 40 fotos renomeadas pela data.' }, K2), '/pc/resultado', U);
+    return av.find(a => a.extra && a.extra.seq === 'pc-' + t.id) || null;
+  }
+  const P = await setup();
+  conf('33BN padrão: pronta de madrugada sai calada (p2)', prio(await prontaDeNoite(P)) === 2);
+  let r = await F(P, 'ajustar_pc', { interruptor: 'SILENCIO.ligado', valor: false });
+  conf('33BN ajustar_pc desliga SILENCIO.ligado sem pc e sem publicar', r.ok && r.interruptor === 'SILENCIO.ligado' && r.valor === false && r.padrao === true && E.SILENCIO.ligado === false, r);
+  conf('33BN desligado pelo interruptor: o aviso de madrugada volta a tocar (p3)', prio(await prontaDeNoite(P)) === 3);
+  let est = await F(P, 'estado_pc', {});
+  conf('33BN estado_pc mostra o interruptor mudado (valor e padrão)', est.interruptores && est.interruptores['SILENCIO.ligado'] === 'false (padrão true)' && Object.keys(est.interruptores).length === 1, est.interruptores);
+  const html = await P.painel();
+  conf('33BN painel mostra "Mudado sem publicar"', /Mudado sem publicar: SILENCIO\.ligado = false \(padrão true\)/.test(html));
+  // Não vaza: outro DO (outro teste) sem nada guardado volta ao padrão na primeira chamada.
+  const P2 = await setup();
+  conf('33BN não vaza para outro DO: SILENCIO.ligado volta a true', E.SILENCIO.ligado === true);
+  est = await F(P2, 'estado_pc', {});
+  conf('33BN estado_pc sem nada mudado: sem o campo interruptores; painel sem a linha', !('interruptores' in est) && !/Mudado sem publicar/.test(await P2.painel()), est.interruptores);
+  conf('33BN no outro DO a pronta de madrugada segue calada (p2)', prio(await prontaDeNoite(P2)) === 2);
+  await P.vigiar();
+  conf('33BN o vigiar() (cron) aplica o guardado de novo', E.SILENCIO.ligado === false);
+  // Volta ao padrão.
+  r = await F(P, 'ajustar_pc', { interruptor: 'SILENCIO.ligado', valor: null });
+  est = await F(P, 'estado_pc', {});
+  conf('33BN valor null volta ao padrão (constante, estado_pc e armazenamento)', r.ok && r.valor === true && E.SILENCIO.ligado === true && !('interruptores' in est) && (await P.s.get('pcInterruptores')) === undefined, r);
+  r = await F(P, 'ajustar_pc', { interruptor: 'auto.max', valor: 5 });
+  conf('33BN número dentro da faixa aceito (nome sem diferença de maiúscula)', r.ok && r.interruptor === 'AUTO.MAX' && M.AUTO.MAX === 5, r);
+  r = await F(P, 'ajustar_pc', { interruptor: 'AUTO.MAX', voltar: true });
+  conf('33BN voltar = true volta ao padrão (3)', r.ok && M.AUTO.MAX === 3 && r.valor === 3, r);
+  // Recusas.
+  const recusa = async (a, re) => { const x = await F(P, 'ajustar_pc', a); return !!x.erro && !x.ok && (!re || re.test(x.erro)); };
+  conf('33BN nome fora da lista recusado (texto, chave, inexistente)', await recusa({ interruptor: 'VOLTA_PERDIDA.LINHA', valor: 'x' }, /lista/) &&
+    await recusa({ interruptor: 'PC_INSTRUCOES', valor: true }, /lista/) && await recusa({ interruptor: 'CHAVE_BASE64.ligado', valor: false }, /lista/) &&
+    await recusa({ interruptor: 'SILENCIO.__proto__', valor: true }, /lista/) && await recusa({ interruptor: 'VIGIA.TRAVOU_MS', valor: 1 }, /lista/));
+  conf('33BN tipo errado recusado', await recusa({ interruptor: 'SILENCIO.ligado', valor: 'false' }, /true ou false/) && await recusa({ interruptor: 'SILENCIO.ligado', valor: 0 }) &&
+    await recusa({ interruptor: 'AUTO.MAX', valor: true }, /número/) && await recusa({ interruptor: 'AUTO.MAX', valor: '5' }) && await recusa({ interruptor: 'AUTO.MAX' }, /Falta valor/));
+  conf('33BN número fora da faixa recusado', await recusa({ interruptor: 'AUTO.MAX', valor: 11 }, /de 0 a 10/) && await recusa({ interruptor: 'AUTO.MAX', valor: -1 }) &&
+    await recusa({ interruptor: 'AUTO.MAX', valor: 2.5 }) && await recusa({ interruptor: 'SILENCIO.de', valor: 24 }) && await recusa({ interruptor: 'DISCO.MIN_GB', valor: 51 }) &&
+    await recusa({ interruptor: 'OUTRO_PC.MAX_POR_PC', valor: 99 }) && await recusa({ interruptor: 'AUTO.MAX', valor: Infinity }));
+  conf('33BN nada recusado mudou constante nem armazenamento', M.AUTO.MAX === 3 && E.SILENCIO.ligado === true && E.SILENCIO.de === 23 && E.DISCO.MIN_GB === 3 && (await P.s.get('pcInterruptores')) === undefined);
+  // Guardado inválido (item que saiu da lista, valor fora da faixa) é ignorado; mudança feita pelo próprio teste não é desfeita.
+  await P.s.put('pcInterruptores', { 'X.y': 1, 'AUTO.MAX': 99, 'DISCO.ligado': 'nao' });
+  await F(P, 'estado_pc', {});
+  conf('33BN guardado inválido é ignorado', M.AUTO.MAX === 3 && E.DISCO.ligado === true);
+  await P.s.delete('pcInterruptores');
+  E.SILENCIO.ligado = false; await F(P2, 'estado_pc', {});
+  conf('33BN constante mudada direto no código/teste não é desfeita sem interruptor guardado', E.SILENCIO.ligado === false);
+  E.SILENCIO.ligado = true;
+  conf('33BN lista branca: todo item existe, booleano = boolean, número = número', Object.entries(M.INTERR_PADRAO).every(([n, v]) => typeof v === 'boolean' || typeof v === 'number') &&
+    Object.keys(M.INTERR_PADRAO).length >= 50 && M.INTERR_PADRAO['SILENCIO.ligado'] === true && M.INTERR_PADRAO['AUTO.MAX'] === 3);
+  conf('33BN PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
   off = base;
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);

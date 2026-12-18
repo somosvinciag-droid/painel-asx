@@ -1297,7 +1297,8 @@ export async function dadosPainel(P, agora = Date.now()) {
   // 33BM: a linha "Madrugada: ..." do bom dia de hoje, até o meio-dia.
   const vg = BOM_DIA.MADRUGADA !== false ? (await P.s.get('pcVigia')) || {} : {};
   const madrugada = vg.madrugada && vg.madrugada.dia === hoje && horaBRnum(agora) < BOM_DIA.PAINEL_ATE ? vg.madrugada.linha : '';
-  return { pcs: out, esperando, clientes, tempos, melhorar, logins, lentas, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora, ...(madrugada ? { madrugada } : {}) };
+  const mudados = typeof P.interruptores === 'function' ? await P.interruptores() : [];   // 33BN
+  return { pcs: out, esperando, clientes, tempos, melhorar, logins, lentas, mudados, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora, ...(madrugada ? { madrugada } : {}) };
 }
 
 export function painelHtml(d) {
@@ -1386,6 +1387,8 @@ export function painelHtml(d) {
     <ul>${d.logins.map(x => '<li>' + (deslogado(x) ? '<span class="al">' + esc(x) + '</span>' : esc(x)) + '</li>').join('')}</ul>
   </section>` : '';
   const hoje = d.hoje || { tarefas: 0, custo: 0 };
+  // 33BN: interruptor mudado pelo ajustar_pc (sem publicar de novo).
+  const mud = (d.mudados || []).length ? '<p class="al">Mudado sem publicar: ' + d.mudados.map(x => esc(x.nome + ' = ' + x.valor + ' (padrão ' + x.padrao + ')')).join(', ') + '</p>' : '';
   const pct = d.media7 > 0 ? ' (' + Math.round(hoje.custo / d.media7 * 100) + '% da média)' : '';
   const vazio = '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>';
   const corpo = novo
@@ -1413,7 +1416,7 @@ ul{margin:0;padding-left:0;list-style:none}li{padding:7px 0;border-top:1px solid
 table{width:100%;border-collapse:collapse;font-size:16px}th{text-align:left;font-size:13px;color:var(--mu);font-weight:600;text-transform:uppercase;letter-spacing:.03em;padding:4px 6px 4px 0}
 td{padding:7px 6px 7px 0;border-top:1px solid var(--li)}td+td,th+th{text-align:right}
 </style></head><body>
-<header><h1>PCs agora</h1><p>Hoje: ${hoje.tarefas} tarefas · US$ ${Number(hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p>${d.madrugada ? '<p class="madr">' + esc(d.madrugada) + '</p>' : ''}</header>
+<header><h1>PCs agora</h1><p>Hoje: ${hoje.tarefas} tarefas · US$ ${Number(hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p>${d.madrugada ? '<p class="madr">' + esc(d.madrugada) + '</p>' : ''}${mud}</header>
 ${corpo}
 </body></html>`;
 }
