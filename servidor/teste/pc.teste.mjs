@@ -595,5 +595,29 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   v = await passo(26);
   conf('30 min depois, lembra de novo', avisos.length === 2, avisos);
 }
+{ // 18 regras fixas junto da tarefa de tela, aviso de parada em 8 min, resumo com o que ficou pronto (melhoria contínua 18/12)
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const a = await T(P, { texto: 'confere o frete na loja', pc: L, tela: true, revisar: false });
+  const b = await T(P, { texto: 'lista os arquivos da pasta x', pc: G, tela: false });
+  const ia = (await poll(P, K1)).o.tarefas[0], ib = (await poll(P, K2)).o.tarefas[0];
+  conf('tarefa de tela leva as regras fixas', /REGRAS FIXAS DO LEONARDO/.test(ia.texto) && /continuo esperando/.test(ia.texto) && /print/.test(ia.texto), ia.texto);
+  conf('tarefa de arquivo não leva (não gasta à toa)', !/REGRAS FIXAS/.test(ib.texto), ib.texto);
+  const e = await T(P, { texto: 'edita o video', pc: G, onde: 'editor' });
+  const te = (await P.tarefas()).find(x => x.id === e.id);
+  conf('editor não leva as regras de tela', te && !/REGRAS FIXAS/.test(P.itemNova(te).texto), te && P.itemNova(te).texto);
+  await and(P, K1, a.id);
+  off += 9 * 60e3; await poll(P, K1); await poll(P, K2);
+  let v = await P.vigiar();
+  conf('tela: 9 min sem passo novo já avisa (era 12)', (v.travadas || []).includes(a.id), v);
+  await res(P, K1, a.id); await res(P, K2, b.id);
+  const { vigiar: vg, horaBRnum } = await import('../src/esteira.js');
+  let noite = Date.now(); while (horaBRnum(noite) !== 22) noite += 3600e3;
+  await P.s.put('pcVigia', {}); avisos.length = 0;
+  v = await vg(P, noite);
+  const r = avisos.find(x => /^Resumo/.test(x)) || '';
+  conf('resumo das 22 h diz o que ficou pronto, por PC', v.prontas_hoje === 2 && /PC do Leonardo, pronto hoje \(1\)/.test(r) && /confere o frete/.test(r) && /PC Gabriela, pronto hoje/.test(r), r);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

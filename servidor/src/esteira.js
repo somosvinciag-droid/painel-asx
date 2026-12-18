@@ -120,15 +120,29 @@ export function idade(ms) {
 }
 
 // 18/12: TRAVOU_MS = tarefa rodando sem nenhum passo novo há tanto tempo (vídeo/editor tem folga maior) → aviso na hora.
-export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, DINHEIRO_MS: 30 * 60e3, DINHEIRO_MAX: 8, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
+// 18/12 (melhoria contínua, reclamações 7, 28, 49, 53, 64 e 65 do doc de 128): regras curtas que vão junto de
+// toda tarefa de tela (não é instalação nem configuração no PC: é só texto no pedido, que o servidor já monta).
+// Desfazer: REGRAS_TELA = ''.
+export const REGRAS_TELA = '\n\nREGRAS FIXAS DO LEONARDO (tarefa de tela):' +
+  '\n- Use o navegador que já está aberto e logado no perfil certo, numa aba que ele consiga ver. Nunca abra um Chrome só seu. Nunca apague cookies, cache ou dados do navegador. Nunca feche o Claude no PC.' +
+  '\n- Nunca peça para ele avisar que largou o PC: confira sozinho e volte.' +
+  '\n- Antes de perguntar "continuo esperando?", confira você mesmo se o trabalho já terminou.' +
+  '\n- Upload, análise ou página carregando por mais de 1 minuto: não fique parado. Faça outra parte ou termine dizendo o que falta.' +
+  '\n- Não achou o que procurava (arquivo, vídeo, botão, login)? Tente 3 caminhos. Se ainda não achar, termine com uma pergunta curta, sem ficar parado.' +
+  '\n- Se mudou algo na tela, salve 1 print do resultado na pasta desta tarefa e diga o caminho na resposta.';
+
+export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, DINHEIRO_MS: 30 * 60e3, DINHEIRO_MAX: 8, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
   // 18/12 (conserto 4): pausa sozinha a tarefa que gira em falso: 40 passos seguidos repetidos (linha genérica do
   // navegador, só "Usando ferramenta", conta meio passo, porque o agente não diz qual clique foi).
   SEM_PASSO_NOVO: 40 };
 
 // Roda a cada 1 min (15/12: antes 10 min; PC caído avisa em ~3 min). P = ParteDoPC. Devolve o que fez (para os testes e o registro).
 // Quanto tempo sem passo novo conta como "travada" (vídeo, editor e manutenção rodam comandos longos calados).
+// 18/12 (reclamações 7 e 9, "tá parado tem minutos"): tarefa de tela, leitura ou arquivo avisa em 8 min;
+// manutenção (comandos longos calados) segue em 12; vídeo e editor em 25.
 export function limiteTravou(t) {
-  return (t.pasta === 'editor' || t.tipo === 'video') ? VIGIA.TRAVOU_VIDEO_MS : VIGIA.TRAVOU_MS;
+  if (t.pasta === 'editor' || t.tipo === 'video') return VIGIA.TRAVOU_VIDEO_MS;
+  return t.tipo === 'manutencao' ? VIGIA.TRAVOU_MS : VIGIA.TRAVOU_TELA_MS;
 }
 
 // 18/12 (estudo 1: pergunta sobre campanha ligada ficou 5 h sem resposta): pergunta com dinheiro em jogo.
@@ -260,9 +274,20 @@ export async function vigiar(P, agora = Date.now()) {
     const n = (gasto[hoje] && gasto[hoje].total && gasto[hoje].total.n) || 0;
     const porPc = pcs.map(p => { const g = gasto[hoje] && gasto[hoje]['pc:' + p.id]; return g ? (p.apelido || p.nome) + ' ' + g.n + ' (US$ ' + g.custo.toFixed(2) + ')' : null; }).filter(Boolean);
     const esperando = lista.filter(t => t.estado === 'pergunta').length;
+    // 18/12 (reclamação 127, "fala o que foi feito hoje"): o que ficou pronto hoje, por PC (até 5 por PC).
+    const prontas = lista.filter(t => t.estado === 'feita' && diaBR(t.atualizado || t.criado) === hoje);
+    const erros = lista.filter(t => t.estado === 'erro' && diaBR(t.atualizado || t.criado) === hoje).length;
+    const porPcFeito = pcs.map(p => {
+      const d = prontas.filter(t => (t.pc || 'pc1') === p.id);
+      if (!d.length) return null;
+      return (p.apelido || p.nome) + ', pronto hoje (' + d.length + '):\n' + d.slice(-5).map(t => '• ' + curto(t.texto, 50)).join('\n') +
+        (d.length > 5 ? '\n• e mais ' + (d.length - 5) : '');
+    }).filter(Boolean);
     feito.resumo = true;
+    feito.prontas_hoje = prontas.length;
     avisos.push({ titulo: 'Resumo dos PCs hoje',
       texto: n + ' tarefas, US$ ' + custoHoje.toFixed(2) + ' (equivalente).' + (porPc.length ? '\n' + porPc.join(' · ') : '') +
+        (porPcFeito.length ? '\n\n' + porPcFeito.join('\n\n') : '') + (erros ? '\n\n' + erros + ' com erro hoje.' : '') +
         (esperando ? '\n' + esperando + ' esperando resposta sua.' : '\nNada esperando você.') });
   }
 

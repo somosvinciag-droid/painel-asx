@@ -38,7 +38,7 @@ const PESOS = ['leve', 'normal', 'forte'];
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA } from './esteira.js';
+import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -152,7 +152,7 @@ export class ParteDoPC {
   usaTela(t) { return t.tela !== false; }
 
   // O que o PC recebe para começar a tarefa (1.8.0+: tela e peso, para o PC ligar o navegador e o modelo certos).
-  itemNova(t) { return { tipo: 'nova', id: t.id, texto: t.texto + (t.extra || ''), pasta: t.pasta, criado: t.criado, tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t) }; }
+  itemNova(t) { return { tipo: 'nova', id: t.id, texto: t.texto + (t.extra || '') + (this.usaTela(t) && t.pasta !== 'editor' ? REGRAS_TELA : ''), pasta: t.pasta, criado: t.criado, tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t) }; }
 
   // Esteira (agente 1.10.0+): limite de tempo do tipo da tarefa e "nunca o modelo mais caro". Agente velho ignora.
   extras(t, limite) {
@@ -982,8 +982,8 @@ export const PC_INSTRUCOES =
   'vídeo 30, manutenção do PC 5 e nunca o modelo mais caro) e põe peso leve no que só lê ou mexe em arquivo (mande ' +
   'peso para mudar); se parar só pelo limite, continua sozinha uma vez. Junte pedidos pequenos do mesmo PC numa tarefa ' +
   'só. Se o login pedido fica em outro PC, a tarefa volta com erro: pergunte a ele e, se confirmar, mande pc_confirmado. ' +
-  'AVISOS: chega aviso no celular na hora em que a tarefa acaba, dá erro, para com pergunta ou fica sem passo novo (12 min; ' +
-  'vídeo/editor 25 min); pergunta parada lembra de novo em 15 min e 2 h; com 24 h ela é encerrada (o feito fica). ' +
+  'AVISOS: chega aviso no celular na hora em que a tarefa acaba, dá erro, para com pergunta ou fica sem passo novo (8 min; manutenção ' +
+  '12; vídeo/editor 25); pergunta parada lembra de novo em 15 min e 2 h; com 24 h ela é encerrada (o feito fica). ' +
   'CLIENTES: cada cliente é separado (regra dele). Mande cliente na tarefa que mexe em algo: a ficha (ficha_cliente) vai ' +
   'junto e o conferente barra a tarefa de um cliente que traz nome, endereço, Perfil do Google ou conta de outro ' +
   '(só mande cliente_confirmado depois que ele confirmar). ' +
