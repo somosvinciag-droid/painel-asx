@@ -765,13 +765,23 @@ export function temDinheiro(texto) {
 // editor, arquivos, manutenção) cuja pergunta é só "Continuo?" depois do limite também continua sozinha, no mesmo teto
 // AUTO.MAX, se a última volta teve progresso (andamento novo ou resposta diferente). Tela fica como antes (atrapalha o mouse).
 // Desligar: SEM_PERGUNTAR.SEM_TELA = false.
-export const SEM_PERGUNTAR = { ligado: true, SEM_TELA: true, ESPERA_NAO_CONTA: true };
+// 33BO (18/12, falso alarme: "o cliente está dormindo, mande amanhã" ligava o sem perguntar): "dormindo/vou dormir/fui
+// dormir/estou dormindo/vou deitar" só conta quando o sujeito é ele (eu, vou, estou, tô, fui, o Leonardo, ele, "enquanto
+// (eu) durmo"); depois de outra pessoa ou bicho (cliente, bebê, a Daniela...) não conta. "Não vou dormir" não conta.
+// Os gatilhos explícitos ("não pergunte", "sem perguntar"...) seguem iguais. Desligar: SEM_PERGUNTAR.SO_DELE_DORMINDO = false.
+export const SEM_PERGUNTAR = { ligado: true, SEM_TELA: true, ESPERA_NAO_CONTA: true, SO_DELE_DORMINDO: true };
 // Revisor BH: linha que só espera ("Wait for battery", "Keep waiting", "Check progress", "Aguardando o render 45%") não é
 // andamento novo no 33BA (números diferentes não são progresso). Desligar: SEM_PERGUNTAR.ESPERA_NAO_CONTA = false.
 const SO_ESPERA = /\b(wait\w*|aguard\w*|esper(a|o|e|ar|ando|ei|amos)|watch\w*)\b|keep waiting|check(ing)? (the )?progress/;
 export function soEspera(linha) { return SEM_PERGUNTAR.ESPERA_NAO_CONTA !== false && SO_ESPERA.test(semAcento(linha)); }
-const NAO_PERGUNTE = /\bnao (me )?pergunte|\bsem (me )?perguntar|\bnao precisa (me )?perguntar|\besta dormindo\b/;
-export function pedeSemPerguntar(texto) { return SEM_PERGUNTAR.ligado !== false && NAO_PERGUNTE.test(semAcento(texto)); }
+const NAO_PERGUNTE = /\bnao (me )?pergunte|\bsem (me )?perguntar|\bnao precisa (me )?perguntar/;
+const DORMINDO_VELHO = /\besta dormindo\b/;
+const DORMINDO_DELE = /(?<!\bnao )\b(?:(?:eu|ja) )?(?:vou|fui|estou|to|tou|estarei) (?:ja )?(?:dormir|dormindo|deitar)\b|\benquanto (?:eu )?(?:durmo|dormir|estou dormindo|to dormindo)\b|(?<!\bnao )\b(?:leonardo|leo|ele)(?: ja)? (?:esta|ta|vai|foi|estara)(?: ja)? (?:dormir|dormindo|deitar)\b/;
+export function pedeSemPerguntar(texto) {
+  if (SEM_PERGUNTAR.ligado === false) return false;
+  const t = semAcento(texto);
+  return NAO_PERGUNTE.test(t) || (SEM_PERGUNTAR.SO_DELE_DORMINDO !== false ? DORMINDO_DELE : DORMINDO_VELHO).test(t);
+}
 // Em qualquer lugar do texto: publicar, pagar/comprar, apagar/excluir, mandar mensagem → nunca pula.
 const ACAO_PERGUNTA = /\b(publi[cq]\w*|post(ar|e|ei|agem|ado)\b|pag(ar|ue|uei|o|amento)\b|compr(ar|e|ei|a)\b|apag\w*|exclu\w*|delet\w*|(mand|envi)\w* (a |uma |as |um )?(mensage\w*|msg|e-?mail|whats\w*|zap|para o cliente|ao cliente|pro cliente))/;
 // Só nas frases da pergunta e nas opções (no relato "removi o silêncio" é comum na edição).

@@ -4973,5 +4973,30 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BR lista branca sem perigo e PC_INSTRUCOES igual', !('VIGIA.GUARDA' in M.INTERR_PADRAO) && !('PC_DONO.ligado' in M.INTERR_PADRAO) && M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
   off = base;
 }
+{ // 33BO (18/12) falso alarme: "o cliente está dormindo, mande amanhã" ligava o "não pergunte, siga sozinho".
+  const { SEM_PERGUNTAR, pedeSemPerguntar } = await import('../src/esteira.js');
+  const { PC_INSTRUCOES, INTERR_PADRAO } = await import('../src/pc.js');
+  const DELE = ['Edite o vídeo do mel, vou dormir', 'Estou dormindo, termine o editor', 'tô dormindo agora, siga', 'Fui dormir, organize a pasta',
+    'Termine enquanto eu durmo', 'Leonardo está dormindo; renderize os 3 vídeos'];
+  const OUTRO = ['Prepare a resposta ao cliente (o cliente está dormindo, mande a mensagem amanhã)', 'Use a foto com o bebê da cliente dormindo na foto',
+    'O cachorro está dormindo no vídeo, corte essa parte', 'A Daniela vai dormir cedo, deixe o resumo pronto', 'o Felipe foi dormir, monte o pedido',
+    'A criança tá dormindo na cena 2, troque o take'];
+  conf('33BO ligado por constante', SEM_PERGUNTAR.SO_DELE_DORMINDO === true && INTERR_PADRAO['SEM_PERGUNTAR.SO_DELE_DORMINDO'] === true);
+  conf('33BO 6 frases dele ligam', DELE.every(f => pedeSemPerguntar(f)), DELE.filter(f => !pedeSemPerguntar(f)));
+  conf('33BO 6 frases de outra pessoa/coisa não ligam', OUTRO.every(f => !pedeSemPerguntar(f)), OUTRO.filter(f => pedeSemPerguntar(f)));
+  conf('33BO gatilhos explícitos iguais (até junto de outra pessoa dormindo); "não vou dormir" não liga', pedeSemPerguntar('o cliente está dormindo, não me pergunte nada') &&
+    pedeSemPerguntar('faça sem perguntar') && pedeSemPerguntar('o Leonardo está dormindo, não pergunte nada') && pedeSemPerguntar('ele esta dormindo') &&
+    !pedeSemPerguntar('não vou dormir, me pergunte se tiver dúvida') && !pedeSemPerguntar('Edite o vídeo do mel e me pergunte se tiver dúvida'));
+  { const P = await setup();
+    const a = await T(P, { pc: L, tela: false, texto: 'Organize a pasta do cliente (o cliente está dormindo, mande a mensagem amanhã)' });
+    const b = await T(P, { pc: L, tela: false, texto: 'Organize a pasta de brutos, vou dormir' });
+    const ts = await P.tarefas(); const ta = ts.find(x => x.id === a.id), tb = ts.find(x => x.id === b.id);
+    conf('33BO tarefa_no_pc: cliente dormindo não marca; ele dormindo marca', !ta.sem_perguntar && tb.sem_perguntar === true, { a: ta.sem_perguntar, b: tb.sem_perguntar }); }
+  SEM_PERGUNTAR.SO_DELE_DORMINDO = false;
+  conf('33BO desligado volta ao jeito antigo ("está dormindo" em qualquer lugar)', pedeSemPerguntar(OUTRO[0]) && pedeSemPerguntar('o Leonardo está dormindo') &&
+    !pedeSemPerguntar('vou dormir') && pedeSemPerguntar('não pergunte'));
+  SEM_PERGUNTAR.SO_DELE_DORMINDO = true;
+  conf('33BO PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
