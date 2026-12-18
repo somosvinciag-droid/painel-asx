@@ -624,3 +624,20 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      (`textoEmpurrao`); só avisa se mais metade do limite passar sem passo. Desligar: `VIGIA.EMPURRAO = false` ou
      `sem_empurrao`. Precisa que o agente mande `sessao` no /pc/andamento para valer na 1ª rodada.
      Desfazer: git revert 75dc4b0.
+  16. Um aviso por tarefa: `avisar(texto, titulo, {tarefa})` manda `sequence_id` 'pc-<id>' ao ntfy (o novo troca o velho).
+     Desligar: `NTFY_SEQ.ligado = false`. Desfazer: git revert a1ac14e.
+  17. Receitas: linha "COMO FIZ:" da tarefa de tela feita vai para `pcReceitas` (PC + lugar + cliente, 3 últimas);
+     a próxima igual recebe a dica. Só com cliente com ficha. Desligar: `RECEITAS.LIGADAS = false` ou `sem_receita`.
+  18. Botões de 1 toque: pergunta de 2–3 opções curtas sem dinheiro/perigo (pergunta, opções E pedido) ganha botões
+     POST /pc/toque?t=<token aleatório> (só o hash fica em `pcToques`, 2 h, uso único). Origem = `pcOrigem`.
+     Desligar: `TOQUE = false`. Desfazer: git revert 3217790.
+  19. PC_INSTRUCOES ~60% do tamanho (texto antigo no commit 356ca2f^). Limite: INSTRUCOES + PC_INSTRUCOES perto de
+     4.000 letras são cortadas no cliente; não acrescentar sem tirar.
+  20. "O que melhorar": `anotarProblema(tipo, t)` → `pcProblemas` (7 dias, 500); `resumoProblemas` (tarefas diferentes)
+     em gasto_pc.melhorar, painel e resumo das 22 h (3+). Desligar: `PROBLEMAS = false`.
+  21. Consertos do revisor (4005f33): toque olha o pedido; receita só com cliente; insistir não passa na frente da
+     volta; retentativa mantém ficha; anti-duplicado por `pergDesde`; limpa ceder/pausada; empurrão atrasado ignorado.
+  22. Perguntas só com ele acordado (`VIGIA.PERG_ACORDADO`, 7–23 h): aviso único às 7 h, lembrete a cada 3 h (máx. 4),
+     último aviso 1 h antes de encerrar. PC cheio (`VIGIA.PC_CHEIO`): aviso 1/h por PC só de dia, posição na fila,
+     empurrão na metade do limite com fila. "Não achei" em pergunta insiste uma vez; responder_tarefa_pc com dado de
+     outro cliente é barrado (cliente_confirmado). Desfazer: git revert d0c478b / b68ff42 / 509c3c5 / 0e00fc0.
