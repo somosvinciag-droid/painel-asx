@@ -619,5 +619,46 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const r = avisos.find(x => /^Resumo/.test(x)) || '';
   conf('resumo das 22 h diz o que ficou pronto, por PC', v.prontas_hoje === 2 && /PC do Leonardo, pronto hoje \(1\)/.test(r) && /confere o frete/.test(r) && /PC Gabriela, pronto hoje/.test(r), r);
 }
+{ // 19 insistir antes do "não dá" (reclamação do Leonardo, 18/12): 3 caminhos antes de desistir
+  const P = await setup();
+  const fim = (k, id, resposta, estado = 'feita', sessao = 'sessao-ins-0001') => P.rota(req({ id, estado, resposta, sessao }, k), '/pc/resultado', U);
+  const a = await T(P, { texto: 'acha o relatório de vendas no painel da loja', pc: L, tela: true, revisar: false });
+  await poll(P, K1);
+  let x = await fim(K1, a.id, 'Não consegui encontrar o relatório no menu.');
+  const q = (await poll(P, K1)).o.tarefas[0];
+  const ta = (await P.tarefas()).find(t => t.id === a.id);
+  conf('"não consegui" com sessão: insiste 1 vez na mesma sessão (não entrega)', x.o.insistiu && q && q.tipo === 'continuar' && q.sessao === 'sessao-ins-0001' && /2 caminhos/.test(q.texto) && ta.estado !== 'feita' && ta.insistiu && /mais 2 caminhos/.test(ta.progresso.join(' ')), { x: x.o, q, ta });
+  const b = await T(P, { texto: 'lista os arquivos da pasta y', pc: L, tela: true, revisar: false });
+  conf('enquanto insiste, segura a vez da tela', (await P.tarefas()).find(t => t.id === b.id).aguardando === true, b);
+  x = await fim(K1, a.id, 'Não encontrei. Tentei: 1) menu 2) busca 3) outro perfil. Preciso do Leonardo: o link do relatório.');
+  conf('2ª vez: entrega (não insiste de novo) e libera a tela', !x.o.insistiu && (await ver(P, a.id)).estado === 'feita' && (await poll(P, K1)).o.tarefas[0]?.id === b.id, x.o);
+  const casos = [['senha', 'Não consegui entrar: a página pede a senha.'], ['código', 'Não consegui: pediu um código por SMS.'], ['captcha', 'Não foi possível passar do captcha.'], ['pagamento', 'Não dá para seguir: precisa do cartão para o pagamento.']];
+  for (const [nome, resp] of casos) {
+    const c = await T(P, { texto: 'entra no site e confere ' + nome, pc: G, tela: true, revisar: false, pc_confirmado: true });
+    await poll(P, K2);
+    x = await fim(K2, c.id, resp);
+    conf('parada do Leonardo (' + nome + '): não insiste', !x.o.insistiu && (await ver(P, c.id)).estado === 'feita', x.o);
+  }
+  const d = await T(P, { texto: 'procura o arquivo z na pasta', pc: G, tela: false });
+  await poll(P, K2);
+  x = await P.rota(req({ id: d.id, estado: 'erro', resposta: 'Não encontrei o arquivo.' }, K2), '/pc/resultado', U);
+  conf('sem sessão: não insiste (entrega)', !x.o.insistiu && (await ver(P, d.id)).estado === 'erro', x.o);
+  const e = await T(P, { texto: 'corta o video', pc: G, onde: 'editor' });
+  await poll(P, K2);
+  x = await fim(K2, e.id, 'Não consegui achar o bruto.');
+  conf('editor: não insiste', !x.o.insistiu && (await ver(P, e.id)).estado === 'feita', x.o);
+  const f = await T(P, { texto: 'procura o arquivo w', pc: G, tela: false, sem_insistir: true });
+  await poll(P, K2);
+  x = await fim(K2, f.id, 'Não encontrei o arquivo.');
+  conf('sem_insistir = true desliga', !x.o.insistiu && (await ver(P, f.id)).estado === 'feita', x.o);
+  const g = await T(P, { texto: 'procura o arquivo v (sem_insistir)', pc: G, tela: false });
+  await poll(P, K2);
+  x = await fim(K2, g.id, 'Não encontrei o arquivo.');
+  conf('"sem_insistir" no texto do pedido também desliga', !x.o.insistiu && (await ver(P, g.id)).estado === 'feita', x.o);
+  const h = await T(P, { texto: 'copia a pasta k para m', pc: G, tela: false });
+  await poll(P, K2);
+  x = await fim(K2, h.id, 'Pronto, copiei 12 arquivos.');
+  conf('resposta sem desistência: entrega normal', !x.o.insistiu && (await ver(P, h.id)).estado === 'feita', x.o);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
