@@ -5315,5 +5315,19 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BU todo nome de INTERR_SIM está na tabela do DESFAZER', sim.every(n => doc.includes('`' + n + '`')), sim.filter(n => !doc.includes('`' + n + '`')));
   conf('33BU PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
 }
+{ // 33BV (revisor de 33BT): limparAviso rápido com resposta grande, nunca aviso vazio/"…", "erro"/"não consegui" ficam
+  const M = await import('../src/pc.js');
+  const t0 = Date.now();
+  const grandes = ['-'.repeat(20000) + 'x', '|' + ' -'.repeat(10000) + 'x', '['.repeat(20000), '[a]('.repeat(5000), '\n'.repeat(20000), ('| a | b |\n|---|---|\n').repeat(1000)];
+  const rs = grandes.map(g => M.limparAviso(g));
+  conf('33BV resposta de 20 mil caracteres (só "-", "[", quebras, tabela) limpa em menos de 300 ms', Date.now() - t0 < 300, Date.now() - t0);
+  conf('33BV linha só de "-" não vira só "…"', rs[0].length > 1 && rs[0] !== '…', rs[0]);
+  conf('33BV só separador/cerca/COMO FIZ não vira aviso vazio', ['---', '```\n```', '\nCOMO FIZ: abri o site', '| :--- | ---: |'].every(x => M.limparAviso(x).replace(/[\s·…]/g, '')), ['---', '```\n```', '\nCOMO FIZ: abri o site'].map(x => M.limparAviso(x)));
+  conf('33BV "Pronto!" + "Não consegui ... erro" mantém o erro', M.limparAviso('## Resumo\n**Pronto!**\nNão consegui subir o vídeo: erro 500') === 'Não consegui subir o vídeo: erro 500', M.limparAviso('## Resumo\n**Pronto!**\nNão consegui subir o vídeo: erro 500'));
+  conf('33BV emoji fica; COMO FIZ no fim sai; separador com ":" sai', M.limparAviso('✅\n❌ Erro ao publicar') === '✅ · ❌ Erro ao publicar' &&
+    M.limparAviso('Subi 3 vídeos.\n  COMO FIZ: abri o site') === 'Subi 3 vídeos.' && M.limparAviso('| A | B |\n| :--- | ---: |\n| 1 | 2 |') === 'A · B · 1 · 2', M.limparAviso('Subi 3 vídeos.\n  COMO FIZ: abri o site'));
+  conf('33BV texto com "---" no meio da frase fica', M.limparAviso('subi a versão --- nova') === 'subi a versão --- nova', M.limparAviso('subi a versão --- nova'));
+  conf('33BV PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

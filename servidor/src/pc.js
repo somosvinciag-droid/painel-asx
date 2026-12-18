@@ -166,15 +166,18 @@ export function cortarPalavra(x, n) {
   let c = s.slice(0, n - 1);
   const esp = c.lastIndexOf(' ');
   if (esp >= n * 0.6) c = c.slice(0, esp);
-  return c.replace(/[\s·,;:—–-]+$/, '') + '…';
+  return (c.replace(/[\s·,;:—–-]+$/, '') || c) + '…';   // Revisor BV: palavra só de "-" não vira só "…"
 }
 export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
   const linhas = [];
-  for (let l of String(resposta || '').split(/\n\s*COMO FIZ:/i)[0].split('\n')) {
+  // Revisor BV: as 3 regex daqui eram lentas com resposta grande (linha de 20 mil "-": minutos; 20 mil "[" ou quebras de
+  // linha: ~0,4 s). Agora todas andam uma vez só pelo texto.
+  const todo = String(resposta || ''), cf = todo.search(/^[ \t]*COMO FIZ:/im);
+  for (let l of (cf > 0 ? todo.slice(0, cf) : todo).split('\n')) {
     l = l.trim();
-    if (!l || /^```/.test(l) || /^\|?[\s:|-]*-{3,}[\s:|-]*$/.test(l) || /^[-=*_]{3,}$/.test(l)) continue;   // tabela/separador
+    if (!l || /^```/.test(l) || (/^[\s:|-]+$/.test(l) && l.includes('---')) || /^[-=*_]{3,}$/.test(l)) continue;   // tabela/separador
     if (/^\|.*\|$/.test(l)) l = l.slice(1, -1).split('|').map(c => c.trim()).filter(Boolean).join(' · ');   // linha de tabela
-    l = l.replace(/^#{1,6}\s+/, '').replace(/^>\s*/, '').replace(/^[-*•+]\s+/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    l = l.replace(/^#{1,6}\s+/, '').replace(/^>\s*/, '').replace(/^[-*•+]\s+/, '').replace(/\[([^\][]+)\]\([^()]*\)/g, '$1')
       .replace(/\*\*|__|`/g, '').replace(/(^|\s)\*(\S[^*]*\S|\S)\*(?=\s|[.,;:!?]|$)/g, '$1$2').trim();
     if (l) linhas.push(l);
   }
@@ -182,6 +185,8 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
   const usar = uteis.length ? uteis : linhas;
   let s = '';
   for (const l of usar) s += (s ? (/[.!?:;…]$/.test(s) ? ' ' : ' · ') : '') + l;
+  // Revisor BV: só separador/cerca/COMO FIZ (nada sobrou) não vira aviso vazio: mostra o texto como veio.
+  if (!s.replace(/[\s·•*_|:=-]+/g, '')) s = todo.replace(/\s+/g, ' ').trim();
   return cortarPalavra(s, n);
 }
 // 33BN (desligar um conserto exigia mudar o código e publicar de novo): ajustar_pc { interruptor: "NOME.campo", valor }
