@@ -704,5 +704,94 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   await P.s.put('pcVigia', {}); await vg(P, noite);
   conf('vigia também passa pelo anti-duplicado', avisos.filter(x => /^Resumo/.test(x.titulo)).length === 1, avisos.map(x => x.titulo));
 }
+{ // 20 (18/12) volta sozinha: entregue "aguardando" algo de fora → confere de novo na mesma sessão (10, 20, 30 min)
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const S = 'sessao-volta-0001';
+  const fim = (k, id, resposta, extra = {}) => P.rota(req({ id, estado: 'feita', resposta, sessao: S, ...extra }, k), '/pc/resultado', U);
+  const cont = (r, id) => r.o.tarefas.find(x => x.id === id && x.tipo === 'continuar');
+  const a = await T(P, { texto: 'sobe o video novo na campanha de vendas', pc: L, tela: true, revisar: false });
+  await poll(P, K1); await and(P, K1, a.id);
+  await fim(K1, a.id, 'Vídeo enviado e anúncio publicado. Aguardando a análise do anúncio (costuma levar alguns minutos).');
+  let v = await ver(P, a.id);
+  conf('entregou "aguardando": fica feita e marca a volta (volta_em)', v.estado === 'feita' && !!v.volta_em && /volta 1 de 3/.test(v.volta || ''), v);
+  conf('o aviso diz que confere de novo sozinho em 10 min', avisos.some(x => /esperando algo de fora/.test(x) && /Confiro de novo sozinho/.test(x) && /em 10 min/.test(x)), avisos);
+  off += 9 * 60e3;
+  let g = await P.vigiar(); let p = await poll(P, K1);
+  conf('antes de 10 min: nada é mandado', !(g.conferiu || []).length && !cont(p, a.id) && (await ver(P, a.id)).estado === 'feita', { g, p: ids(p) });
+  off += 2 * 60e3;
+  g = await P.vigiar(); p = await poll(P, K1);
+  let it = cont(p, a.id);
+  conf('depois de 10 min: continua na MESMA sessão perguntando se terminou', (g.conferiu || []).includes(a.id) && it && it.sessao === S && /Confira agora/.test(it.texto) && /Aguardando a análise do anúncio/.test(it.texto) && (await ver(P, a.id)).estado === 'fila', { g, it });
+  const m = await F(P, 'ver_tarefa_pc', { id: a.id, esperar: false });
+  conf('ver_tarefa_pc mostra que está conferindo (volta 1 de 3)', /Volta 1 de 3/.test(m.conferindo || ''), m);
+  // volta 2 (20 min) e volta 3 (30 min)
+  await and(P, K1, a.id); await fim(K1, a.id, 'Ainda em análise. Aguardando aprovação do anúncio.');
+  off += 19 * 60e3; g = await P.vigiar();
+  const antes20 = (g.conferiu || []).length;
+  off += 2 * 60e3; g = await P.vigiar(); p = await poll(P, K1);
+  conf('2ª volta: espera 20 min (dobra o intervalo)', antes20 === 0 && (g.conferiu || []).includes(a.id) && !!cont(p, a.id), { antes20, g });
+  await and(P, K1, a.id); await fim(K1, a.id, 'Processando ainda. Aguardando aprovação.');
+  off += 29 * 60e3; g = await P.vigiar(); const antes30 = (g.conferiu || []).length;
+  off += 2 * 60e3; g = await P.vigiar(); p = await poll(P, K1);
+  conf('3ª volta: espera 30 min', antes30 === 0 && (g.conferiu || []).includes(a.id) && !!cont(p, a.id), { antes30, g });
+  avisos.length = 0;
+  await and(P, K1, a.id); await fim(K1, a.id, 'Aguardando aprovação ainda.');
+  v = await ver(P, a.id);
+  off += 60 * 60e3; g = await P.vigiar(); p = await poll(P, K1);
+  conf('depois de 3 voltas: entrega, avisa que parou de conferir e não volta mais', v.estado === 'feita' && !v.volta_em && /parou de conferir/.test(v.parou_de_conferir || '') &&
+    avisos.some(x => /Parei de conferir sozinho depois de 3 voltas/.test(x)) && !(g.conferiu || []).length && !cont(p, a.id), { v, avisos, g });
+  off = 0;
+}
+{ // 20b volta sozinha respeita a tela: tela ocupada → espera a vez, sem furar a fila
+  const P = novo(); await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const S = 'sessao-volta-0002';
+  const a = await T(P, { texto: 'publica o post no perfil', pc: L, tela: true, revisar: false });
+  await poll(P, K1); await and(P, K1, a.id);
+  await P.rota(req({ id: a.id, estado: 'feita', resposta: 'Upload em andamento, falta publicar quando terminar.', sessao: S }, K1), '/pc/resultado', U);
+  const b = await T(P, { texto: 'confere o frete na loja', pc: L, tela: true, revisar: false });
+  await poll(P, K1); await and(P, K1, b.id);
+  const c = await T(P, { texto: 'confere o estoque na loja', pc: L, tela: true, revisar: false });   // já esperava a tela
+  off += 11 * 60e3; await and(P, K1, b.id);
+  const g = await P.vigiar(); let p = await poll(P, K1);
+  const va = await ver(P, a.id);
+  conf('tela ocupada: a volta entra na fila (esperando a tela), nada é mandado', (g.conferiu || []).includes(a.id) && va.esperando_tela && !p.o.tarefas.some(x => x.id === a.id), { g, va, p: ids(p) });
+  await res(P, K1, b.id); p = await poll(P, K1);
+  conf('tela livre: começa a que já esperava antes (não fura a fila)', p.o.tarefas.length === 1 && p.o.tarefas[0].id === c.id, ids(p));
+  await res(P, K1, c.id); p = await poll(P, K1);
+  const it = p.o.tarefas.find(x => x.id === a.id);
+  conf('depois: a volta continua na mesma sessão', it && it.tipo === 'continuar' && it.sessao === S && /Upload em andamento/.test(it.texto), it);
+  off = 0;
+}
+{ // 20c quando NÃO volta: sem sessão, sem_voltar, pergunta ao Leonardo, editor; cancelar desliga; entrega final limpa
+  const P = novo(); await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const fim = (id, resposta, sessao) => P.rota(req({ id, estado: 'feita', resposta, ...(sessao ? { sessao } : {}) }, K2), '/pc/resultado', U);
+  const a = await T(P, { texto: 'baixa o relatorio', pc: G, tela: false }); await poll(P, K2);
+  await fim(a.id, 'Aguardando o e-mail com o código chegar.');
+  conf('sem sessão: não marca volta (não tem como continuar de onde parou)', !(await ver(P, a.id)).volta_em);
+  const b = await T(P, { texto: 'baixa o relatorio 2', pc: G, tela: false, sem_voltar: true }); await poll(P, K2);
+  await fim(b.id, 'Aguardando o e-mail com o código chegar.', 'sessao-volta-0003');
+  conf('sem_voltar = true desliga', !(await ver(P, b.id)).volta_em);
+  const c = await T(P, { texto: 'baixa o relatorio 3', pc: G, tela: false }); await poll(P, K2);
+  await fim(c.id, 'Pronto, mas fico aguardando sua resposta sobre qual pasta usar.', 'sessao-volta-0004');
+  conf('"aguardando sua resposta" não é espera de fora', !(await ver(P, c.id)).volta_em);
+  const d = await T(P, { texto: 'edita o video', pc: G, onde: 'editor' }); await poll(P, K2);
+  await fim(d.id, 'Renderizando ainda, aguardando o render.', 'sessao-volta-0005');
+  conf('editor não volta', !(await ver(P, d.id)).volta_em);
+  const e = await T(P, { texto: 'baixa o relatorio 5', pc: G, tela: false }); await poll(P, K2);
+  await fim(e.id, 'Processando a exportação no site.', 'sessao-volta-0006');
+  const r = await F(P, 'cancelar_tarefa_pc', { id: e.id });
+  off += 11 * 60e3; const g = await P.vigiar();
+  conf('cancelar numa feita com volta: só desliga a volta', r.ok && !(await ver(P, e.id)).volta_em && !(g.conferiu || []).includes(e.id), { r, g });
+  off = 0;
+  const f = await T(P, { texto: 'baixa o relatorio 6', pc: G, tela: false }); await poll(P, K2);
+  await fim(f.id, 'Aguardando o processamento do arquivo.', 'sessao-volta-0007');
+  off += 11 * 60e3; await P.vigiar(); await poll(P, K2);
+  await fim(f.id, 'Terminou: relatório salvo em C:\\relatorios\\x.pdf.', 'sessao-volta-0007');
+  const vf = await ver(P, f.id);
+  conf('voltou e terminou: entrega final sem volta marcada', vf.estado === 'feita' && !vf.volta_em && vf.voltas === 1, vf);
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

@@ -127,14 +127,37 @@ export const REGRAS_TELA = '\n\nREGRAS FIXAS DO LEONARDO (tarefa de tela):' +
   '\n- Use o navegador que já está aberto e logado no perfil certo, numa aba que ele consiga ver. Nunca abra um Chrome só seu. Nunca apague cookies, cache ou dados do navegador. Nunca feche o Claude no PC.' +
   '\n- Nunca peça para ele avisar que largou o PC: confira sozinho e volte.' +
   '\n- Antes de perguntar "continuo esperando?", confira você mesmo se o trabalho já terminou.' +
-  '\n- Upload, análise ou página carregando por mais de 1 minuto: não fique parado. Faça outra parte ou termine dizendo o que falta.' +
+  '\n- Upload, análise ou página carregando por mais de 1 minuto: não fique parado. Faça outra parte ou termine com "aguardando <o quê>" e o que falta (o servidor volta a conferir sozinho).' +
   '\n- Não achou o que procurava (arquivo, vídeo, botão, login)? Tente 3 caminhos. Se ainda não achar, termine com uma pergunta curta, sem ficar parado.' +
   '\n- Se mudou algo na tela, salve 1 print do resultado na pasta desta tarefa e diga o caminho na resposta.';
 
 export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, DINHEIRO_MS: 30 * 60e3, DINHEIRO_MAX: 8, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
   // 18/12 (conserto 4): pausa sozinha a tarefa que gira em falso: 40 passos seguidos repetidos (linha genérica do
   // navegador, só "Usando ferramenta", conta meio passo, porque o agente não diz qual clique foi).
-  SEM_PASSO_NOVO: 40 };
+  SEM_PASSO_NOVO: 40,
+  // 18/12 (reclamação "não pode ficar parado esperando"): a tarefa que termina "aguardando" algo de fora é
+  // conferida de novo sozinha, na mesma sessão. Uma volta por número da lista (minutos depois da entrega).
+  VOLTAR_MIN: [10, 20, 30] };
+
+// 18/12: a resposta diz que ficou esperando algo de fora (análise, upload, processamento, render, código por e-mail)?
+// "aguardando sua resposta" é pergunta ao Leonardo (estado pergunta), não espera de fora: sai antes de conferir.
+// O que vem depois de "não/nunca" também sai ("não está mais em análise").
+const ESPERA_FORA = /\b(aguardando|em analise|processando|renderizando|ainda (esta )?(carregando|enviando|subindo|em processamento)|carregando ainda|upload em andamento|volto a conferir|esperando (o |a |um |uma )?(codigo|e-?mail|analise|aprovacao|upload|processamento|render|envio))/;
+function semEsperaDeVoce(t) {
+  return t.replace(/\b(aguardando|esperando) (a |o )?(sua|seu|voce|leonardo|resposta|confirmacao|decisao|ok\b|autorizacao)[^.\n]*/g, ' ');
+}
+const lerEspera = x => semEsperaDeVoce(semNegacoes(semAcento(x)));
+export function pareceEsperando(texto) { return ESPERA_FORA.test(lerEspera(texto)); }
+// A frase da resposta que diz o que estava esperando (vai na continuação: "confira se isto terminou").
+export function oqueEsperava(texto) {
+  const partes = String(texto || '').split(/(?<=[.!?\n])\s+/);
+  const achou = partes.find(x => ESPERA_FORA.test(lerEspera(x)));
+  return achou ? curto(achou, 200) : 'o que você estava esperando';
+}
+export function textoVoltar(oque) {
+  return 'Você terminou esperando algo de fora. Confira agora se isto terminou: "' + oque + '". ' +
+    'Se terminou, faça o que faltava e entregue. Se ainda não, termine de novo com "aguardando" e o que falta. Seja direto.';
+}
 
 // Roda a cada 1 min (15/12: antes 10 min; PC caído avisa em ~3 min). P = ParteDoPC. Devolve o que fez (para os testes e o registro).
 // Quanto tempo sem passo novo conta como "travada" (vídeo, editor e manutenção rodam comandos longos calados).
@@ -183,9 +206,12 @@ export async function vigiar(P, agora = Date.now()) {
   v.perg = v.perg || {}; v.offline = v.offline || {};
   const pcs = await P.pcs();
   const nome = id => { const p = pcs.find(x => x.id === id); return p ? (p.apelido || p.nome) : id; };
+  // 0) 18/12: tarefa entregue "aguardando" algo de fora → na hora marcada, confere de novo na mesma sessão.
+  const conferiu = P.voltarAgora ? await P.voltarAgora(agora) : [];
   const lista = await P.tarefas();
   const avisos = [];
   const feito = { avisadas: [], encerradas: [], gasto: null, offline: [], resumo: false };
+  if (conferiu.length) feito.conferiu = conferiu;
   let mudouLista = false;
 
   // 1) Perguntas paradas esperando o Leonardo.
