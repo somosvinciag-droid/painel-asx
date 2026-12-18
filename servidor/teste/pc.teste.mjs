@@ -4205,5 +4205,89 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('33BB CRONO.USO_FORA = false: igual a antes (os 40 min contam como trabalho)', r && r.trabalho === 2400 + 180 && !r.uso, r); }
   conf('33BB constantes ligadas e PC_INSTRUCOES igual', M.VOLTA_PERDIDA && M.VOLTA_PERDIDA.ligado === true && M.CRONO.USO_FORA === true && M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
 }
+{ // 33BA (18/12) tarefas do editor de madrugada SEM "não pergunte" paravam em "Continuo?" na 2ª vez no limite e ficavam horas
+  const { SEM_PERGUNTAR, resumoProblemas } = await import('../src/esteira.js');
+  const { AUTO, PC_INSTRUCOES } = await import('../src/pc.js');
+  const S = 'sessao-ba-000001';
+  const PERG = 'Acabou o tempo da tarefa (30 min). O que já fiz continua feito. Continuo de onde parei? 1) Sim 2) Não';
+  const fim = (P, id, resposta = PERG) => P.rota(req({ id, estado: 'pergunta', resposta, sessao: S, limite_tipo: true }, K1), '/pc/resultado', U);
+  const andar = (P, id, linha) => P.rota(req({ id, linha }, K1), '/pc/andamento', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const itemDe = async (P, id) => ((await poll(P, K1, { ids: [] })).o.tarefas || []).find(i => i.id === id);
+  async function nova(a) {
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push(titulo + ': ' + texto); };
+    const x = await T(P, { pc: L, ...a });
+    await poll(P, K1);
+    return { P, a: x, av };
+  }
+  conf('33BA ligado por constante', SEM_PERGUNTAR.SEM_TELA === true && SEM_PERGUNTAR.ligado === true);
+  // Editor sem a frase, com andamento novo a cada volta: continua sozinho até o teto.
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    const t0 = await tarefa(x.P, x.a.id);
+    await andar(x.P, x.a.id, 'Lendo o código do corte');
+    const r1 = (await fim(x.P, x.a.id)).o; await itemDe(x.P, x.a.id);
+    await andar(x.P, x.a.id, 'Ajustei o corte de silêncio');
+    const r2 = (await fim(x.P, x.a.id)).o; const q2 = await itemDe(x.P, x.a.id);
+    await andar(x.P, x.a.id, 'Rodando os testes do editor');
+    const r3 = (await fim(x.P, x.a.id)).o; const q3 = await itemDe(x.P, x.a.id); const t3 = await tarefa(x.P, x.a.id);
+    const n = x.av.length;
+    await andar(x.P, x.a.id, 'Testes 40 de 42');
+    const r4 = (await fim(x.P, x.a.id)).o; const t4 = await tarefa(x.P, x.a.id);
+    const v = await ver(x.P, x.a.id);
+    conf('33BA editor sem a frase: tarefa sem tela e sem marca de "não pergunte"', t0.tela === false && !t0.sem_perguntar, { tela: t0.tela, s: t0.sem_perguntar });
+    conf('33BA editor com progresso: 2º e 3º limite continuam sozinhos (mesma sessão, contando no teto)', r1.continuou && !r1.sem_tela && r2.continuou && r2.sem_tela && r3.continuou && r3.sem_tela &&
+      q2 && q2.tipo === 'continuar' && q3 && q3.sessao === S && t3.voltasAuto === 3 && t3.semTelaSozinha === 2 &&
+      t3.progresso.some(l => /sem tela e com andamento novo: continuou sozinha \(volta 3 de 3\)/.test(l)), { r1, r2, r3, n: t3.voltasAuto });
+    conf('33BA nenhum aviso de pergunta enquanto continua sozinha', !x.av.slice(0, n).some(a => /pergunta/i.test(a)), x.av);
+    conf('33BA 4º limite (teto AUTO.MAX): vira a pergunta normal com a nota do teto', AUTO.MAX === 3 && !r4.continuou && t4.estado === 'pergunta' && t4.resposta === PERG &&
+      t4.tetoAuto && t4.tetoAuto.barrou.includes('limite'), { r4, e: t4.estado });
+    conf('33BA ver_tarefa_pc mostra quantas vezes continuou sozinha sem tela', v.sem_tela_sozinha === 2 && v.voltas_auto === 3, v);
+    const res = resumoProblemas((await x.P.s.get('pcProblemas')) || []);
+    conf('33BA o que melhorar conta "continuaram sozinhas (sem tela...)"', res.some(y => y.tipo === 'sem_tela' && /continuaram sozinhas \(sem tela/.test(y.texto)), res); }
+  // Editor sem progresso (nenhum andamento, ou só repetiu o mesmo, e a mesma resposta): vira pergunta como hoje.
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    const r1 = (await fim(x.P, x.a.id)).o; await itemDe(x.P, x.a.id);
+    const r2 = (await fim(x.P, x.a.id)).o; const t = await tarefa(x.P, x.a.id);
+    conf('33BA editor sem andamento: 2ª vira pergunta', r1.continuou && !r2.continuou && t.estado === 'pergunta' && !t.semTelaSozinha && /pergunta/i.test(x.av.at(-1) || ''), { r1, r2, e: t.estado }); }
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    await andar(x.P, x.a.id, 'Rodando os testes');
+    const r1 = (await fim(x.P, x.a.id)).o; await itemDe(x.P, x.a.id);
+    await andar(x.P, x.a.id, 'Rodando os testes'); await andar(x.P, x.a.id, 'rodando os testes ');
+    const r2 = (await fim(x.P, x.a.id)).o; const t = await tarefa(x.P, x.a.id);
+    conf('33BA editor que só repetiu o mesmo andamento: 2ª vira pergunta', r1.continuou && !r2.continuou && t.estado === 'pergunta', { r1, r2, e: t.estado }); }
+  { const x = await nova({ texto: 'organiza os arquivos da pasta de brutos', tela: false });
+    await fim(x.P, x.a.id); await itemDe(x.P, x.a.id);
+    const r2 = (await fim(x.P, x.a.id, 'Acabou o tempo. Já organizei 120 de 300 arquivos. Continuo? 1) Sim 2) Não')).o;
+    conf('33BA arquivos sem tela: resposta diferente da volta anterior conta como progresso', r2.continuou && r2.sem_tela, r2); }
+  // Tarefa de tela sem a frase, mesmo com progresso: igual a hoje.
+  { const x = await nova({ texto: 'organiza as janelas abertas no navegador', tela: true });
+    await andar(x.P, x.a.id, 'Abrindo o navegador');
+    const r1 = (await fim(x.P, x.a.id)).o; await itemDe(x.P, x.a.id);
+    await andar(x.P, x.a.id, 'Fechei 3 abas repetidas');
+    const r2 = (await fim(x.P, x.a.id)).o; const t = await tarefa(x.P, x.a.id);
+    conf('33BA tarefa de tela sem a frase: 2ª vira pergunta como hoje', t.tela !== false && r1.continuou && !r2.continuou && t.estado === 'pergunta', { r1, r2, e: t.estado, tela: t.tela }); }
+  // Pergunta com dinheiro (ou publicar) nunca é pulada, mesmo sem tela e com progresso.
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    await fim(x.P, x.a.id); await itemDe(x.P, x.a.id);
+    await andar(x.P, x.a.id, 'Exportei o vídeo');
+    const perg = 'Bati o limite. A campanha está ativa e gastando R$ 40 por dia. Continuo? 1) Sim 2) Não';
+    const r2 = (await fim(x.P, x.a.id, perg)).o; const t = await tarefa(x.P, x.a.id);
+    const x2 = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    await fim(x2.P, x2.a.id); await itemDe(x2.P, x2.a.id); await andar(x2.P, x2.a.id, 'Exportei o vídeo');
+    const r3 = (await fim(x2.P, x2.a.id, 'Bati o limite. Falta publicar o vídeo. Continuo? 1) Sim 2) Não')).o;
+    conf('33BA pergunta com dinheiro ou publicar nunca pula (sem tela, com progresso)', !r2.continuou && t.estado === 'pergunta' && t.resposta === perg && !r3.continuou, { r2, r3, e: t.estado }); }
+  // Desligado: volta ao de antes.
+  { SEM_PERGUNTAR.SEM_TELA = false;
+    const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    await andar(x.P, x.a.id, 'Lendo o código');
+    const r1 = (await fim(x.P, x.a.id)).o; await itemDe(x.P, x.a.id);
+    await andar(x.P, x.a.id, 'Ajustei o corte');
+    const r2 = (await fim(x.P, x.a.id, 'Acabou o tempo de novo. Continuo? 1) Sim 2) Não')).o; const t = await tarefa(x.P, x.a.id);
+    SEM_PERGUNTAR.SEM_TELA = true;
+    conf('33BA desligado (SEM_TELA = false): 2ª vira pergunta como antes', r1.continuou && !r2.continuou && t.estado === 'pergunta', { r1, r2, e: t.estado }); }
+  conf('33BA PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

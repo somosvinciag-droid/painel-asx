@@ -1026,6 +1026,8 @@ export class ParteDoPC {
     }
     const linha = String(c.linha || '').slice(0, 300);
     t.progresso = (t.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
+    { const k = linha.trim().toLowerCase();   // 33BA: conta andamento novo (para saber se a volta teve progresso)
+      if (k && (t.sem_pausa ? k !== String(t.progresso.at(-2) || '').trim().toLowerCase() : !(t.vistos || []).includes(k))) t.novos = (t.novos || 0) + 1; }
     if (falaDeEsperaUso(linha)) { this.marcarUso(t); await this.anotarEsperaUso(t, pc.id); }   // 32AV: só conta (grava junto, abaixo)
     else fecharUso(t, Date.now());   // 33BB
     if (!t.comecou) t.comecou = Date.now();   // 18/12: cronômetro (espera x trabalho)
@@ -1224,11 +1226,19 @@ export class ParteDoPC {
     // 33AX: pedido "não pergunte / está dormindo" (ou sem_perguntar) → depois da 1ª, continua de novo se a pergunta é só
     // "Continuo? Sim/Não" (sem dinheiro, publicar, pagar, apagar, mensagem nem outra escolha), dentro do teto AUTO.MAX.
     const primeira = !t.continuou && (t.limite_min || LIMITE_MAX_MIN) < LIMITE_MAX_MIN;
-    const deNovo = !primeira && SEM_PERGUNTAR.ligado !== false && !!t.sem_perguntar && soContinuar(t.resposta);
+    // 33BA: sem tela (editor, arquivos, manutenção) e sem a frase → também continua, se a última volta teve progresso.
+    const marcaResp = x => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+    const progrediu = (t.novos || 0) > (t.novosMarca || 0) || (t.respMarca !== undefined && marcaResp(t.resposta) !== t.respMarca);
+    const semTela = !primeira && SEM_PERGUNTAR.ligado !== false && SEM_PERGUNTAR.SEM_TELA !== false && !t.sem_perguntar && !this.usaTela(t) && progrediu && soContinuar(t.resposta);
+    const deNovo = semTela || (!primeira && SEM_PERGUNTAR.ligado !== false && !!t.sem_perguntar && soContinuar(t.resposta));
     if (c.limite_tipo === true && t.estado === 'pergunta' && t.sessao && (primeira || deNovo) && pode('limite')) {
       t.continuou = Date.now(); contarAuto(t); guardarAntes(t);
       t.estado = 'fila';
-      if (deNovo) {
+      t.novosMarca = t.novos || 0; t.respMarca = marcaResp(t.resposta);   // 33BA: a próxima volta compara com esta
+      if (semTela) {
+        semPerg = 'sem_tela'; t.semTelaSozinha = (t.semTelaSozinha || 0) + 1;
+        t.progresso = (t.progresso || []).concat('Bateu o limite de novo; tarefa sem tela e com andamento novo: continuou sozinha (volta ' + t.voltasAuto + ' de ' + AUTO.MAX + ').').slice(-PC_MAX_LINHAS);
+      } else if (deNovo) {
         semPerg = true; t.semPerguntar = (t.semPerguntar || 0) + 1;
         t.progresso = (t.progresso || []).concat('Bateu o limite de novo e o pedido diz para não perguntar: continuou sozinha (volta ' + t.voltasAuto + ' de ' + AUTO.MAX + ').').slice(-PC_MAX_LINHAS);
       } else t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min' + (t.limiteMotivo ? '' : ' do tipo') + ': continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
@@ -1254,8 +1264,8 @@ export class ParteDoPC {
     await this.gravarTarefas(lista);
     if (continuou) {
       await this.entregar(pc.id, this.itemContinuar(t, 'Continue de onde parou e termine a tarefa. Seja direto.', LIMITE_MAX_MIN));
-      if (semPerg) await this.anotarProblema('sem_perguntar', t);   // 33AX: conta no o que melhorar
-      return json({ ok: true, continuou: true, ...(semPerg ? { sem_perguntar: true } : {}) });
+      if (semPerg) await this.anotarProblema(semPerg === 'sem_tela' ? 'sem_tela' : 'sem_perguntar', t);   // 33AX/33BA: conta no o que melhorar
+      return json({ ok: true, continuou: true, ...(semPerg === 'sem_tela' ? { sem_tela: true } : semPerg ? { sem_perguntar: true } : {}) });
     }
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
@@ -1663,6 +1673,7 @@ export class ParteDoPC {
     if (t.conferiuNegativo && t.estado === 'feita' && !t.rev) r.conferido = true;   // 28Z: passou pela segunda volta (conferiu o negativo)
     if (AUTO.ligado && t.voltasAuto > 0) r.voltas_auto = t.voltasAuto;   // 32AS
     if (t.semPerguntar) r.sem_perguntar = t.semPerguntar;   // 33AX: quantas vezes continuou sozinha sem perguntar
+    if (t.semTelaSozinha) r.sem_tela_sozinha = t.semTelaSozinha;   // 33BA
     if (t.tetoAuto) r.teto_voltas = notaTeto(t.tetoAuto.n) + ' Não fez: ' + t.tetoAuto.barrou.join(', ') + '.';
     if (t.retentou) r.retentou = 'Deu um erro passageiro às ' + hora(t.retentou) + ' (' + curto(t.erroPassageiro, 120) + ') e tentou de novo sozinho uma vez.';
     // 18/12: entregue "aguardando" algo de fora: quando o servidor confere de novo sozinho.

@@ -281,7 +281,8 @@ export const SUGESTOES = {
   voltou: ['terminam esperando algo de fora', 'pedir só depois que estiver pronto ou esperar menos'],
   lenta: ['passam da meta de tempo', 'achar o passo lento (login, caminho, receita) e encurtar'],
   espera_uso: ['ficam esperando o PC achar que ninguém está mexendo no mouse/teclado', 'consertar o detector de uso no programa do PC (thread de instalação)'],
-  sem_perguntar: ['batem o limite de tempo e continuaram sozinhas (pedido sem perguntar)', 'dar mais tempo ou dividir a tarefa']
+  sem_perguntar: ['batem o limite de tempo e continuaram sozinhas (pedido sem perguntar)', 'dar mais tempo ou dividir a tarefa'],
+  sem_tela: ['batem o limite de tempo e continuaram sozinhas (sem tela, com andamento novo)', 'dar mais tempo ou dividir a tarefa']
 };
 
 // 32AV (reclamação "larguei tem 30 minutos, tá zoando?"; 3 tarefas paradas no PC Gabriela): quem decide esperar o uso
@@ -630,7 +631,11 @@ export function temDinheiro(texto) {
 // parada SÓ pelo limite de tempo cuja pergunta é só "continuo/paro" continua sozinha de novo, dentro do teto AUTO.MAX
 // (pc.js). Pergunta com dinheiro, publicar, pagar, apagar, mandar mensagem ou outra escolha continua indo para ele.
 // Desligar: SEM_PERGUNTAR.ligado = false (volta a continuar só uma vez).
-export const SEM_PERGUNTAR = { ligado: true };
+// 33BA (18/12, tarefas do editor de madrugada SEM a frase ficavam horas em "Continuo?"): tarefa SEM tela (usa_tela false:
+// editor, arquivos, manutenção) cuja pergunta é só "Continuo?" depois do limite também continua sozinha, no mesmo teto
+// AUTO.MAX, se a última volta teve progresso (andamento novo ou resposta diferente). Tela fica como antes (atrapalha o mouse).
+// Desligar: SEM_PERGUNTAR.SEM_TELA = false.
+export const SEM_PERGUNTAR = { ligado: true, SEM_TELA: true };
 const NAO_PERGUNTE = /\bnao (me )?pergunte|\bsem (me )?perguntar|\bnao precisa (me )?perguntar|\besta dormindo\b/;
 export function pedeSemPerguntar(texto) { return SEM_PERGUNTAR.ligado !== false && NAO_PERGUNTE.test(semAcento(texto)); }
 // Em qualquer lugar do texto: publicar, pagar/comprar, apagar/excluir, mandar mensagem → nunca pula.
