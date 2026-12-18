@@ -1180,5 +1180,25 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('avisarCelular com 2 argumentos: sem actions; com actions: no máximo 3', !('actions' in enviados[0]) && enviados[0].title === 'título' && enviados[1].actions.length === 3, enviados);
   }
 }
+{ // 23M (18/12) instruções do chat mais curtas (gastam menos crédito) sem perder regra
+  const { PC_INSTRUCOES: I, PC_FERRAMENTAS: FS } = await import('../src/pc.js');
+  const ANTIGO = 4285; // tamanho de PC_INSTRUCOES antes de encurtar (18/12)
+  conf('PC_INSTRUCOES caiu para no máximo 60% do tamanho antigo', I.length <= ANTIGO * 0.6, { antes: ANTIGO, agora: I.length });
+  const chaves = ['tarefa_no_pc', 'PERGUNTE', '"meu PC" = PC do Leonardo', 'nunca escolha nem troque sozinho', 'tela: true', 'false = só arquivos',
+    'peso', '"leve"', 'Guarde o id', 'outra conversa', 'NÃO fique conferindo', 'celular', 'responder_tarefa_pc', 'P1', 'perguntas_pc',
+    'esperando_voce', 'pc_confirmado', 'CLIENTES separados', 'cliente_confirmado', 'ficha_cliente', 'revisor', 'URGENTE', 'urgente = true',
+    'Campos sem_* desligam um automático só naquela tarefa; use só se ele pedir', 'O servidor sozinho', 'Continuo?', 'senha, código, captcha e pagamento',
+    'gasto_pc', 'estado_pc', 'EDITOR TOLEDO', 'onde = "editor"', 'ramo previa', '%USERPROFILE%\\Editor Toledo\\repo', 'NOVIDADES.md',
+    'push previa:principal', 'py.bat --atualizar', 'seguranca.py integridade criar + conferir', 'falhou = não libera', 'py.bat --voltar', 'ligar_pc'];
+  const faltam = chaves.filter(c => !I.includes(c));
+  conf('PC_INSTRUCOES ainda tem todas as regras obrigatórias', faltam.length === 0, faltam);
+  const t = FS.find(f => f.name === 'tarefa_no_pc').inputSchema;
+  const tipos = Object.fromEntries(Object.entries(t.properties).map(([k, v]) => [k, v.type + (v.enum ? ':' + v.enum.join('|') : '')]));
+  const esperado = { texto: 'string', onde: 'string:geral|editor', pc: 'string', tela: 'boolean', peso: 'string:leve|normal|forte', reaproveitar: 'boolean',
+    pc_confirmado: 'boolean', cliente: 'string', cliente_confirmado: 'boolean', urgente: 'boolean', sem_pausa: 'boolean', sem_ceder: 'boolean',
+    sem_insistir: 'boolean', sem_retentar: 'boolean', sem_empurrao: 'boolean', sem_voltar: 'boolean', sem_receita: 'boolean', revisar: 'boolean', origem: 'string' };
+  conf('tarefa_no_pc: mesmos campos, tipos, enum e required', JSON.stringify(tipos) === JSON.stringify(esperado) && JSON.stringify(t.required) === '["texto","tela"]', { tipos, req: t.required });
+  conf('tarefa_no_pc: nenhuma descrição de campo passa de 100 letras', Object.values(t.properties).every(v => !v.description || v.description.length <= 100));
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
