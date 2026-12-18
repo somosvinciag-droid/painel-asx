@@ -2917,6 +2917,70 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('30AJ deu sinal pela primeira vez: sai o "voltou"', av.some(x => x.titulo === L + ' voltou'), av.map(x => x.titulo));
   await P.vigiar();
   conf('30AJ "voltou" uma vez só', av.filter(x => x.titulo === L + ' voltou').length === 1, av.map(x => x.titulo));
+}
+{ // 30AN painel visual: topo por PC, "Esperando você" (dinheiro primeiro), prontas hoje, logins com problema, vazias somem
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const { dadosPainel, painelHtml, PAINEL } = E;
+  const base = off;
+  const P = await setup();
+  const A = { ids: [], livres: 2 };
+  await poll(P, K1, A); await poll(P, K2, { ids: [], livres: 3 });
+  // sem nada rodando: topo aparece, seções vazias somem
+  let html = painelHtml(await dadosPainel(P));
+  conf('30AN sem dados: topo com os 2 PCs, ligado e livres; seções vazias somem',
+    /class="pc topo"/.test(html) && /PC do Leonardo/.test(html) && /PC Gabriela/.test(html) && /livres <b>2<\/b>/.test(html) && /Tela livre/.test(html) &&
+    !/Esperando você/.test(html) && !/Prontas hoje/.test(html) && !/Mais lentas/.test(html) && !/Logins com problema/.test(html) && !/O que melhorar/.test(html) && !/<script/i.test(html), html.length);
+  // com dados
+  const tela = await T(P, { texto: '<script>alert(1)</script> Conferir campanha no navegador', pc: L, tela: true, cliente: 'nenhum' });
+  const pronta = await T(P, { texto: 'Copie os arquivos da pasta A para a B', pc: L, tela: false, cliente: 'nenhum' });
+  const errada = await T(P, { texto: 'Renomeie as fotos da pasta C', pc: L, tela: false, cliente: 'nenhum' });
+  const sem = await T(P, { texto: 'Organize a pasta de downloads', pc: G, tela: false, cliente: 'nenhum' });
+  const din = await T(P, { texto: 'Veja a verba da campanha e diga se aumento o orçamento', pc: G, tela: false, cliente: 'nenhum' });
+  await poll(P, K1, A); await poll(P, K2, { ids: [], livres: 3 });
+  off += 60e3;
+  await and(P, K1, tela.id);
+  await res(P, K1, pronta.id); await res(P, K1, errada.id, 'erro');
+  await P.rota(req({ id: sem.id, estado: 'pergunta', resposta: 'Posso apagar os arquivos velhos?' }, K2), '/pc/resultado', U);
+  off += 60e3;
+  await P.rota(req({ id: din.id, estado: 'pergunta', resposta: 'Aumento para R$ 50 por dia?' }, K2), '/pc/resultado', U);
+  off += 5 * 60e3;
+  await poll(P, K1, { ids: [tela.id], livres: 1 }); await poll(P, K2, { ids: [], livres: 3 });
+  const d = await dadosPainel(P);
+  const dl = d.pcs.find(x => x.nome === L);
+  conf('30AN dadosPainel ganha campos novos sem tirar os antigos', dl.livres === 1 && dl.na_tela && dl.na_tela.id === tela.id && dl.prontas_n === 1 && dl.erros_n === 1 &&
+    dl.prontas[0].id === pronta.id && Array.isArray(dl.tela) && Array.isArray(dl.arquivos) && 'gasto_hoje' in dl && Array.isArray(d.melhorar), dl);
+  d.logins = ['Shopee no PC do Leonardo: deslogado (18/12 09:00)', 'Meta no PC Gabriela: ok (18/12 09:10)'];
+  d.lentas = [{ texto: 'Meta no PC Gabriela: mediana 30 min', tendencia: 'piorou' }];
+  d.melhorar = [1, 2, 3, 4, 5, 6].map(i => ({ texto: 'Item de melhoria ' + i }));
+  html = painelHtml(d);
+  const pos = s => html.indexOf(s);
+  conf('30AN com dados: todas as seções, na ordem (topo, esperando, prontas, lentas, logins, melhorar, detalhes)',
+    pos('class="pc topo"') > 0 && pos('class="pc topo"') < pos('Esperando você (2)') && pos('Esperando você (2)') < pos('Prontas hoje') && pos('Prontas hoje') < pos('Mais lentas (7 dias)') &&
+    pos('Mais lentas (7 dias)') < pos('Logins com problema') && pos('Logins com problema') < pos('O que melhorar') && pos('O que melhorar') < pos('Detalhes'), '');
+  conf('30AN topo: rodando · fila · livres e o que está na tela (escapado)', /rodando <b>1<\/b> · fila <b>0<\/b> · livres <b>1<\/b>/.test(html) && /Na tela: <b>&lt;script&gt;alert\(1\)/.test(html) && /há 6 min/.test(html), '');
+  conf('30AN escapa o nome da tarefa (sem <script> no HTML)', !/<script/i.test(html) && html.includes('&lt;script&gt;'), '');
+  conf('30AN pergunta com dinheiro vem primeiro e marcada R$', pos('<span class="tag">R$</span>') > 0 && pos(din.id) < pos(sem.id), [pos(din.id), pos(sem.id)]);
+  conf('30AN prontas hoje: tabela com 1 pronta, 1 erro, 50%', /<td>PC do Leonardo<\/td><td><b>1<\/b><\/td><td>1<\/td><td>50%<\/td>/.test(html) && /Copie os arquivos da pasta A/.test(html) && !/<td>PC Gabriela<\/td>/.test(html), '');
+  const lp = html.slice(pos('Logins com problema'), pos('O que melhorar'));
+  conf('30AN logins com problema: só o deslogado (a lista completa fica nos detalhes)', /Shopee no PC do Leonardo: deslogado/.test(lp) && !/Meta no PC Gabriela: ok/.test(lp) && /Logins \(últimas vezes\)/.test(html), lp);
+  conf('30AN o que melhorar: no máximo 5', /Item de melhoria 5/.test(html) && !/Item de melhoria 6/.test(html), '');
+  conf('30AN atualiza sozinho a cada 30 s, modo escuro automático, sem script', /http-equiv="refresh" content="30"/.test(html) && /prefers-color-scheme:dark/.test(html) && /name="color-scheme"/.test(html), '');
+  // fora do ar
+  off += 10 * 60e3;
+  html = painelHtml(await dadosPainel(P));
+  conf('30AN PC sem sinal: "fora do ar há X", sem livres e sem "Tela livre"', /fora do ar há 1[01] min/.test(html) && !/livres <b>/.test(html) && !/Tela livre/.test(html), '');
+  // sem PCs: não quebra
+  let ok0 = true, h0 = '';
+  try { h0 = painelHtml(await dadosPainel(novo())); painelHtml({ agora: Date.now() }); } catch (e) { ok0 = false; h0 = String(e); }
+  conf('30AN sem PCs: não quebra e diz "Nenhum PC ligado."', ok0 && /Nenhum PC ligado\./.test(h0) && !/Detalhes/.test(h0) && !/Esperando você/.test(h0), h0.slice(0, 200));
+  // desligar: volta ao de antes
+  PAINEL.ligado = false;
+  html = painelHtml(d);
+  conf('30AN desligado: sem topo, prontas e logins com problema; seções de antes seguem', !/class="pc topo"/.test(html) && !/Prontas hoje/.test(html) && !/Logins com problema/.test(html) &&
+    /Esperando você \(2\)/.test(html) && /Logins \(últimas vezes\)/.test(html) && /Arquivos \(rodam juntos\)/.test(html), '');
+  PAINEL.ligado = true;
+  conf('30AN PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = base;
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);

@@ -904,6 +904,12 @@ export async function vigiar(P, agora = Date.now()) {
 
 // ---------------------------------------------------------------- painel (só leitura)
 
+// 30AN (18/12, "eu sou visual"): o topo do painel diz em 5 segundos como está cada PC (ligado/fora do ar, rodando ·
+// fila · livres, o que está na tela agora), depois "Esperando você", "Prontas hoje", "Mais lentas", "Logins com
+// problema" e "O que melhorar"; os detalhes de antes ficam embaixo. Seção vazia some. Desligar: PAINEL.ligado = false
+// (volta às seções de antes, sem o topo, as prontas e os logins com problema).
+export const PAINEL = { ligado: true, PRONTAS_MAX: 5 };
+
 function esc(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 export async function dadosPainel(P, agora = Date.now()) {
@@ -921,6 +927,11 @@ export async function dadosPainel(P, agora = Date.now()) {
     const rodando = minhas.filter(t => t.estado === 'rodando' || (t.estado === 'fila' && !t.aguardando));
     const g = gasto[hoje] && gasto[hoje]['pc:' + pc.id];
     const nAbas = abasN(info);   // 28AA
+    // 30AN: prontas e com erro hoje (a que ainda vai voltar para conferir algo de fora não conta como pronta).
+    const deHoje = t => diaBR(t.atualizado || t.criado || 0) === hoje;
+    const prontas = minhas.filter(t => t.estado === 'feita' && !t.rev && !(t.voltar && t.voltar.em) && deHoje(t))
+      .sort((a, b) => (b.atualizado || 0) - (a.atualizado || 0));
+    const naTela = rodando.find(t => t.estado === 'rodando' && P.usaTela(t) && !(nAbas > 0 && t.aba));
     out.push({
       nome: pc.apelido || pc.nome, online: agora - visto < 75e3, visto, versao: info.versao || '',
       abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
@@ -928,7 +939,12 @@ export async function dadosPainel(P, agora = Date.now()) {
       arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       fila_tela: minhas.filter(t => t.estado === 'fila' && t.aguardando).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       perguntas: minhas.filter(t => t.estado === 'pergunta').map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.atualizado || t.criado })),
-      gasto_hoje: g ? g.custo : 0, tarefas_hoje: g ? g.n : 0
+      gasto_hoje: g ? g.custo : 0, tarefas_hoje: g ? g.n : 0,
+      // 30AN (campos novos, só acrescentados): vagas livres que o agente contou, o que está na tela e as prontas de hoje.
+      livres: typeof info.livres === 'number' && agora - (info.recebido || 0) < VIGIA.OFFLINE_MS ? info.livres : null,
+      na_tela: naTela ? { id: naTela.id, pedido: curto(naTela.texto, 45), desde: naTela.comecou || naTela.criado } : null,
+      prontas_n: prontas.length, erros_n: minhas.filter(t => t.estado === 'erro' && deHoje(t)).length,
+      prontas: prontas.slice(0, PAINEL.PRONTAS_MAX).map(t => ({ id: t.id, pedido: curto(t.texto, 60), quando: t.atualizado || t.criado }))
     });
   }
   const total = (gasto[hoje] && gasto[hoje].total) || { n: 0, custo: 0 };
@@ -947,31 +963,54 @@ export async function dadosPainel(P, agora = Date.now()) {
 
 export function painelHtml(d) {
   const quando = ms => esc(idade(d.agora - ms));
+  const novo = PAINEL.ligado;
   const itens = (arr, vazio, sufixo = '') => arr.length
     ? '<ul>' + arr.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pedido) + ' <span class="q">há ' + quando(x.desde) + sufixo + '</span></li>').join('') + '</ul>'
     : '<p class="vazio">' + vazio + '</p>';
-  const cartoes = d.pcs.map(p => `
+  const pcs = d.pcs || [];
+  // 30AN: uma linha grande por PC no topo.
+  const n = p => (p.tela || []).length + (p.abas || []).length + (p.arquivos || []).length;
+  const topo = novo && pcs.length ? `
+  <section class="pc topo">${pcs.map(p => `
+    <div class="linha ${p.online ? 'on' : 'off'}">
+      <div class="l1"><span class="bola ${p.online ? 'on' : 'off'}"></span><b>${esc(p.nome)}</b> <span class="st">${p.online ? 'ligado' : 'fora do ar' + (p.visto ? ' há ' + quando(p.visto) : '')}</span></div>
+      <div class="l2">rodando <b>${n(p)}</b> · fila <b>${(p.fila_tela || []).length}</b>${typeof p.livres === 'number' ? ' · livres <b>' + p.livres + '</b>' : ''}</div>
+      ${p.na_tela ? '<div class="l3">Na tela: <b>' + esc(p.na_tela.pedido) + '</b> <span class="q">há ' + quando(p.na_tela.desde) + '</span></div>' : p.online ? '<div class="l3 mu">Tela livre</div>' : ''}
+    </div>`).join('')}
+  </section>` : '';
+  const cartoes = pcs.map(p => `
   <section class="pc">
     <h2><span class="bola ${p.online ? 'on' : 'off'}"></span>${esc(p.nome)}</h2>
-    <p class="sub">${p.online ? 'ligado' : 'sem sinal há ' + quando(p.visto)} · ${p.tarefas_hoje} tarefas hoje · US$ ${p.gasto_hoje.toFixed(2)}</p>
+    <p class="sub">${p.online ? 'ligado' : 'sem sinal há ' + quando(p.visto)} · ${p.tarefas_hoje} tarefas hoje · US$ ${Number(p.gasto_hoje || 0).toFixed(2)}</p>
     <h3>Tela (uma por vez)</h3>${itens(p.tela, 'livre')}
     ${p.abas_n > 0 ? '<h3>Abas: ' + p.abas.length + ' de ' + p.abas_n + '</h3>' + itens(p.abas, 'nenhuma aba em uso') : ''}
     ${p.fila_tela.length ? '<h3>Esperando a tela</h3>' + itens(p.fila_tela, '') : ''}
     <h3>Arquivos (rodam juntos)</h3>${itens(p.arquivos, 'nada rodando')}
-    ${p.perguntas.length ? '<h3 class="alerta">Esperando você</h3>' + itens(p.perguntas, '') : ''}
+    ${!novo && p.perguntas.length ? '<h3 class="alerta">Esperando você</h3>' + itens(p.perguntas, '') : ''}
   </section>`).join('');
-  // 18/12: lista única no topo: tudo que espera o Leonardo, de todos os PCs.
+  // 18/12: lista única no topo: tudo que espera o Leonardo, de todos os PCs (30AN: com dinheiro em jogo marcado e primeiro).
   const e = d.esperando || { perguntas: [], travadas: [] };
-  const caixa = (e.perguntas.length || e.travadas.length) ? `
+  const perguntas = e.perguntas || [], travadas = e.travadas || [];
+  const caixa = (perguntas.length || travadas.length) ? `
   <section class="pc caixa">
-    <h2>Esperando você (${e.perguntas.length + e.travadas.length})</h2>
-    ${e.perguntas.length ? '<ul>' + e.perguntas.map(x => '<li>' + (x.numero ? '<b>' + esc(x.numero) + '</b> ' : '') + '<span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.esperando_ha) + '</span><br><span class="perg">' + esc(String(x.pergunta).slice(0, 220)) + '</span></li>').join('') + '</ul>' : ''}
-    ${e.travadas.length ? '<h3 class="alerta">Sem passo novo</h3><ul>' + e.travadas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.sem_passo_novo_ha) + '</span></li>').join('') + '</ul>' : ''}
+    <h2>Esperando você (${perguntas.length + travadas.length})</h2>
+    ${perguntas.length ? '<ul>' + perguntas.map(x => '<li>' + (x.dinheiro_em_jogo ? '<span class="tag">R$</span> ' : '') + (x.numero ? '<b>' + esc(x.numero) + '</b> ' : '') + '<span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.esperando_ha) + '</span><br><span class="perg">' + esc(String(x.pergunta).slice(0, 220)) + '</span></li>').join('') + '</ul>' : ''}
+    ${travadas.length ? '<h3 class="alerta">Sem passo novo</h3><ul>' + travadas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.sem_passo_novo_ha) + '</span></li>').join('') + '</ul>' : ''}
+  </section>` : '';
+  // 30AN: prontas hoje por PC (tabela simples, com a % que deu certo) e as últimas prontas.
+  const comHoje = pcs.filter(p => (p.prontas_n || 0) + (p.erros_n || 0) > 0);
+  const ultimas = pcs.flatMap(p => (p.prontas || []).map(x => ({ ...x, pc: p.nome }))).sort((a, b) => b.quando - a.quando).slice(0, PAINEL.PRONTAS_MAX);
+  const prontas = novo && comHoje.length ? `
+  <section class="pc">
+    <h2>Prontas hoje</h2>
+    <table><thead><tr><th>PC</th><th>Prontas</th><th>Erro</th><th>Deu certo</th></tr></thead><tbody>${comHoje.map(p =>
+      '<tr><td>' + esc(p.nome) + '</td><td><b>' + p.prontas_n + '</b></td><td>' + p.erros_n + '</td><td>' + Math.round(100 * p.prontas_n / (p.prontas_n + p.erros_n)) + '%</td></tr>').join('')}</tbody></table>
+    ${ultimas.length ? '<h3>Últimas prontas</h3><ul>' + ultimas.map(x => '<li>' + esc(x.pedido) + ' <span class="q">' + esc(x.pc) + ' · há ' + quando(x.quando) + '</span></li>').join('') + '</ul>' : ''}
   </section>` : '';
   const cli = (d.clientes || []).length ? `
   <section class="pc">
     <h2>Por cliente hoje</h2>
-    <ul>${d.clientes.map(c => '<li>' + esc(c.cliente) + ' <span class="q">' + c.tarefas + ' tarefas · ' + c.minutos + ' min · US$ ' + c.custo.toFixed(2) + '</span></li>').join('')}</ul>
+    <ul>${d.clientes.map(c => '<li>' + esc(c.cliente) + ' <span class="q">' + c.tarefas + ' tarefas · ' + c.minutos + ' min · US$ ' + Number(c.custo || 0).toFixed(2) + '</span></li>').join('')}</ul>
   </section>` : '';
   // 18/12: cronômetro dos últimos 7 dias (meta dele: 5 a 10 min por tarefa).
   const tm = d.tempos ? `
@@ -980,45 +1019,59 @@ export function painelHtml(d) {
     <p class="sub">Mediana: ${d.tempos.geral.trabalho_min} min trabalhando · ${d.tempos.geral.espera_min} min esperando a tela · ${esc(d.tempos.geral.ate_10_min)} em até 10 min</p>
     <ul>${d.tempos.por_tipo.map(x => '<li>' + esc(x.tipo) + ' <span class="q">' + x.tarefas + ' tarefas · ' + x.trabalho_min + ' min · espera ' + x.espera_min + ' min · ' + esc(x.ate_10_min) + ' até 10 min</span></li>').join('')}</ul>
   </section>` : '';
-  // 18/12: o que mais deu errado nos últimos 7 dias, com a sugestão fixa de cada tipo.
+  // 18/12: o que mais deu errado nos últimos 7 dias, com a sugestão fixa de cada tipo (top 5).
   const mel = (d.melhorar || []).length ? `
   <section class="pc">
     <h2>O que melhorar (7 dias)</h2>
-    <ul>${d.melhorar.map(x => '<li>' + esc(x.texto) + '</li>').join('')}</ul>
+    <ul>${d.melhorar.slice(0, 5).map(x => '<li>' + esc(x.texto) + '</li>').join('')}</ul>
   </section>` : '';
   // 18/12 (lentas): os 3 lugares mais lentos dos últimos 7 dias.
   const lt = (d.lentas || []).length ? `
   <section class="pc">
     <h2>Mais lentas (7 dias)</h2>
-    <ul>${d.lentas.map(x => '<li>' + (x.tendencia === 'piorou' ? '<span style="color:var(--al)">' + esc(x.texto) + '</span>' : esc(x.texto)) + '</li>').join('')}</ul>
+    <ul>${d.lentas.map(x => '<li>' + (x.tendencia === 'piorou' ? '<span class="al">' + esc(x.texto) + '</span>' : esc(x.texto)) + '</li>').join('')}</ul>
+  </section>` : '';
+  const deslogado = x => /: deslogado/.test(x);
+  const ruins = (d.logins || []).filter(deslogado);
+  const lp = novo && ruins.length ? `
+  <section class="pc">
+    <h2>Logins com problema</h2>
+    <ul>${ruins.map(x => '<li class="al">' + esc(x) + '</li>').join('')}</ul>
   </section>` : '';
   const lg = (d.logins || []).length ? `
   <section class="pc">
     <h2>Logins (últimas vezes)</h2>
-    <ul>${d.logins.map(x => '<li>' + (/: deslogado/.test(x) ? '<span style="color:var(--al)">' + esc(x) + '</span>' : esc(x)) + '</li>').join('')}</ul>
+    <ul>${d.logins.map(x => '<li>' + (deslogado(x) ? '<span class="al">' + esc(x) + '</span>' : esc(x)) + '</li>').join('')}</ul>
   </section>` : '';
-  const pct = d.media7 > 0 ? ' (' + Math.round(d.hoje.custo / d.media7 * 100) + '% da média)' : '';
+  const hoje = d.hoje || { tarefas: 0, custo: 0 };
+  const pct = d.media7 > 0 ? ' (' + Math.round(hoje.custo / d.media7 * 100) + '% da média)' : '';
+  const vazio = '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>';
+  const corpo = novo
+    ? `${topo || vazio}${caixa}${prontas}${lt}${lp}${mel}${pcs.length || cli || tm || lg ? '<h2 class="det">Detalhes</h2>' : ''}${cartoes}${cli}${tm}${lg}`
+    : `${caixa}${cli}${cartoes || vazio}${tm}${lt}${lg}${mel}`;
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
+<meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
 <style>
-:root{--bg:#f6f5f2;--card:#fff;--tx:#1d1d1b;--mu:#6b6a66;--li:#e4e2dc;--on:#1f9d55;--off:#c0392b;--al:#b7791f}
-@media(prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--tx:#f0efe9;--mu:#a3a19a;--li:#33322f}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
-header{max-width:720px;margin:0 auto 12px}h1{font-size:22px;margin:0}header p{margin:4px 0 0;color:var(--mu)}
+:root{--bg:#f6f5f2;--card:#fff;--tx:#1d1d1b;--mu:#6b6a66;--li:#e4e2dc;--on:#1f9d55;--off:#c0392b;--al:#c2410c}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--tx:#f0efe9;--mu:#a3a19a;--li:#33322f;--on:#3fb96f;--off:#e0675a;--al:#f0935a}}
+*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;background:var(--bg);color:var(--tx);font:17px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:14px}
+header{max-width:720px;margin:0 auto 12px}h1{font-size:22px;margin:0}header p{margin:4px 0 0;color:var(--mu);font-size:15px}
 .pc{max-width:720px;margin:0 auto 12px;background:var(--card);border:1px solid var(--li);border-radius:14px;padding:14px 16px}
-h2{font-size:19px;margin:0;display:flex;align-items:center;gap:8px}.sub{color:var(--mu);margin:2px 0 6px;font-size:14px}
-h3{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mu);margin:12px 0 4px}h3.alerta{color:var(--al)}
-ul{margin:0;padding-left:0;list-style:none}li{padding:6px 0;border-top:1px solid var(--li);font-size:15px}li:first-child{border-top:0}
-.id{font-family:ui-monospace,monospace;font-size:13px;color:var(--mu)}.q{color:var(--mu);font-size:13px;white-space:nowrap}
-.caixa{border-color:var(--al)}.perg{color:var(--mu);font-size:14px}.vazio{margin:0;color:var(--mu);font-size:15px}.bola{width:10px;height:10px;border-radius:50%;display:inline-block}.on{background:var(--on)}.off{background:var(--off)}
+h2{font-size:19px;margin:0 0 4px;display:flex;align-items:center;gap:8px}.sub{color:var(--mu);margin:2px 0 6px;font-size:15px}
+h2.det{max-width:720px;margin:22px auto 8px;color:var(--mu);font-size:15px;text-transform:uppercase;letter-spacing:.05em}
+h3{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mu);margin:12px 0 4px}h3.alerta,.al{color:var(--al)}
+ul{margin:0;padding-left:0;list-style:none}li{padding:7px 0;border-top:1px solid var(--li);font-size:16px}li:first-child{border-top:0}
+.id{font-family:ui-monospace,monospace;font-size:13px;color:var(--mu)}.q{color:var(--mu);font-size:14px;white-space:nowrap}.mu{color:var(--mu)}
+.caixa{border:2px solid var(--al)}.perg{color:var(--mu);font-size:15px}.vazio{margin:0;color:var(--mu);font-size:16px}
+.bola{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}.bola.on{background:var(--on)}.bola.off{background:var(--off)}
+.topo{padding:6px 16px}.linha{padding:10px 0 10px 12px;border-top:1px solid var(--li);border-left:4px solid var(--on);margin-left:-4px}.linha:first-child{border-top:0}
+.linha.off{border-left-color:var(--off)}.l1{font-size:20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.l1 .st{font-size:16px;color:var(--mu)}.linha.off .st{color:var(--off)}
+.l2{font-size:17px;margin-top:2px}.l3{font-size:16px;margin-top:2px}
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:1px 6px;border-radius:6px;border:1px solid var(--al);color:var(--al)}
+table{width:100%;border-collapse:collapse;font-size:16px}th{text-align:left;font-size:13px;color:var(--mu);font-weight:600;text-transform:uppercase;letter-spacing:.03em;padding:4px 6px 4px 0}
+td{padding:7px 6px 7px 0;border-top:1px solid var(--li)}td+td,th+th{text-align:right}
 </style></head><body>
-<header><h1>PCs agora</h1><p>Hoje: ${d.hoje.tarefas} tarefas · US$ ${Number(d.hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p></header>
-${caixa}
-${cli}
-${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
-${tm}
-${lt}
-${lg}
-${mel}
+<header><h1>PCs agora</h1><p>Hoje: ${hoje.tarefas} tarefas · US$ ${Number(hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p></header>
+${corpo}
 </body></html>`;
 }
