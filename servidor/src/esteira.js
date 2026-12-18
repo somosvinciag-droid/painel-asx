@@ -580,13 +580,21 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // (o aviso das 7 h já conta). GUARDA = false volta ao de antes. (2) Pergunta que veio do regime antigo (ganhou o
   // lembrete das 2 h e nunca o "último aviso") e passou das 24 h encerra já, mesmo de madrugada (o aviso de encerrada
   // sai na primeira volta acordado). ENCERRA_ANTIGA = false volta ao de antes (esperava as 7 h e mais 1 h).
-  GUARDA: true, GUARDA_DIA_MS: 24 * 3600e3, ENCERRA_ANTIGA: true, GUARDA_SO_PERGUNTA: true, SO_LEITURA_PERGUNTA: true };
+  GUARDA: true, GUARDA_DIA_MS: 24 * 3600e3, ENCERRA_ANTIGA: true, GUARDA_SO_PERGUNTA: true, SO_LEITURA_PERGUNTA: true,
+  // 33BQ: pergunta que fala de anúncio (orçamento, verba, lance, público, conjunto, criativo, Meta/Google Ads, pixel,
+  // catálogo...) junto de um verbo de mudança (subir, trocar, duplicar, ligar, publicar...) nunca encerra sozinha.
+  // GUARDA_ANUNCIO = false volta ao de antes.
+  GUARDA_ANUNCIO: true };
 // 32AY: pergunta que só ele fecha (ver VIGIA.GUARDA): dinheiro (temDinheiro) ou campanha/anúncio/publicação.
 const SO_ELE_FECHA = /\bpublic|\bcampanha|\banunci|impulsion/;
 // Rodada 13 (visto ao vivo: pergunta de 26 h sem dinheiro não fechava): no pedido, ignora o que vem depois de "não"
 // até o fim da frase (lista de proibições: "não mudar, enviar, publicar"); "gastar crédito" (do Claude) não é
 // dinheiro do cliente. GUARDA_SO_PERGUNTA = false volta a olhar pedido + pergunta.
 const CREDITO = /\bgast\w*\s+(\w+\s+){0,2}(credito|token)/g;
+// 33BQ: "Duplico o conjunto?", "Ligo o lance automático?", "Troco o criativo?" (mexe em gasto de cliente).
+const ANUNCIO_TERMO = /\b(orcament|verba|lances?\b|publico|conjunto|ad ?sets?\b|criativ|meta ads|gerenciador|business|google ads|campanha|anunci|impulsion|boost|pixel|catalogo)/;
+const MUDA_VERBO = /\b(sub(o|a|e|ir|imos)\b|aument|baix|diminu|reduz|troc|mud|alter|public|duplic|deslig|lig|paus|par(o|ar|e)\b|desativ|reativ|ativ|cri(o|a|e|ar|amos)\b|exclu|apag|remov|edit|ajust|coloc)/;
+const anuncioMuda = q => VIGIA.GUARDA_ANUNCIO !== false && ANUNCIO_TERMO.test(q) && MUDA_VERBO.test(q);
 export function naoEncerra(t) {
   if (VIGIA.GUARDA === false || !t) return false;
   if (VIGIA.GUARDA_SO_PERGUNTA === false) {
@@ -599,13 +607,14 @@ export function naoEncerra(t) {
   if (VIGIA.SO_LEITURA_PERGUNTA !== false && /\b(so|somente|apenas)\s+(de\s+)?(leitura|ler)\b/.test(bruto)) {
     const q = semAcento(t.resposta || '').replace(CREDITO, ' ');
     // Revisor BL: "Desativo o conjunto 2?", "Vi o boost ligado. Desligo?" (pausar/ativar/desligar algo de anúncio) segue guardada.
-    return temDinheiro(q) || SO_ELE_FECHA.test(q) || (/\b(paus|ativ|desativ|reativ|deslig|lig)\w*/.test(q) && /\b(conjunto|ad ?sets?|boost|impulsion|anunci|campanha)/.test(q));
+    return temDinheiro(q) || SO_ELE_FECHA.test(q) || anuncioMuda(q) || (/\b(paus|ativ|desativ|reativ|deslig|lig)\w*/.test(q) && /\b(conjunto|ad ?sets?|boost|impulsion|anunci|campanha)/.test(q));
   }
   // Revisor BH: R$ ou campanha/anúncio com ativ/gast em QUALQUER lugar do pedido (mesmo depois de "não") segue guardada.
   if (/r\$/.test(bruto) || (/\bcampanha|\banunci/.test(bruto) && /\bativ|\bgast/.test(bruto))) return true;
   const pedido = bruto.replace(/\bnao\b[^.\n]*/g, ' ');
-  const p = pedido + '\n' + semAcento(t.resposta || '').replace(CREDITO, ' ');
-  return temDinheiro(p) || SO_ELE_FECHA.test(p);
+  const q = semAcento(t.resposta || '').replace(CREDITO, ' ');
+  const p = pedido + '\n' + q;
+  return temDinheiro(p) || SO_ELE_FECHA.test(p) || anuncioMuda(q);
 }
 
 // 28Y (reclamação: tarefa 30-40 min na fila de um PC, ou o PC caiu, com o outro PC livre): o vigia oferece UM botão

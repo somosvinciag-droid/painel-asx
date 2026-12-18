@@ -5039,5 +5039,26 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BP interruptor na lista branca (padrão true)', M.INTERR_PADRAO['DISCO.SO_COM_CONTEXTO'] === true, M.INTERR_PADRAO['DISCO.SO_COM_CONTEXTO']);
   conf('33BP PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
 }
+{ // 33BQ (risco: pergunta de anúncio sem R$/campanha/ativ encerrava sozinha com 24 h e mexe em gasto de cliente)
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const ped = 'Olhar a conta da Meta da cliente e me dizer o que acha.';
+  const muda = ['Subo o orçamento do conjunto para 20?', 'Troco o público da Meta para SP e MG?', 'Publico o criativo novo no Google Ads?',
+    'Aumento a verba diária?', 'Duplico o conjunto vencedor?', 'Ligo o lance automático?'];
+  const solta = muda.filter(r => !E.naoEncerra({ texto: ped, resposta: r }));
+  conf('33BQ pergunta de mudança em anúncio segue guardada (6 exemplos)', !solta.length, solta);
+  const soltaL = muda.filter(r => !E.naoEncerra({ texto: 'Conta da cliente. SÓ LEITURA: não mudar nada.', resposta: r }));
+  conf('33BQ pedido só leitura: pergunta de mudança em anúncio segue guardada', !soltaL.length, soltaL);
+  const le = ['Exporto o relatório do conjunto em CSV ou PDF?', 'Leio os números do Gerenciador de ontem ou de hoje?',
+    'Mando o print dos resultados do pixel?', 'Comparo o CTR do criativo desta semana com a passada?'];
+  const presa = le.filter(r => E.naoEncerra({ texto: ped, resposta: r }));
+  conf('33BQ pergunta só de leitura sobre anúncio ainda fecha nas 24 h', !presa.length, presa);
+  conf('33BQ "não trocar o criativo" no pedido + pergunta neutra: fecha', !E.naoEncerra({ texto: 'Ver o relatório, não trocar o criativo.', resposta: 'Sigo? 1) Sim 2) Não' }), 0);
+  E.VIGIA.GUARDA_ANUNCIO = false;
+  const antes = ['Duplico o conjunto vencedor?', 'Ligo o lance automático?'].filter(r => E.naoEncerra({ texto: ped, resposta: r }));
+  conf('33BQ desligado (GUARDA_ANUNCIO = false): volta ao de antes (fecha)', !antes.length, antes);
+  E.VIGIA.GUARDA_ANUNCIO = true;
+  conf('33BQ PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
