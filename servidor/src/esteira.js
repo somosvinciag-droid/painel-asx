@@ -734,6 +734,7 @@ export async function vigiar(P, agora = Date.now()) {
 
   // 1e) 28Y (antes do 1d, para o aviso de PC cheio saber quem já ganhou o botão): botão "Mandar p/ outro PC" (um por tarefa; nunca muda de PC sem o toque dele).
   v.outro = v.outro || {};
+  const absorveu = new Set();   // Revisor AI: PCs cujo "parou de responder" já foi no aviso do botão nesta volta
   if (OUTRO_PC.ligado !== false && P.podeMudarPc && P.botaoOutroPc) {
     const naFila = new Set(lista.filter(t => t.estado === 'fila').map(t => t.id));
     const hO = horaBRnum(agora);
@@ -751,6 +752,7 @@ export async function vigiar(P, agora = Date.now()) {
         try { r = await P.botaoOutroPc(t, m, agora); } catch (e) { r = null; }
         if (!r) continue;
         v.outro[t.id] = agora;
+        if (m.absorver) absorveu.add(de);
         feito.outroPc = (feito.outroPc || []).concat(t.id);
       }
     }
@@ -790,6 +792,9 @@ export async function vigiar(P, agora = Date.now()) {
     if (!abertas || v.offline[pc.id] === visto) continue;
     v.offline[pc.id] = visto;
     feito.offline.push(pc.id);
+    // Revisor AI (vigia sem rodar uns minutos): o botão já saiu nesta volta com o seq do PC e diz "sem sinal"; o
+    // "parou de responder" depois dele (mesmo seq) apagaria o botão no celular.
+    if (absorveu.has(pc.id)) continue;
     avisos.push({ titulo: (pc.apelido || pc.nome) + ' parou de responder', opcoes: { pc: pc.id },
       texto: 'Sem sinal há ' + idade(agora - visto) + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. Se só o agente caiu, ele volta sozinho em 1 a 2 min.' });
   }
@@ -856,7 +861,9 @@ export async function vigiar(P, agora = Date.now()) {
         '\nResponda pelo Claude (é só dizer o número, ex.: P1).');
     }
     feito.bomDia = { prontas: prontas.length, erros: erros.length, gasto: gastoNoite.length, perguntas: perg.length, saiu: partes.length > 0 };
-    if (partes.length) avisos.push({ titulo: BOM_DIA.TITULO, opcoes: { prioridade: BOM_DIA.PRIORIDADE }, texto: partes.join('\n\n') });
+    // Revisor AI: pergunta com dinheiro em jogo não perde o destaque (prioridade 4, como o aviso das 7 h de antes).
+    const prio = perg.some(t => temDinheiro(t.texto + '\n' + (t.resposta || ''))) ? Math.max(4, BOM_DIA.PRIORIDADE) : BOM_DIA.PRIORIDADE;
+    if (partes.length) avisos.push({ titulo: BOM_DIA.TITULO, opcoes: { prioridade: prio }, texto: partes.join('\n\n') });
   }
 
   // 4) Resumo da noite (uma vez por dia, depois das 22 h).

@@ -2761,5 +2761,124 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     off = base;
   }
 }
+{ // 30AI (18/12) revisor AI dos commits 681ddff (botão substitui avisos), a6a040a (bom dia) e 4dcab35 (continuação)
+  const E = await import('../src/esteira.js');
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const ir = ms => { off += ms - Date.now(); };
+  const base = off;
+  const BD = /^Bom dia: o que rolou de noite$/;
+  async function cenaAI() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async function (texto, titulo, extra) { av.push({ texto, titulo, extra, h: E.horaBRnum(Date.now()) }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    return { P, av };
+  }
+  async function pergunta(P, texto, resposta) {
+    const q = await T(P, { texto, pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1);
+    await P.rota(req({ id: q.id, estado: 'pergunta', resposta }, K1), '/pc/resultado', U);
+    return q;
+  }
+  const gastoAlto = async P => {
+    const g = {}; const dia = d => new Date(Date.now() - 3 * 3600e3 - d * 86400e3).toISOString().slice(0, 10);
+    for (let d = 1; d <= 5; d++) g[dia(d)] = { total: { n: 5, custo: 4, tokens: 1 } };
+    g[dia(0)] = { total: { n: 9, custo: 9, tokens: 1 } };
+    await P.s.put('pcGasto', g);
+  };
+  { // 1) pergunta com dinheiro de madrugada: o bom dia não pode sair mais baixo que o aviso de antes (prioridade 4)
+    const { P, av } = await cenaAI();
+    ir(hora(2));
+    await pergunta(P, 'Suba a campanha nova do mel no Gerenciador de Anúncios', 'Aumento o orçamento para R$ 50 por dia? 1) Sim 2) Não');
+    ir(hora(7)); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    await P.vigiar();
+    const b = av.find(x => BD.test(x.titulo)) || {};
+    conf('30AI pergunta com dinheiro no bom dia: sai com prioridade 4 (não perde o destaque)', /R\$ 50/.test(b.texto || '') && b.extra && (b.extra.prioridade || 4) >= 4, av);
+    ir(hora(7) + 31 * 60e3); await poll(P, K1); await poll(P, K2); await P.vigiar();
+    conf('30AI e o reaviso de dinheiro continua (30 min depois)', av.some(x => x.titulo === 'Pergunta com dinheiro em jogo'), av.map(x => x.titulo));
+    off = base;
+  }
+  { // 1b) sem dinheiro: continua prioridade 3
+    const { P, av } = await cenaAI();
+    ir(hora(2));
+    await pergunta(P, 'Organizar as fotos de outubro', 'Qual pasta uso? 1) Fotos 2) Imagens');
+    ir(hora(7)); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    await P.vigiar();
+    const b = av.find(x => BD.test(x.titulo)) || {};
+    conf('30AI 3) nada de noite e pergunta aberta: sai o bom dia com a pergunta (prioridade 3)', av.length === 1 && /1 pergunta esperando você/.test(b.texto || '') && b.extra && b.extra.prioridade === 3, av);
+    off = base;
+  }
+  { // 2) o vigia não rodou entre 7:00 e 7:59: perguntas e gasto guardado saem depois (não somem)
+    const { P, av } = await cenaAI();
+    ir(hora(2));
+    await pergunta(P, 'Organizar as fotos de outubro', 'Qual pasta uso? 1) Fotos 2) Imagens');
+    ir(hora(3)); await gastoAlto(P);
+    await poll(P, K1); await poll(P, K2);
+    const v3 = await P.vigiar();
+    ir(hora(8) + 5 * 60e3); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    await P.vigiar();
+    conf('30AI sem a volta das 7 h: às 8 h sai o gasto guardado', v3.gastoGuardado && av.some(x => /^Gasto dos PCs alto/.test(x.titulo) && /Guardado da madrugada/.test(x.texto)), av.map(x => x.titulo));
+    conf('30AI sem a volta das 7 h: às 8 h sai a pergunta', av.some(x => /esperando você/.test(x.titulo) && /Qual pasta uso/.test(x.texto)), av.map(x => x.titulo));
+    off = base;
+  }
+  { // 5) o seq do PC no botão não apaga o aviso de pergunta/terminou de outra tarefa
+    const ORIG = 'https://painel-teste.exemplo.workers.dev';
+    const pl = (P, k, body = {}) => P.rota({ ...req(body, k), url: ORIG + '/pc/pedidos', method: 'POST' }, '/pc/pedidos', U);
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    const pcL = (await P.pcs()).find(p => p.apelido === L).id;
+    await pl(P, K1, { ids: [], livres: 5 }); await pl(P, K2, { ids: [], livres: 5 });
+    const q = await T(P, { texto: 'Organizar as fotos de outubro', pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    const f = await T(P, { texto: 'Copie a planilha de novembro', pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    await pl(P, K1, { ids: [], livres: 5 });
+    await P.rota(req({ id: q.id, estado: 'pergunta', resposta: 'Qual pasta uso? 1) Fotos 2) Imagens' }, K1), '/pc/resultado', U);
+    await P.rota(req({ id: f.id, estado: 'feita', resposta: 'Pronto.' }, K1), '/pc/resultado', U);
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false, cliente: 'nenhum' });
+    for (let m = 0; m < 6; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = av.filter(x => x.titulo === 'Mandar para o outro PC?');
+    const seqs = av.filter(x => x.opcoes && (x.opcoes.seq === 'pc-' + q.id || x.opcoes.seq === 'pc-' + f.id));
+    conf('30AI botão com seq do PC: não usa o seq da pergunta nem do "terminou" de outra tarefa', bt.length === 1 && bt[0].opcoes.seq === 'pc-agente-' + pcL &&
+      seqs.length >= 2 && !seqs.some(x => x.titulo === 'Mandar para o outro PC?'), av.map(x => [x.titulo, x.opcoes && x.opcoes.seq]));
+    off = base;
+  }
+  { // 5b) vigia sem rodar uns minutos (cron falhou): o "parou de responder" não pode apagar o botão no celular (mesmo seq)
+    const ORIG = 'https://painel-teste.exemplo.workers.dev';
+    const pl = (P, k, body = {}) => P.rota({ ...req(body, k), url: ORIG + '/pc/pedidos', method: 'POST' }, '/pc/pedidos', U);
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    const pcL = (await P.pcs()).find(p => p.apelido === L).id;
+    await pl(P, K1, { ids: [], livres: 5 }); await pl(P, K2, { ids: [], livres: 5 });
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false, cliente: 'nenhum' });
+    for (let m = 0; m < 6; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); }
+    await P.vigiar();
+    const doPc = av.filter(x => x.opcoes && x.opcoes.seq === 'pc-agente-' + pcL);
+    const ult = doPc.at(-1) || {};
+    conf('30AI cron falhou: no celular fica o aviso com o botão (o "parou de responder" não o apaga)', ult.titulo === 'Mandar para o outro PC?' && ult.opcoes.actions && /sem sinal/.test(ult.texto), doPc.map(x => x.titulo));
+    off = base;
+  }
+  { // 4) fim repetido ignorado não engole um fim legítimo diferente
+    const P = await setup();
+    const S = 'sessao-ai-30-0001';
+    const G1 = { custo_usd: 0.5, rodadas: 8, entrada: 700, saida: 200, modelo: 'sonnet' };
+    const a = await T(P, { texto: 'Confira os arquivos da pasta Z', pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1); await and(P, K1, a.id);
+    const r1 = await P.rota(req({ id: a.id, estado: 'pergunta', resposta: 'Qual pasta? 1) A 2) B', sessao: S, gasto: G1 }, K1), '/pc/resultado', U);
+    await F(P, 'responder_tarefa_pc', { id: a.id, resposta: '1' });
+    await poll(P, K1); await and(P, K1, a.id);
+    const r2 = await P.rota(req({ id: a.id, estado: 'feita', resposta: 'Pronto: pasta A conferida.', sessao: S, gasto: G1 }, K1), '/pc/resultado', U);
+    conf('30AI mesmo gasto por coincidência, resultado diferente: não é ignorado', !r1.o.ignorado && !r2.o.ignorado && (await ver(P, a.id)).estado === 'feita', [r1.o, r2.o]);
+    const b = await T(P, { texto: 'Confira os arquivos da pasta Y', pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1); await and(P, K1, b.id);
+    await P.rota(req({ id: b.id, estado: 'pergunta', resposta: 'Qual pasta? 1) A 2) B', sessao: S, gasto: G1 }, K1), '/pc/resultado', U);
+    await F(P, 'responder_tarefa_pc', { id: b.id, resposta: '1' });
+    await poll(P, K1); await and(P, K1, b.id);
+    const r3 = await P.rota(req({ id: b.id, estado: 'pergunta', resposta: 'Qual pasta? 1) A 2) B', sessao: S, gasto: { ...G1, saida: 201 } }, K1), '/pc/resultado', U);
+    conf('30AI mesma pergunta com gasto diferente (rodada nova): não é ignorada', !r3.o.ignorado && (await ver(P, b.id)).estado === 'pergunta', r3.o);
+  }
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
