@@ -2293,5 +2293,149 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { PC_INSTRUCOES } = await import('../src/pc.js');
   conf('28AA PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
+{ // 28Y (18/12) botão "Mandar p/ outro PC" no aviso: tarefa parada na fila (PC fora do ar 5 min, ou esperando a tela/vaga 15 min)
+  // com o outro PC livre ganha UM botão; só o toque muda de PC (mesmo caminho de pc_confirmado).
+  const E = await import('../src/esteira.js');
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const pl = (P, k, body = {}) => P.rota({ ...req(body, k), url: ORIG + '/pc/pedidos', method: 'POST' }, '/pc/pedidos', U);
+  const toque = (P, url) => P.rota({ url, method: 'POST', headers: { get: () => '' }, json: async () => ({}) }, '/pc/toque', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const botoes = (av, id) => av.filter(x => x.titulo === 'Mandar para o outro PC?' && x.opcoes && x.opcoes.seq === 'pc-' + id);
+  async function novoY() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    const pcL = (await P.pcs()).find(p => p.apelido === L).id, pcG = (await P.pcs()).find(p => p.apelido === G).id;
+    return { P, av, pcL, pcG };
+  }
+  const base = off;
+  // 1) espera a vez na tela 15 min com o outro PC livre → 1 botão; toque move; PC antigo não pega; token 2x não move de novo
+  { const { P, av, pcL, pcG } = await novoY();
+    await F(P, 'ficha_cliente', { cliente: 'Herbomel', texto: 'Mel de teste.' });
+    const a = await T(P, { texto: 'Abra o painel e confira os números do dia', pc: L, tela: true, cliente: 'nenhum' });
+    await pl(P, K1, { ids: [], livres: 3 }); await and(P, K1, a.id);
+    const b = await T(P, { texto: 'Abra o site loja-teste.com.br da Herbomel e confira o carrinho', pc: L, tela: true, peso: 'forte', cliente: 'Herbomel' });
+    conf('28Y B espera a tela do PC do Leonardo', !!b.esperando_tela && !b.erro, b);
+    for (let m = 0; m < 14; m++) { off += 60e3; await pl(P, K1, { ids: [a.id], livres: 3 }); await and(P, K1, a.id); await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    conf('28Y antes de 15 min: sem botão', botoes(av, b.id).length === 0, av.map(x => x.titulo));
+    for (let m = 0; m < 3; m++) { off += 60e3; await pl(P, K1, { ids: [a.id], livres: 3 }); await and(P, K1, a.id); await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = botoes(av, b.id);
+    const acts = bt.length ? bt[0].opcoes.actions : [];
+    conf('28Y 15 min na fila da tela + outro PC livre: UM aviso com o botão http "Mandar p/ outro PC"', bt.length === 1 && acts.length === 1 && acts[0].label === 'Mandar p/ outro PC' && acts[0].method === 'POST' &&
+      new RegExp('^' + ORIG + '/pc/toque\\?t=[0-9a-f]{32}$').test(acts[0].url) && /esperando a vez na tela do PC do Leonardo/.test(bt[0].texto) && /O PC Gabriela está livre/.test(bt[0].texto) && /nada muda de PC/.test(bt[0].texto), bt);
+    for (let m = 0; m < 5; m++) { off += 60e3; await P.vigiar(); }
+    conf('28Y não repete o aviso nem o botão', botoes(av, b.id).length === 1, botoes(av, b.id).length);
+    conf('28Y sem o toque: nada muda de PC', (await tarefa(P, b.id)).pc === pcL && (await tarefa(P, b.id)).aguardando);
+    let r = await toque(P, acts[0].url);
+    const tb = await tarefa(P, b.id);
+    conf('28Y toque: muda para o PC Gabriela, mantém cliente e peso', r.status === 200 && (await r.text()) === 'Mandada para o PC Gabriela.' && tb.pc === pcG && tb.movidaDe === pcL && tb.cliente === 'Herbomel' && tb.peso === 'forte' && !tb.aguardando, tb);
+    const itG = ((await pl(P, K2, { ids: [], livres: 5 })).o.tarefas || []).find(x => x.id === b.id);
+    conf('28Y o PC Gabriela recebe a tarefa nova (mesmo id, peso, ficha)', itG && itG.tipo === 'nova' && itG.peso === 'forte' && /Mel de teste/.test(itG.texto), itG);
+    conf('28Y avisa curto que mudou', av.some(x => x.titulo === 'Tarefa mudou de PC' && /^Mudou para o PC Gabriela: /.test(x.texto) && x.opcoes && x.opcoes.seq === 'pc-' + b.id), av.at(-1));
+    await res(P, K1, a.id);
+    const p1 = ids(await pl(P, K1, { ids: [], livres: 3 }));
+    conf('28Y o PC antigo não pega mais (nem quando a tela dele fica livre)', p1.every(x => !x.includes(b.id)), p1);
+    const an = await and(P, K1, b.id);
+    conf('28Y andamento do PC antigo para essa tarefa: manda parar', an.o && an.o.cancelar === true, an);
+    r = await toque(P, acts[0].url);
+    const p2 = ids(await pl(P, K2, { ids: [b.id], livres: 5 }));
+    conf('28Y token usado 2 vezes: não move de novo', /já foi usada ou venceu/.test(await r.text()) && (await tarefa(P, b.id)).pc === pcG && p2.every(x => !x.includes(b.id)), p2);
+    for (let m = 0; m < 20; m++) { off += 60e3; await P.vigiar(); }
+    conf('28Y tarefa que já mudou uma vez não ganha botão de novo', botoes(av, b.id).length === 1);
+    off = base;
+  }
+  // 2) PC fora do ar 5 min com a tarefa na fila → botão; toque move; o PC volta e não recebe
+  { const { P, av, pcL, pcG } = await novoY();
+    await pl(P, K2, { ids: [], livres: 5 });
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    for (let m = 0; m < 4; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    conf('28Y PC fora do ar há 4 min: ainda sem botão', botoes(av, a.id).length === 0);
+    for (let m = 0; m < 2; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = botoes(av, a.id);
+    conf('28Y PC fora do ar há 5 min + outro PC livre: botão', bt.length === 1 && /o PC do Leonardo está fora do ar/.test(bt[0].texto), av.map(x => x.titulo));
+    const r = await toque(P, bt[0].opcoes.actions[0].url);
+    const itG = ((await pl(P, K2, { ids: [], livres: 5 })).o.tarefas || []).find(x => x.id === a.id);
+    conf('28Y toque: o PC Gabriela recebe', (await r.text()) === 'Mandada para o PC Gabriela.' && itG && itG.tipo === 'nova', itG);
+    const p1 = ids(await pl(P, K1, { ids: [], livres: 3 }));
+    conf('28Y o PC do Leonardo volta e não recebe a tarefa (nem cancelar: nunca tinha recebido)', p1.every(x => !x.includes(a.id)), p1);
+    off = base;
+  }
+  // 3) esperando vaga no PC cheio 15 min → botão; toque: o PC antigo recebe "cancelar"
+  { const { P, av, pcL, pcG } = await novoY();
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta Y', pc: L, tela: false });
+    await pl(P, K1, { ids: [], rodando: 10, livres: 0 });
+    for (let m = 0; m < 16; m++) { off += 60e3; await pl(P, K1, { ids: [a.id], rodando: 10, livres: 0 }); await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = botoes(av, a.id);
+    conf('28Y PC cheio 15 min com a tarefa esperando vaga: botão', bt.length === 1 && /está sem vaga/.test(bt[0].texto), av.map(x => x.titulo));
+    await toque(P, bt[0].opcoes.actions[0].url);
+    const p1 = ids(await pl(P, K1, { ids: [a.id], rodando: 10, livres: 0 }));
+    const p2 = ids(await pl(P, K2, { ids: [], livres: 5 }));
+    conf('28Y toque: PC antigo recebe cancelar, o novo recebe a tarefa', p1.includes('cancelar:' + a.id) && p2.includes('nova:' + a.id) && (await tarefa(P, a.id)).estado === 'fila', { p1, p2 });
+    off = base;
+  }
+  // 4) quando NÃO aparece: madrugada, editor, login preso ao PC atual, ficha que prende, deslogado no outro, sem outro PC livre, desligado
+  const parado = async (P, av, a, k2 = { ids: [], livres: 5 }) => {
+    for (let m = 0; m < 20; m++) { off += 60e3; if (k2) await pl(P, K2, k2); await P.vigiar(); }
+    return botoes(av, a.id).length;
+  };
+  { const { P, av } = await novoY();
+    while (E.horaBRnum(Date.now()) !== 1) off += 3600e3;
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    conf('28Y de madrugada (1 h): sem botão', (await parado(P, av, a)) === 0);
+    off = base;
+  }
+  { const { P, av } = await novoY();
+    const a = await T(P, { texto: 'Edite o vídeo do mel', pc: L, onde: 'editor' });
+    conf('28Y tarefa do editor: sem botão', (await parado(P, av, a)) === 0);
+    off = base;
+  }
+  { const { P, av } = await novoY();
+    const a = await T(P, { texto: 'Confira a campanha no Meta da Labevic', pc: L, tela: true });
+    conf('28Y login que fica só no PC atual (mapa): sem botão', !a.erro && (await parado(P, av, a)) === 0, a);
+    off = base;
+  }
+  { const { P, av } = await novoY();
+    await F(P, 'ficha_cliente', { cliente: 'Cliente Teste', texto: 'Contas: navegador K no PC do Leonardo.' });
+    const a = await T(P, { texto: 'Organize as fotos da pasta do Cliente Teste', pc: L, tela: false, cliente: 'Cliente Teste' });
+    conf('28Y cliente cuja ficha prende a um PC: sem botão', !a.erro && (await parado(P, av, a)) === 0, a);
+    off = base;
+  }
+  { const { P, av, pcG } = await novoY();
+    await P.s.put('pcLogins', { [pcG + '|site:loja-teste.com.br']: { estado: 'deslogado', quando: Date.now(), id: 'x' } });
+    const a = await T(P, { texto: 'Abra o site loja-teste.com.br e confira os pedidos', pc: L, tela: true });
+    conf('28Y login deslogado no outro PC: sem botão', !a.erro && (await parado(P, av, a)) === 0, a);
+    off = base;
+  }
+  { const { P, av } = await novoY();
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    const n1 = await parado(P, av, a, { ids: [], rodando: 10, livres: 0 });
+    off = base;
+    const y2 = await novoY();
+    await pl(y2.P, K2, { ids: [], livres: 5 });   // o outro PC deu sinal uma vez e depois caiu
+    const b = await T(y2.P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    const n2 = await parado(y2.P, y2.av, b, null);
+    conf('28Y sem outro PC livre (cheio ou fora do ar): sem botão', n1 === 0 && n2 === 0, { n1, n2 });
+    off = base;
+  }
+  { const { P, av } = await novoY();
+    E.OUTRO_PC.ligado = false;
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    conf('28Y OUTRO_PC.ligado = false: sem botão', (await parado(P, av, a)) === 0);
+    E.OUTRO_PC.ligado = true;
+    off = base;
+  }
+  // 5) toque depois que a tarefa começou: não move
+  { const { P, av, pcL } = await novoY();
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta Z', pc: L, tela: false });
+    for (let m = 0; m < 6; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = botoes(av, a.id);
+    await pl(P, K1, { ids: [] }); await and(P, K1, a.id);
+    const r = await toque(P, bt[0].opcoes.actions[0].url);
+    conf('28Y tarefa já rodando: o toque não move', /Não mudei/.test(await r.text()) && (await tarefa(P, a.id)).pc === pcL && (await tarefa(P, a.id)).estado === 'rodando');
+    off = base;
+  }
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  conf('28Y PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

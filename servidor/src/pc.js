@@ -59,7 +59,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -121,6 +121,21 @@ function resumoCurto(x) {
 async function hashToque(token) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pc-toque:' + token));
   return Array.from(new Uint8Array(d), x => x.toString(16).padStart(2, '0')).join('');
+}
+
+// 28Y: a ficha prende o cliente a um PC quando tem o campo pc ou o texto cita um PC ("PC Gabriela", "PC do Leonardo",
+// ou o nome do Windows com número). Na dúvida, prende (sem botão de mudar de PC).
+function fichaPrendePc(f, pcs) {
+  if (!f) return true;
+  if (f.pc) return true;
+  const txt = semAcento(f.texto || '');
+  const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return pcs.some(p => {
+    const nome = semAcento(p.nome);
+    if (/\d/.test(nome) && nome.length >= 4 && txt.includes(nome)) return true;
+    const ws = (semAcento(p.apelido) + ' ' + nome).split(/\s+/).filter(w => w.length >= 4 && !['computador', 'notebook'].includes(w));
+    return ws.some(w => new RegExp('\\bpc (do |da |de )?' + esc(w) + '\\b').test(txt));
+  });
 }
 
 export class ParteDoPC {
@@ -357,6 +372,7 @@ export class ParteDoPC {
     const x = (await this.toques())[h];
     if (!x) return texto(TOQUE_USADO);
     await this.apagarToques(x.id);   // uma vez só: some este e os outros botões da mesma pergunta antes de responder
+    if (x.tipo === 'mover') return texto(await this.toqueMover(x));   // 28Y: botão "Mandar p/ outro PC"
     const lista = await this.tarefas();
     const t = lista.find(y => y.id === x.id);
     // A pergunta tem que ser a mesma do aviso (outra pergunta mais nova na mesma tarefa não aceita o botão velho).
@@ -365,6 +381,110 @@ export class ParteDoPC {
     await this.continuarComResposta(t, lista, x.opcao);
     try { await this.avisar('Respondido: ' + x.opcao, x.titulo, { tarefa: t.id }); } catch (e) { /* sem aviso */ }
     return texto('Respondido: ' + x.opcao);
+  }
+
+  // ---------------------------------------------------------------- 28Y: mandar para o outro PC (só com o toque dele)
+
+  // Para onde a tarefa poderia ir agora, ou null. Só tarefa na fila que nunca começou (sem sessão), fora do editor,
+  // que nunca mudou de PC, parada por PC fora do ar (FORA_MS) ou esperando a tela/vaga (ESPERA_MS). O outro PC tem que
+  // estar ligado, com vaga e (tarefa de tela) com a tela livre; o mapa de logins não pode prender a tarefa ao PC atual,
+  // o login não pode estar deslogado lá e a ficha do cliente não pode citar um PC.
+  async podeMudarPc(t, lista, agora = Date.now()) {
+    if (OUTRO_PC.ligado === false || !TOQUE || !t || t.estado !== 'fila' || t.comecou || t.sessao || t.continuar || t.movidaDe ||
+      t.pasta === 'editor' || t.pausada || t.cancelou || t.ceder) return null;
+    const de = t.pc || 'pc1';
+    const pcs = await this.pcs();
+    if (pcs.length < 2) return null;
+    const visto = (await this.s.get('pcVisto:' + de)) || 0;
+    let motivo = null;
+    if (agora - visto >= OUTRO_PC.FORA_MS && agora - Math.max(visto, t.criado || 0) >= OUTRO_PC.FORA_MS) motivo = 'fora';
+    else if (t.aguardando && agora - (t.paradoDesde || t.criado || agora) >= OUTRO_PC.ESPERA_MS) motivo = 'tela';
+    else if (esperandoVaga(t) && pcCheio(await this.s.get('pcInfo:' + de), agora) && agora - t.entregue >= OUTRO_PC.ESPERA_MS) motivo = 'vaga';
+    if (!motivo) return null;
+    if (t.cliente && fichaPrendePc(acharFicha(await fichas(this.s), t.cliente), pcs)) return null;
+    const chave = this.chaveLogin(t);
+    const logins = chave ? await this.logins() : {};
+    for (const p of pcs) {
+      if (p.id === de) continue;
+      if (agora - ((await this.s.get('pcVisto:' + p.id)) || 0) >= VIGIA.OFFLINE_MS) continue;
+      const info = await this.s.get('pcInfo:' + p.id);
+      if (info && typeof info.livres === 'number' && info.livres <= 0) continue;
+      if (this.usaTela(t) && ((await this.telaDe(p.id, lista)) || lista.some(x => (x.pc || 'pc1') === p.id && x.aguardando && x.estado === 'fila'))) continue;
+      if (conferirMapa(t.texto, p, pcs)) continue;   // o login fica no PC atual (ou o mapa não sabe)
+      const l = chave && logins[p.id + '|' + chave];
+      if (l && l.estado === 'deslogado' && agora - l.quando < LOGINS_DESLOGADO_MS) continue;
+      return { pc: p, motivo };
+    }
+    return null;
+  }
+
+  // O aviso com o botão (seq da tarefa: troca o aviso anterior dela). Sem a URL pública conhecida, sem aviso.
+  async botaoOutroPc(t, m, agora = Date.now()) {
+    const origem = await this.s.get('pcOrigem');
+    if (!origem) return null;
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+    const h = await hashToque(token);
+    const titulo = 'Mandar para o outro PC?';
+    const lista = await this.toques();
+    lista[h] = { id: t.id, tipo: 'mover', de: t.pc || 'pc1', para: m.pc.id, criado: Date.now(), titulo };
+    await this.s.put('pcToques', lista);
+    const pcs = await this.pcs();
+    const nomeDe = (p => p ? p.apelido || p.nome : t.pc)(pcs.find(p => p.id === (t.pc || 'pc1')));
+    const nomePara = m.pc.apelido || m.pc.nome;
+    const porque = m.motivo === 'fora' ? 'o ' + nomeDe + ' está fora do ar' : m.motivo === 'tela' ? 'esperando a vez na tela do ' + nomeDe : 'o ' + nomeDe + ' está sem vaga';
+    const texto = '"' + curto(t.texto, 60) + '" está na fila há ' + idade(agora - (t.criado || agora)) + ': ' + porque + '. O ' + nomePara + ' está livre.' +
+      '\nToque em "' + OUTRO_PC.ROTULO + '" para rodar lá. Sem o toque, nada muda de PC.';
+    let r = null;
+    try {
+      r = await this.avisar(texto, titulo, { tarefa: t.id, actions: [{ action: 'http', label: OUTRO_PC.ROTULO, url: origem + '/pc/toque?t=' + token, method: 'POST', body: '', clear: true }] });
+    } catch (e) { r = null; }
+    if (!r || r.repetido) { const l = await this.toques(); delete l[h]; await this.s.put('pcToques', l); return null; }
+    return r;
+  }
+
+  // O toque: confere de novo e muda a tarefa de PC (uma vez). Devolve o texto que o ntfy mostra.
+  async toqueMover(x) {
+    if (OUTRO_PC.ligado === false) return TOQUE_USADO;
+    const lista = await this.tarefas();
+    const t = lista.find(y => y.id === x.id);
+    if (!t || (t.pc || 'pc1') !== x.de || t.estado !== 'fila' || t.comecou || t.sessao || t.continuar || t.movidaDe || t.pasta === 'editor') {
+      return 'Não mudei: a tarefa já começou, acabou ou mudou. Veja pelo Claude.';
+    }
+    const para = (await this.pcs()).find(p => p.id === x.para);
+    if (!para) return 'Não mudei: o outro PC não está mais ligado. Veja pelo Claude.';
+    const esperando = await this.moverTarefa(t, lista, para);
+    const nome = para.apelido || para.nome;
+    try { await this.avisar('Mudou para o ' + nome + ': "' + curto(t.texto, 60) + '". ' + (esperando ? 'Começa quando a tela de lá ficar livre.' : 'Começa lá agora.'), 'Tarefa mudou de PC', { tarefa: t.id }); } catch (e) { /* sem aviso */ }
+    return 'Mandada para o ' + nome + '.';
+  }
+
+  // Muda de PC como se ele tivesse mandado de novo com pc_confirmado: mesmo id, cliente, peso, tipo, ficha. O PC
+  // antigo perde a tarefa (sai da fila de entrega; se já tinha recebido, leva "cancelar"; o andamento dele é recusado).
+  // Devolve true se ela ficou esperando a tela do PC novo.
+  async moverTarefa(t, lista, para) {
+    const agora = Date.now();
+    const velho = t.pc || 'pc1';
+    const k = 'pcFila:' + velho;
+    const fila = ((await this.s.get(k)) || []).filter(y => y.id !== t.id);
+    if (t.entregue) fila.push({ tipo: 'cancelar', id: t.id, criado: agora });
+    await this.s.put(k, fila.slice(-20));
+    if (t.paradoDesde) { t.paradoMs = (t.paradoMs || 0) + agora - t.paradoDesde; delete t.paradoDesde; }
+    delete t.entregue; delete t.reentregas; delete t.aguardando; delete t.item; delete t.vivo;
+    t.pc = para.id; t.movidaDe = velho; t.pc_confirmado = true;
+    if (t.extra) t.extra = t.extra.replace(LINHA_DESLOGADO, '');   // a linha falava do login do PC antigo
+    if (t.chaveReceita) {   // receitas são por PC
+      delete t.receita; delete t.receitaUsada;
+      const usar = await this.receitasPara(para.id, t.chaveReceita, t.cliente);
+      if (usar.length) { t.receita = textoReceitas(usar); t.receitaUsada = { chave: t.chaveReceita, n: usar.length, de: usar.map(y => y.quando) }; }
+    }
+    t.progresso = (t.progresso || []).concat('O Leonardo mandou para o ' + (para.apelido || para.nome) + ' pelo botão do aviso.').slice(-PC_MAX_LINHAS);
+    t.atualizado = agora;
+    const dono = this.usaTela(t) ? await this.telaDe(para.id, lista.filter(y => y !== t)) : null;
+    if (dono) { t.aguardando = true; t.paradoDesde = agora; }
+    await this.gravarTarefas(lista);
+    if (!dono) await this.entregar(para.id, this.itemNova(t));
+    try { await this.liberarTela(velho); } catch (e) { /* segue */ }
+    return !!dono;
   }
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
@@ -748,6 +868,8 @@ export class ParteDoPC {
     const id = String(c.id || '');
     const lista = await this.tarefas();
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
+    // 28Y: tarefa que mudou para outro PC pelo botão: o PC antigo, se começou mesmo assim, para.
+    if (!t && lista.some(x => x.id === id && x.movidaDe === pc.id)) return json({ ok: true, cancelar: true });
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
     if (typeof c.sessao === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(c.sessao)) t.sessao = c.sessao;   // 18/12: se o agente mandar
     if (t.estado === 'cancelada' || ((t.pausada || t.ceder || t.empurrar) && t.estado === 'rodando')) {

@@ -419,6 +419,13 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // a qualquer hora. MADRUGADA_QUIETA = false volta ao de antes.
   MADRUGADA_QUIETA: true };
 
+// 28Y (reclamação: tarefa 30-40 min na fila de um PC, ou o PC caiu, com o outro PC livre): o vigia oferece UM botão
+// "Mandar p/ outro PC" no aviso do celular quando (a) o PC da tarefa está fora do ar há FORA_MS com ela na fila, ou
+// (b) ela espera a vez na tela (ou vaga no PC cheio) há ESPERA_MS, e o outro PC está ligado e livre e o mapa de logins,
+// a saúde dos logins e a ficha do cliente não prendem a tarefa ao PC atual. Só de 7 h às 23 h. Só o toque dele muda o
+// PC (mesmo caminho de pc_confirmado); tarefa já começada e editor nunca. Desligar: OUTRO_PC.ligado = false.
+export const OUTRO_PC = { ligado: true, FORA_MS: 5 * 60e3, ESPERA_MS: 15 * 60e3, ROTULO: 'Mandar p/ outro PC' };
+
 // 25T: entregue ao PC e ainda não começou (esperando vaga no agente). Fila da tela (aguardando) não entra.
 export function esperandoVaga(t) { return t.estado === 'fila' && !!t.entregue && !t.comecou && !t.aguardando; }
 // As que esperam vaga num PC, da mais velha para a mais nova.
@@ -708,6 +715,27 @@ export async function vigiar(P, agora = Date.now()) {
     avisos.push({ titulo: nome(id) + ' cheio', opcoes: { seq: 'cheio-' + id },
       texto: nome(id) + ' cheio: ' + rod + ' rodando, ' + c.fila.length + ' esperando (a mais velha há ' + idade(agora - velha) + ').' +
         (outros.length ? '\n' + outros.join(' · ') + ' (só para saber: nenhuma tarefa muda de PC sozinha).' : '') });
+  }
+
+  // 1e) 28Y: botão "Mandar p/ outro PC" (um por tarefa; nunca muda de PC sem o toque dele).
+  v.outro = v.outro || {};
+  if (OUTRO_PC.ligado !== false && P.podeMudarPc && P.botaoOutroPc) {
+    const naFila = new Set(lista.filter(t => t.estado === 'fila').map(t => t.id));
+    const hO = horaBRnum(agora);
+    if (hO >= VIGIA.PERG_MANHA && hO < VIGIA.PERG_NOITE) {
+      for (const t of lista) {
+        if (!naFila.has(t.id) || v.outro[t.id]) continue;
+        let m = null;
+        try { m = await P.podeMudarPc(t, lista, agora); } catch (e) { m = null; }
+        if (!m) continue;
+        let r = null;
+        try { r = await P.botaoOutroPc(t, m, agora); } catch (e) { r = null; }
+        if (!r) continue;
+        v.outro[t.id] = agora;
+        feito.outroPc = (feito.outroPc || []).concat(t.id);
+      }
+    }
+    for (const id of Object.keys(v.outro)) if (!naFila.has(id)) delete v.outro[id];
   }
 
   // 2) PC que caiu com tarefa esperando por ele.
