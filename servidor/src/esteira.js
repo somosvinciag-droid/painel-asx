@@ -151,6 +151,32 @@ export function temDinheiro(texto) {
   return /r\$|\bgast|orcament|verba|cobranc|pagament|\bativ\w*[^.\n]{0,30}(campanha|anuncio|conjunto)|(campanha|anuncio|conjunto)\w*[^.\n]{0,30}(ativ|ligad|rodando|no ar|gastando)/.test(t);
 }
 
+// 18/12 (reclamação "?" no celular): o aviso traz a PRÓPRIA pergunta, limpa (sem markdown), e as opções à parte.
+// Opções em linhas ("1) ...", "1. ...") ou na mesma linha ("... 1) Sim 2) Não"); só vale sequência 1, 2, 3…
+export function lerPergunta(texto, n = 200) {
+  const limpo = x => String(x || '').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim();
+  const bruto = String(texto || '');
+  const seq = l => l.length >= 2 && l.every((o, i) => o.n === i + 1);
+  let opcoes = [], corpo = bruto;
+  const linhas = bruto.split('\n');
+  const emLinha = [];
+  linhas.forEach((l, i) => { const m = l.match(/^\s*[-*•]?\s*\(?(\d{1,2})[).]\s+(\S.*)$/); if (m) emLinha.push({ n: +m[1], txt: m[2], i }); });
+  if (seq(emLinha)) {
+    opcoes = emLinha;
+    corpo = linhas.filter((l, i) => !emLinha.some(o => o.i === i)).join('\n');
+  } else {
+    const plano = limpo(bruto);
+    const achou = [...plano.matchAll(/(?:^|\s)(\d{1,2})\)\s+(.+?)(?=\s\d{1,2}\)\s|$)/g)].map(m => ({ n: +m[1], txt: m[2], at: m.index }));
+    const ini = achou.findIndex(o => o.n === 1);
+    const lista = ini >= 0 ? achou.slice(ini) : [];
+    if (seq(lista)) { opcoes = lista; corpo = plano.slice(0, lista[0].at); }
+  }
+  return {
+    pergunta: curto(limpo(corpo) || limpo(bruto), n),
+    opcoes: opcoes.slice(0, 6).map(o => o.n + ') ' + curto(limpo(o.txt), 60))
+  };
+}
+
 export async function vigiar(P, agora = Date.now()) {
   const s = P.s;
   const v = (await s.get('pcVigia')) || { perg: {}, offline: {} };
@@ -193,16 +219,17 @@ export async function vigiar(P, agora = Date.now()) {
     }
   }
   for (const id of Object.keys(v.perg)) if (!vivas.has(id)) delete v.perg[id];
-  const linhaPerg = t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')';
+  // 18/12: o lembrete mostra o número da pergunta (P2), o mesmo do primeiro aviso e do perguntas_pc.
+  const linhaPerg = t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')';
   if (novas15.length || novas2h.length) {
     const todas = novas2h.concat(novas15);
     avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você',
-      texto: todas.map(linhaPerg).join('\n') + '\nResponda pelo Claude (é só dizer o id).' });
+      texto: todas.map(linhaPerg).join('\n') + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.avisadas = todas.map(t => t.id);
   }
   if (dinheiro.length) {
     avisos.push({ titulo: 'Pergunta com dinheiro em jogo',
-      texto: dinheiro.map(linhaPerg).join('\n') + '\nPode ter campanha gastando enquanto espera. Responda pelo Claude (é só dizer o id).' });
+      texto: dinheiro.map(linhaPerg).join('\n') + '\nPode ter campanha gastando enquanto espera. Responda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.dinheiro = dinheiro.map(t => t.id);
   }
   if (feito.encerradas.length) {
@@ -293,7 +320,8 @@ export async function vigiar(P, agora = Date.now()) {
 
   v.rodou = agora;
   await s.put('pcVigia', v);
-  for (const a of avisos) { try { await P.c.avisarCelular(a.texto, a.titulo); } catch (e) { /* segue */ } }
+  // 18/12: passa pelo anti-duplicado do ParteDoPC (mesmo título + texto não sai 2 vezes em 10 min).
+  for (const a of avisos) { try { await P.avisar(a.texto, a.titulo); } catch (e) { /* segue */ } }
   feito.avisos = avisos.length;
   return feito;
 }
@@ -354,7 +382,7 @@ export function painelHtml(d) {
   const caixa = (e.perguntas.length || e.travadas.length) ? `
   <section class="pc caixa">
     <h2>Esperando você (${e.perguntas.length + e.travadas.length})</h2>
-    ${e.perguntas.length ? '<ul>' + e.perguntas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.esperando_ha) + '</span><br><span class="perg">' + esc(String(x.pergunta).slice(0, 220)) + '</span></li>').join('') + '</ul>' : ''}
+    ${e.perguntas.length ? '<ul>' + e.perguntas.map(x => '<li>' + (x.numero ? '<b>' + esc(x.numero) + '</b> ' : '') + '<span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.esperando_ha) + '</span><br><span class="perg">' + esc(String(x.pergunta).slice(0, 220)) + '</span></li>').join('') + '</ul>' : ''}
     ${e.travadas.length ? '<h3 class="alerta">Sem passo novo</h3><ul>' + e.travadas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.sem_passo_novo_ha) + '</span></li>').join('') + '</ul>' : ''}
   </section>` : '';
   const cli = (d.clientes || []).length ? `

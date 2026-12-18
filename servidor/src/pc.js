@@ -35,10 +35,11 @@ const ABERTAS = ['fila', 'rodando', 'pergunta'];
 const PC_ESPERA_VER_MS = 45 * 1000;        // ver_tarefa_pc segura até 45 s esperando o fim (menos conferidas)
 const PC_REAPROVEITAR_MS = 12 * 60 * 60 * 1000;
 const PESOS = ['leve', 'normal', 'forte'];
+const PC_AVISO_REPETIDO_MS = 10 * 60 * 1000;   // 18/12: mesmo aviso (título + texto) não sai 2 vezes em 10 min
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA } from './esteira.js';
+import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, REGRAS_TELA, temDinheiro, lerPergunta } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -57,6 +58,12 @@ export function desistiu(resposta) { const r = semAcento(resposta); return DESIS
 const TEXTO_INSISTIR = 'Antes de dizer que não dá: tente mais 2 caminhos DIFERENTES dos que já tentou (ex.: outro menu, a busca, outra pasta, ' +
   'outro perfil do navegador já logado, outro jeito de chegar no mesmo lugar). Não faça nada que precise de senha, código, pagamento ou aceitar ' +
   'termos: isso é do Leonardo. Se ainda assim não der, termine listando os 3 caminhos que tentou e o que precisa do Leonardo. Seja direto.';
+// 18/12: chave curta do anti-duplicado (dois hashes de 32 bits; não precisa ser criptográfico).
+function resumoCurto(x) {
+  let a = 0x811c9dc5, b = 0x9747b28c;
+  for (let i = 0; i < x.length; i++) { const c = x.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822507) + (b >>> 13); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
 
 export class ParteDoPC {
   constructor(central) {
@@ -144,11 +151,37 @@ export class ParteDoPC {
 
   // Guarda as últimas tarefas; as que ainda estão abertas nunca saem da lista (mesmo com mais de 60).
   async gravarTarefas(lista) {
+    this.numerar(lista);
     if (lista.length > PC_MAX_TAREFAS) {
       const corte = lista.length - PC_MAX_TAREFAS;
       lista = lista.filter((t, i) => i >= corte || ABERTAS.includes(t.estado));
     }
     await this.s.put('pcTarefas', lista);
+  }
+
+  // 18/12 (o "pode mandar" dele foi para a pergunta errada): cada pergunta aberta tem um número curto e estável
+  // (P1, P2…). Quem deixa de ser pergunta devolve o número; a nova pega o menor livre.
+  numerar(lista) {
+    for (const t of lista) if (t.estado !== 'pergunta' && t.num) delete t.num;
+    const usados = new Set(lista.filter(t => t.num).map(t => t.num));
+    for (const t of lista) {
+      if (t.estado !== 'pergunta' || t.num) continue;
+      let n = 1; while (usados.has(n)) n++;
+      t.num = n; usados.add(n);
+    }
+  }
+
+  // 18/12 (mensagens duplicadas): todo aviso do PC ao celular passa por aqui. O mesmo título + texto em menos de
+  // 10 min não sai de novo. Guarda só um resumo curto (hash) com a hora; os velhos saem.
+  async avisar(texto, titulo) {
+    const agora = Date.now();
+    const k = 'pcAvisados';
+    const vistos = Object.fromEntries(Object.entries((await this.s.get(k)) || {}).filter(([, ts]) => agora - ts < PC_AVISO_REPETIDO_MS));
+    const h = resumoCurto(String(titulo) + '\n' + String(texto));
+    if (vistos[h]) { await this.s.put(k, vistos); return { ok: true, repetido: true }; }
+    vistos[h] = agora;
+    await this.s.put(k, vistos);   // marca antes de mandar: dois avisos iguais ao mesmo tempo não saem os dois
+    return this.c.avisarCelular(texto, titulo);
   }
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
@@ -434,15 +467,26 @@ export class ParteDoPC {
     }
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
-    if (conferente) { try { await this.c.avisarCelular(conferente + '\n' + t.texto.slice(0, 80) + ' (id ' + t.id + ')', 'Conferente: possível mistura de clientes'); } catch (e) { /* sem aviso */ } }
+    if (conferente) { try { await this.avisar(conferente + '\n' + t.texto.slice(0, 80) + ' (id ' + t.id + ')', 'Conferente: possível mistura de clientes'); } catch (e) { /* sem aviso */ } }
     // Aviso no celular (o mesmo canal ntfy do carro), se ele estiver configurado.
     if (t.estado === 'feita' || t.estado === 'pergunta' || t.estado === 'erro') {
       const quem = pc.apelido || pc.nome;
-      const titulo = (pausou && t.estado === 'pergunta' ? 'tarefa pausada (girando em falso)' : t.estado === 'feita' ? 'tarefa pronta' : t.estado === 'pergunta' ? 'o Claude tem uma pergunta' : 'tarefa com erro') + ' — ' + quem;
       // 18/12: o aviso já diz quantas outras esperam por ele (a lista única fica em perguntas_pc e no painel).
       const outras = lista.filter(x => x.estado === 'pergunta' && x.id !== t.id).length;
       const rodape = outras ? '\n(' + (outras + (t.estado === 'pergunta' ? 1 : 0)) + ' tarefa(s) esperando você no total)' : '';
-      try { await this.c.avisarCelular(t.texto.slice(0, 80) + ' — ' + String(t.resposta || '').slice(0, 160) + rodape, titulo); } catch (e) { /* sem aviso */ }
+      let titulo, texto;
+      if (t.estado === 'pergunta') {
+        // 18/12 (ele manda "?" do celular): o aviso traz a própria pergunta, as opções, o PC e o número (P2).
+        const p = lerPergunta(t.resposta);
+        const num = t.num ? 'P' + t.num : '';
+        titulo = (temDinheiro(t.texto + '\n' + (t.resposta || '')) ? 'Dinheiro em jogo: p' : 'P') + 'ergunta do ' + quem + (num ? ' (' + num + ')' : '') + (pausou ? ' — pausada' : '');
+        texto = (num ? num + ' · ' : '') + p.pergunta + (p.opcoes.length ? '\n' + p.opcoes.join('\n') : '') +
+          '\nPedido: ' + curto(t.texto, 70) + ' (id ' + t.id + ')\nResponda pelo Claude: "' + (num || t.id) + ': sua resposta".' + rodape;
+      } else {
+        titulo = (t.estado === 'feita' ? 'tarefa pronta' : 'tarefa com erro') + ' — ' + quem;
+        texto = t.texto.slice(0, 80) + ' — ' + String(t.resposta || '').slice(0, 160) + rodape;
+      }
+      try { await this.avisar(texto, titulo); } catch (e) { /* sem aviso */ }
     }
     return json({ ok: true });
   }
@@ -668,10 +712,16 @@ export class ParteDoPC {
     lista = lista || await this.tarefas();
     const pcs = await this.pcs();
     const nomePc = t => { const p = pcs.find(x => x.id === (t.pc || 'pc1')); return p ? (p.apelido || p.nome) : (t.pc || 'pc1'); };
-    const perguntas = lista.filter(t => t.estado === 'pergunta').map(t => ({
-      id: t.id, pc: nomePc(t), de_onde: t.origem || null, ...(t.cliente ? { cliente: t.cliente } : {}),
-      pedido: curto(t.texto, 90), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600)
-    }));
+    // 18/12: cada pergunta com o número curto (P1, P2…); as com dinheiro em jogo primeiro, depois as mais antigas.
+    const desde = t => t.pergDesde || t.atualizado || t.criado || 0;
+    const perguntas = lista.filter(t => t.estado === 'pergunta')
+      .map(t => ({ t, dinheiro: temDinheiro(t.texto + '\n' + (t.resposta || '')) }))
+      .sort((x, y) => (y.dinheiro - x.dinheiro) || (desde(x.t) - desde(y.t)))
+      .map(({ t, dinheiro }) => ({
+        numero: t.num ? 'P' + t.num : null, id: t.id, pc: nomePc(t), de_onde: t.origem || null, ...(t.cliente ? { cliente: t.cliente } : {}),
+        ...(dinheiro ? { dinheiro_em_jogo: true } : {}),
+        pedido: curto(t.texto, 90), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600)
+      }));
     const travadas = lista.filter(t => t.estado === 'rodando' && !t.aguardando && agora - (t.atualizado || t.criado) >= limiteTravou(t)).map(t => ({
       id: t.id, pc: nomePc(t), de_onde: t.origem || null, pedido: curto(t.texto, 90), sem_passo_novo_ha: idade(agora - (t.atualizado || t.criado)),
       ultimo_passo: (t.progresso || []).slice(-1)[0] || null
@@ -685,7 +735,7 @@ export class ParteDoPC {
     if (r && typeof r === 'object' && !['ligar_pc', 'perguntas_pc'].includes(nome)) {
       const e = await this.esperandoVoce();
       if (e.perguntas.length || e.travadas.length) {
-        r.esperando_voce = (e.perguntas.length ? e.perguntas.length + ' pergunta(s): ' + e.perguntas.map(x => x.id + ' (' + x.pc + ', há ' + x.esperando_ha + ')').join(', ') : '') +
+        r.esperando_voce = (e.perguntas.length ? e.perguntas.length + ' pergunta(s): ' + e.perguntas.map(x => (x.numero ? x.numero + ' = ' : '') + x.id + ' (' + x.pc + ', há ' + x.esperando_ha + ')').join(', ') : '') +
           (e.travadas.length ? (e.perguntas.length ? '; ' : '') + e.travadas.length + ' sem passo novo: ' + e.travadas.map(x => x.id).join(', ') : '') +
           '. Detalhes: perguntas_pc.';
       }
@@ -702,7 +752,7 @@ export class ParteDoPC {
         ...e,
         total: e.perguntas.length + e.travadas.length,
         dica: e.perguntas.length || e.travadas.length
-          ? 'Lista única de todos os PCs e conversas. Responda (responder_tarefa_pc) só a pergunta da SUA conversa ou a que o Leonardo mandou responder; as outras, leia para ele. Não cancele tarefa de outra conversa.'
+          ? 'Lista única de todos os PCs e conversas (dinheiro em jogo primeiro). Responda (responder_tarefa_pc, com o id ou o número P1, P2…) só a pergunta da SUA conversa ou a que o Leonardo mandou responder; as outras, leia para ele pelo número. Não cancele tarefa de outra conversa.'
           : 'Nada esperando o Leonardo agora.'
       };
     }
@@ -911,10 +961,19 @@ export class ParteDoPC {
 
     if (nome === 'responder_tarefa_pc') {
       const lista = await this.tarefas();
-      if (!a.id) return this.pedirId(lista, 'Diga o id da tarefa que vai receber a resposta (campo id): sem ele a resposta poderia ir para a pergunta de outra conversa. Nada foi enviado.', 2);
-      const t = lista.find(x => x.id === String(a.id));
+      // 18/12: aceita o id OU o número da pergunta ("P2" ou 2, no campo numero ou no id). Sem nenhum dos dois
+      // continua recusando e lista as perguntas numeradas, para o "pode mandar" não cair na pergunta errada.
+      const pedido = a.numero ?? a.id;
+      const mNum = String(pedido ?? '').trim().match(/^p?\s*(\d{1,3})$/i);
+      if (pedido === undefined || pedido === null || String(pedido).trim() === '') {
+        const r = await this.pedirId(lista, 'Diga o id ou o número da pergunta (P1, P2…) que vai receber a resposta: sem ele a resposta poderia ir para a pergunta de outra conversa. Nada foi enviado.', 2);
+        const e = await this.esperandoVoce(lista);
+        if (e.perguntas.length) r.perguntas = e.perguntas.map(x => ({ numero: x.numero, id: x.id, pc: x.pc, pergunta: curto(x.pergunta, 160) }));
+        return r;
+      }
+      const t = mNum ? lista.find(x => x.estado === 'pergunta' && x.num === +mNum[1]) : lista.find(x => x.id === String(pedido));
       const texto = String(a.texto || '').trim();
-      if (!t) return { erro: 'Não achei essa tarefa.' };
+      if (!t) return { erro: mNum ? 'Nenhuma pergunta aberta com o número P' + mNum[1] + '. Veja perguntas_pc.' : 'Não achei essa tarefa.' };
       if (!texto) return { erro: 'Falta a resposta.' };
       if (['fila', 'rodando'].includes(t.estado)) return { erro: 'Essa tarefa ainda está rodando. Espere acabar ou cancele.' };
       if (t.estado === 'cancelada') return { erro: 'Essa tarefa foi cancelada e não volta a rodar. Se o Leonardo quiser, mande uma tarefa nova.' };
@@ -1023,7 +1082,7 @@ export const PC_INSTRUCOES =
   'PAUSA: a tarefa que repete 40 passos sem nada novo pausa sozinha e vira pergunta ("Continuo?"); sem_pausa = true desliga. ' +
   'INSISTIR: se voltar "não consegui/não encontrei", o PC tenta mais 2 caminhos (uma vez) antes de entregar; senha, código, captcha e pagamento ficam com ele; sem_insistir = true desliga. ' +
   'perguntas_pc = lista única de tudo que espera o Leonardo (todos os PCs e conversas); toda resposta traz esperando_voce ' +
-  'quando há algo. estado_pc traz o link do painel. ' +
+  'quando há algo. Cada pergunta aberta tem um número (P1, P2…, o mesmo do aviso no celular): use-o com o Leonardo e no responder_tarefa_pc. estado_pc traz o link do painel. ' +
   'EDITOR TOLEDO: mudança no editor = tarefa (onde = "editor") só no ramo previa de %USERPROFILE%\\Editor Toledo\\repo ' +
   '(VERSAO, NOVIDADES.md, testes, push previa); com 100% dos testes a mesma tarefa libera (push previa:principal, ' +
   'py.bat --atualizar, seguranca.py integridade criar + conferir); falhou = não libera e conta. "volta" = py.bat --voltar. ' +
@@ -1037,7 +1096,7 @@ export const PC_FERRAMENTAS = [
   { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC.', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, esquecer: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id.', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = usa tela/mouse/teclado/navegador; false = só arquivos/terminal (com onde = "editor" vale false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = modelo menor, gasta bem menos (ler, listar, copiar, baixar, conferir); padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = se o MESMO pedido já foi feito neste PC nas últimas 12 h, devolve aquele resultado sem rodar de novo' }, pc_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou este PC para um login que o mapa diz ser de outro' }, cliente: { type: 'string', description: 'o cliente em que a tarefa mexe (nome da ficha) ou "nenhum"; a ficha vai junto e o conferente barra dado de outro cliente' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que o Leonardo confirmou um dado de outro cliente nesta tarefa' }, urgente: { type: 'boolean', description: 'true = passa na frente da fila da tela e a tarefa comum que está na tela dá a vez (continua depois). Automático para pausar/desligar campanha ou anúncio; false desliga' }, sem_pausa: { type: 'boolean', description: 'true = não pausar sozinha quando repete passos (padrão: pausa com 40 seguidos sem nada novo)' }, sem_insistir: { type: 'boolean', description: 'true = aceita "não consegui" de primeira (padrão: o PC tenta mais 2 caminhos uma vez antes de entregar)' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (modelo menor, máx. 2 voltas); automático em entrega para cliente ou dinheiro; false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: 'ver_tarefa_pc', description: 'Estado de uma tarefa (pelo id). Rodando: espera até 45 s pelo fim e responde curto com a previsão.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, completo: { type: 'boolean', description: 'resposta e andamento inteiros' }, esperar: { type: 'boolean', description: 'false = não espera' } }, additionalProperties: true }, annotations: { readOnlyHint: true } },
-  { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, texto: { type: 'string' } }, required: ['id', 'texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela). Diga o id OU o número da pergunta (P1, P2…).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, numero: { type: 'string', description: 'número da pergunta, ex.: "P2" (o do aviso no celular e do perguntas_pc)' }, texto: { type: 'string' } }, required: ['texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'cancelar_tarefa_pc', description: 'Para a tarefa do id dado (só a que o Leonardo pediu para parar).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'listar_tarefas_pc', description: 'Últimas tarefas dos PCs (ou de um), com estado.', inputSchema: { type: 'object', properties: { quantas: { type: 'number' }, pc: campoPc }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'ficha_cliente', description: 'Ficha por cliente (objetivo, contas, PC/navegador, endereço, regras) guardada só no servidor. Sem cliente: lista. Com cliente: lê. Com texto/apelidos/sinais: salva. Os sinais (endereço, CEP, telefone, Perfil do Google, id de conta, site) são o que o conferente procura nas tarefas de OUTRO cliente.', inputSchema: { type: 'object', properties: { cliente: { type: 'string' }, texto: { type: 'string', description: 'até 2500 letras' }, apelidos: { type: 'array', items: { type: 'string' } }, sinais: { type: 'array', items: { type: 'string' } }, apagar: { type: 'boolean' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
