@@ -498,13 +498,22 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // (o aviso das 7 h já conta). GUARDA = false volta ao de antes. (2) Pergunta que veio do regime antigo (ganhou o
   // lembrete das 2 h e nunca o "último aviso") e passou das 24 h encerra já, mesmo de madrugada (o aviso de encerrada
   // sai na primeira volta acordado). ENCERRA_ANTIGA = false volta ao de antes (esperava as 7 h e mais 1 h).
-  GUARDA: true, GUARDA_DIA_MS: 24 * 3600e3, ENCERRA_ANTIGA: true };
+  GUARDA: true, GUARDA_DIA_MS: 24 * 3600e3, ENCERRA_ANTIGA: true, GUARDA_SO_PERGUNTA: true };
 // 32AY: pergunta que só ele fecha (ver VIGIA.GUARDA): dinheiro (temDinheiro) ou campanha/anúncio/publicação.
 const SO_ELE_FECHA = /\bpublic|\bcampanha|\banunci|impulsion/;
+// Rodada 13 (visto ao vivo: pergunta de 26 h sem dinheiro não fechava): no pedido, ignora o que vem depois de "não"
+// até o fim da frase (lista de proibições: "não mudar, enviar, publicar"); "gastar crédito" (do Claude) não é
+// dinheiro do cliente. GUARDA_SO_PERGUNTA = false volta a olhar pedido + pergunta.
+const CREDITO = /\bgast\w*\s+(\w+\s+){0,2}(credito|token)/g;
 export function naoEncerra(t) {
   if (VIGIA.GUARDA === false || !t) return false;
-  const x = (t.texto || '') + '\n' + (t.resposta || '');
-  return temDinheiro(x) || SO_ELE_FECHA.test(semAcento(x));
+  if (VIGIA.GUARDA_SO_PERGUNTA === false) {
+    const x = (t.texto || '') + '\n' + (t.resposta || '');
+    return temDinheiro(x) || SO_ELE_FECHA.test(semAcento(x));
+  }
+  const pedido = semAcento(t.texto || '').replace(/\bnao\b[^.\n]*/g, ' ').replace(CREDITO, ' ');
+  const p = pedido + '\n' + semAcento(t.resposta || '').replace(CREDITO, ' ');
+  return temDinheiro(p) || SO_ELE_FECHA.test(p);
 }
 
 // 28Y (reclamação: tarefa 30-40 min na fila de um PC, ou o PC caiu, com o outro PC livre): o vigia oferece UM botão

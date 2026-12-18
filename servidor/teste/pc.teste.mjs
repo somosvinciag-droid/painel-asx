@@ -4289,5 +4289,18 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BA PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = 0;
 }
+{ // 33BD (18/12, visto ao vivo) pergunta de 26 h sem dinheiro não fechava: o pedido dizia "não mudar, enviar, publicar" e
+  // a pergunta falava em "gastaria crédito demais". Proibição e crédito do Claude não guardam a pergunta.
+  const E = await import('../src/esteira.js');
+  const viva = { texto: 'Loja da cliente, Chrome já logado (não abrir Edge, não apagar cookies). SÓ LEITURA: não mudar, enviar, publicar nada.',
+    resposta: 'Não consegui exportar, e ler as 468 páginas gastaria crédito demais. Como prefere seguir? 1. Você exporta 2. Leio 20 páginas 3. Outra ideia' };
+  conf('33BD pedido com "não publicar" + "gastaria crédito": fecha nas 24 h', !E.naoEncerra(viva), 0);
+  conf('33BD campanha gastando R$ continua guardada', E.naoEncerra({ texto: 'Pôr o botão de ligar na campanha', resposta: 'A campanha não está pausada e pode gastar R$ 5 por dia. Pauso?' }), 0);
+  conf('33BD pedido "publicar o post" (sem "não") continua guardado', E.naoEncerra({ texto: 'Preparar e publicar o post', resposta: 'Sigo? 1) Sim 2) Não' }), 0);
+  conf('33BD "não gaste mais de R$ 50" ainda é guardada pela pergunta com anúncio', E.naoEncerra({ texto: 'Ajuste o anúncio, não gaste mais de R$ 50', resposta: 'O anúncio está ativo. Pauso?' }), 0);
+  E.VIGIA.GUARDA_SO_PERGUNTA = false;
+  conf('33BD desligado (GUARDA_SO_PERGUNTA = false): volta a guardar como antes', E.naoEncerra(viva), 0);
+  E.VIGIA.GUARDA_SO_PERGUNTA = true;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
