@@ -2204,5 +2204,94 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('28AB PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = base;
 }
+{ // 28AA fila por abas: só liga quando o agente do PC diz abas: N (0 a 4)
+  const { ABAS, soNavegador, dadosPainel, painelHtml } = await import('../src/esteira.js');
+  const nav1 = 'Abra a Shopee no navegador e confira os pedidos de hoje';
+  const nav2 = 'Abra o site exemplo.com.br no Chrome e confira o preço do kit';
+  const nav3 = 'Abra o TikTok no navegador e confira os comentários novos';
+  const mouse = 'Abra o programa no Windows e organize os arquivos da área de trabalho com o mouse';
+  // sem o campo abas: tudo igual (tela única)
+  let P = await setup();
+  await poll(P, K1, {});
+  let a = await T(P, { texto: nav1, pc: L, tela: true }); let b = await T(P, { texto: nav2, pc: L, tela: true });
+  let e = await F(P, 'estado_pc', {});
+  conf('28AA sem abas: 2ª de navegador espera a tela (como antes) e estado_pc não fala de abas', !a.esperando_tela && !!b.esperando_tela && !e.pcs.some(x => 'abas' in x), b);
+  let p = (await poll(P, K1, {})).o.tarefas;
+  conf('28AA sem abas: o PC recebe só a 1ª, sem grupo de abas', p.length === 1 && p[0].id === a.id && !p[0].aba && !/Grupo de abas/.test(p[0].texto), p.map(x => x.id));
+  await res(P, K1, a.id);
+  conf('28AA sem abas: acabou a 1ª, a 2ª sai sozinha', ids(await poll(P, K1, {})).includes('nova:' + b.id));
+  // com abas = 2
+  P = await setup();
+  const A2 = { abas: 2 };
+  await poll(P, K1, A2);
+  const b1 = await T(P, { texto: nav1, pc: L, tela: true });
+  const b2 = await T(P, { texto: nav2, pc: L, tela: true });
+  const b3 = await T(P, { texto: nav3, pc: L, tela: true });
+  conf('28AA abas=2: duas de navegador rodam juntas e a terceira espera vaga de aba', !b1.esperando_tela && !b2.esperando_tela && !!b3.esperando_tela && /abas/.test(b3.aviso || ''), [b1.esperando_tela, b2.esperando_tela, b3.aviso]);
+  p = (await poll(P, K1, A2)).o.tarefas;
+  const i1 = p.find(x => x.id === b1.id), i2 = p.find(x => x.id === b2.id);
+  conf('28AA o PC recebe as duas com "Grupo de abas" e "não mexa nas abas dos outros"', p.length === 2 && i1 && i2 && i1.aba && i2.aba && i1.aba !== i2.aba &&
+    /Grupo de abas: /.test(i1.texto) && /não mexa nas abas dos outros/.test(i2.texto), p);
+  const m = await T(P, { texto: mouse, pc: L, tela: true });
+  const m2 = await T(P, { texto: 'Use o mouse e o teclado para ajustar a impressora', pc: L, tela: true });
+  conf('28AA tarefa de arquivo/mouse usa a trava da tela (a 1ª roda com as abas cheias, a 2ª espera a tela)', !m.esperando_tela && !!m2.esperando_tela && /tela do PC/.test(m2.aviso || ''), [m.esperando_tela, m2.aviso]);
+  p = (await poll(P, K1, A2)).o.tarefas;
+  conf('28AA a de mouse vai sem aba', p.length === 1 && p[0].id === m.id && !p[0].aba && !/Grupo de abas/.test(p[0].texto), p.map(x => x.id));
+  e = await F(P, 'estado_pc', {});
+  const pcL = e.pcs.find(x => x.apelido === L);
+  conf('28AA estado_pc mostra "abas: 2 de 2" e a tela com a de mouse', pcL.abas === 'abas: 2 de 2' && pcL.tela_ocupada_por && pcL.tela_ocupada_por.id === m.id, pcL);
+  const d = await dadosPainel(P);
+  const dl = d.pcs.find(x => x.nome === L);
+  conf('28AA painel: "Abas: 2 de 2" e a tela só com a de mouse', dl.abas_n === 2 && dl.abas.length === 2 && dl.tela.length === 1 && dl.tela[0].id === m.id && /Abas: 2 de 2/.test(painelHtml(d)), dl);
+  await res(P, K1, b1.id);
+  p = (await poll(P, K1, A2)).o.tarefas;
+  conf('28AA resultado libera a vaga: a terceira começa numa aba (a de mouse segue com a tela)', p.length === 1 && p[0].id === b3.id && !!p[0].aba && (await ver(P, m2.id)).esperando_tela, p.map(x => x.id));
+  await res(P, K1, m.id);
+  conf('28AA a tela liberou: a 2ª de mouse sai', ids(await poll(P, K1, A2)).includes('nova:' + m2.id));
+  // mesmo cliente + site não junta (mesmo login), mesmo com vaga
+  await res(P, K1, b2.id); await res(P, K1, b3.id);
+  const s1 = await T(P, { texto: nav1, pc: L, tela: true });
+  const s2 = await T(P, { texto: 'Entre na Shopee pelo navegador e veja o estoque', pc: L, tela: true });
+  conf('28AA mesmo cliente+site não roda junto em abas (espera, mesmo com aba livre)', !s1.esperando_tela && !!s2.esperando_tela && /mesmo cliente e site/.test(s2.aviso || ''), s2);
+  await poll(P, K1, A2);
+  await res(P, K1, s1.id);
+  conf('28AA acabou a da mesma loja: a outra começa', ids(await poll(P, K1, A2)).includes('nova:' + s2.id));
+  // cancelamento e erro também liberam a vaga
+  const c1 = await T(P, { texto: nav2, pc: L, tela: true });
+  const c2 = await T(P, { texto: nav3, pc: L, tela: true });
+  await poll(P, K1, A2);
+  conf('28AA com 2 abas ocupadas a próxima espera', !!c2.esperando_tela && !c1.esperando_tela, [c1.esperando_tela, c2.esperando_tela]);
+  await F(P, 'cancelar_tarefa_pc', { id: s2.id });
+  p = ids(await poll(P, K1, A2));
+  conf('28AA cancelar libera a vaga de aba', p.includes('nova:' + c2.id), p);
+  // urgente continua furando: abas cheias e tela livre → vai para a trava da tela
+  await res(P, K1, m2.id);
+  const u = await T(P, { texto: 'Abra o Instagram no navegador e confira o perfil', pc: L, tela: true, urgente: true });
+  conf('28AA urgente de navegador com abas cheias não espera (usa a tela livre)', !u.esperando_tela, u);
+  // o agente parou de dizer abas → nova tarefa volta para a trava única
+  await res(P, K1, c1.id); await res(P, K1, c2.id);
+  await poll(P, K1, {});
+  const z = await T(P, { texto: nav1, pc: L, tela: true });
+  conf('28AA agente sem o campo abas: volta a esperar a tela única', !!z.esperando_tela, z);
+  // ABAS.ligado = false desliga mesmo com o agente dizendo abas
+  await res(P, K1, u.id); await poll(P, K1, A2); await res(P, K1, z.id);
+  ABAS.ligado = false;
+  await poll(P, K1, A2);
+  const x1 = await T(P, { texto: nav2, pc: L, tela: true }); const x2 = await T(P, { texto: nav3, pc: L, tela: true });
+  e = await F(P, 'estado_pc', {});
+  conf('28AA ABAS.ligado = false: tela única e estado_pc sem abas', !x1.esperando_tela && !!x2.esperando_tela && !e.pcs.some(y => 'abas' in y), [x1.esperando_tela, x2.esperando_tela]);
+  ABAS.ligado = true;
+  conf('28AA só navegador: editor, vídeo, arquivo e instalar ficam de fora', soNavegador({ texto: nav1, tela: true }) && !soNavegador({ texto: 'Edite o vídeo da Herbomel', tela: true }) &&
+    !soNavegador({ texto: 'Abra o site e baixe o arquivo do relatório', tela: true }) && !soNavegador({ texto: 'Instale a extensão no Chrome', tela: true }) &&
+    !soNavegador({ texto: nav1, tela: false }) && !soNavegador({ texto: 'Abra o editor', pasta: 'editor', tela: true }), null);
+  const P3 = await setup(); await poll(P3, K1, { abas: 9 });
+  const q0 = await P3.abasDoPc((await P3.pcs())[0].id);
+  conf('28AA abas acima de 4 vale 4', q0 === 4, q0);
+  await poll(P3, K1, { abas: -1 }); const q1 = await P3.abasDoPc((await P3.pcs())[0].id);
+  await poll(P3, K1, { abas: '3' }); const q2 = await P3.abasDoPc((await P3.pcs())[0].id);
+  conf('28AA abas negativo/texto: 0 (trava única)', q1 === 0 && q2 === 0, [q1, q2]);
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  conf('28AA PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

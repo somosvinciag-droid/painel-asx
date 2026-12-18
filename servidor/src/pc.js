@@ -59,7 +59,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -296,7 +296,7 @@ export class ParteDoPC {
     delete t.pausada; delete t.semNovo; delete t.vistos;
     delete t.voltar;   // 18/12: a conversa assumiu; a volta sozinha marcada não vale mais
     t.atualizado = Date.now();
-    const dono = this.usaTela(t) ? await this.telaDe(t.pc || 'pc1', lista.filter(x => x !== t)) : null;
+    const dono = this.marcarLugar(t, await this.lugarDe(t, t.pc || 'pc1', lista.filter(x => x !== t)));
     if (dono) {
       t.aguardando = true; t.paradoDesde = Date.now();
       t.continuar = texto.slice(0, 4000);
@@ -490,7 +490,7 @@ export class ParteDoPC {
   }
 
   // O que o PC recebe para começar a tarefa (1.8.0+: tela e peso, para o PC ligar o navegador e o modelo certos).
-  itemNova(t) { return { tipo: 'nova', id: t.id, texto: t.texto + (t.extra || '') + (this.usaTela(t) && t.pasta !== 'editor' ? (t.receita || '') + REGRAS_TELA : ''), pasta: t.pasta, criado: t.criado, tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t) }; }
+  itemNova(t) { return { tipo: 'nova', id: t.id, texto: t.texto + (t.extra || '') + (this.usaTela(t) && t.pasta !== 'editor' ? (t.receita || '') + REGRAS_TELA : '') + (t.aba ? textoAba(t.aba) : ''), pasta: t.pasta, criado: t.criado, tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t) }; }
 
   // Esteira (agente 1.10.0+): limite de tempo do tipo da tarefa e "nunca o modelo mais caro". Agente velho ignora.
   extras(t, limite) {
@@ -498,6 +498,7 @@ export class ParteDoPC {
     const m = limite || t.limite_min;
     if (m) x.limite_min = m;
     if (t.sem_opus) x.sem_opus = true;
+    if (t.aba) x.aba = t.aba;   // 28AA: vaga de aba (só existe quando o agente disse abas > 0)
     return x;
   }
 
@@ -505,35 +506,95 @@ export class ParteDoPC {
     return { tipo: 'continuar', id: t.id, texto, pasta: t.pasta, sessao: t.sessao || null, criado: Date.now(), tela: this.usaTela(t), peso: t.peso || 'normal', ...this.extras(t, limite) };
   }
 
-  // A tarefa que está com a tela deste PC agora (ou null).
+  // Tarefa de tela viva neste PC (com a trava da tela ou com uma vaga de aba).
+  // Tarefa ainda não entregue (PC desligado) continua dona da vez: senão duas chegariam juntas quando ele ligar.
+  vivaNaTela(t, id, agora) {
+    return (t.pc || 'pc1') === id && this.usaTela(t) && !t.aguardando && ['fila', 'rodando'].includes(t.estado) &&
+      ((t.estado === 'fila' && !t.entregue) || agora - this.sinal(t) < PC_TELA_MORTA_MS);
+  }
+
+  // A tarefa que está com a tela deste PC agora (ou null). 28AA: quem está numa vaga de aba não segura a tela.
   async telaDe(id, lista) {
     lista = lista || await this.tarefas();
     const agora = Date.now();
-    // Tarefa ainda não entregue (PC desligado) continua dona da vez: senão duas chegariam juntas quando ele ligar.
-    return lista.find(t => (t.pc || 'pc1') === id && this.usaTela(t) && !t.aguardando &&
-      ['fila', 'rodando'].includes(t.estado) &&
-      ((t.estado === 'fila' && !t.entregue) || agora - this.sinal(t) < PC_TELA_MORTA_MS)) || null;
+    return lista.find(t => !t.aba && this.vivaNaTela(t, id, agora)) || null;
+  }
+
+  // 28AA: quantas abas o agente deste PC disse que sabe usar (0 = só a trava da tela, como antes).
+  async abasDoPc(id) { return ABAS.ligado ? abasN(await this.s.get('pcInfo:' + id)) : 0; }
+
+  // 28AA: onde a tarefa t pode rodar agora (lista SEM t). { dono } = espera por essa; { aba } = vaga de aba;
+  // {} = tela livre (ou não usa tela). Sem abas é o telaDe de antes. Com abas: o mesmo cliente + site não junta;
+  // só navegador vai para aba (cheias → espera; urgente cai na trava da tela, como hoje); o resto usa a trava.
+  async lugarDe(t, id, lista) {
+    if (!this.usaTela(t)) return {};
+    const n = await this.abasDoPc(id);
+    if (n <= 0) { const dono = await this.telaDe(id, lista); return dono ? { dono } : {}; }
+    const agora = Date.now();
+    const vivas = lista.filter(x => x !== t && this.vivaNaTela(x, id, agora));
+    const chave = chaveAba(t);
+    const briga = chave && vivas.find(x => chaveAba(x) === chave);
+    if (briga) return { dono: briga, motivo: 'mesmo' };
+    if (soNavegador(t)) {
+      const abas = vivas.filter(x => x.aba);
+      if (abas.length < n) return { aba: t.aba || grupoAba(t) };
+      if (!t.urgente) return { dono: abas[0], motivo: 'abas', n };
+    }
+    const dono = vivas.find(x => !x.aba) || null;
+    return dono ? { dono } : {};
+  }
+
+  // Grava na tarefa a vaga de aba (ou tira) e devolve quem ela espera (ou null).
+  marcarLugar(t, l) {
+    if (l.aba && !l.dono) t.aba = l.aba; else delete t.aba;
+    return l.dono || null;
+  }
+
+  // 28AA: "abas: x de N" (só com o agente dizendo abas > 0).
+  async textoAbas(id, lista) {
+    const n = await this.abasDoPc(id);
+    if (n <= 0) return null;
+    const agora = Date.now();
+    return 'abas: ' + (lista || []).filter(t => t.aba && this.vivaNaTela(t, id, agora)).length + ' de ' + n;
   }
 
   // Se a tela do PC ficou livre, começa a próxima tarefa de tela que estava esperando (a mais antiga primeiro).
   async liberarTela(id) {
     const lista = await this.tarefas();
-    if (await this.telaDe(id, lista)) return;
+    const comecar = (prox, linha) => {
+      delete prox.aguardando;
+      prox.pegouTela = Date.now();   // 18/12: vez justa conta o tempo com a tela desde aqui
+      if (prox.paradoDesde) { prox.paradoMs = (prox.paradoMs || 0) + Date.now() - prox.paradoDesde; delete prox.paradoDesde; }
+      prox.atualizado = Date.now();
+      prox.progresso = (prox.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
+      const cont = prox.continuar;
+      delete prox.continuar;
+      const contLimite = prox.continuarLimite;
+      delete prox.continuarLimite;
+      return cont ? this.itemContinuar(prox, cont, contLimite) : this.itemNova(prox);
+    };
     const espera = lista.filter(t => (t.pc || 'pc1') === id && t.aguardando && t.estado === 'fila');
-    const prox = espera.find(t => t.urgente) || espera[0];   // 18/12: urgente passa na frente
-    if (!prox) return;
-    delete prox.aguardando;
-    prox.pegouTela = Date.now();   // 18/12: vez justa conta o tempo com a tela desde aqui
-    if (prox.paradoDesde) { prox.paradoMs = (prox.paradoMs || 0) + Date.now() - prox.paradoDesde; delete prox.paradoDesde; }
-    prox.atualizado = Date.now();
-    prox.progresso = (prox.progresso || []).concat('A tela do PC ficou livre: começou agora.').slice(-PC_MAX_LINHAS);
-    const cont = prox.continuar;
-    delete prox.continuar;
-    const contLimite = prox.continuarLimite;
-    delete prox.continuarLimite;
+    if (await this.abasDoPc(id) <= 0) {
+      if (await this.telaDe(id, lista)) return;
+      const prox = espera.find(t => t.urgente) || espera[0];   // 18/12: urgente passa na frente
+      if (!prox) return;
+      delete prox.aba;
+      const item = comecar(prox, 'A tela do PC ficou livre: começou agora.');
+      await this.gravarTarefas(lista);
+      await this.entregar(id, item);
+      return;
+    }
+    // 28AA: com abas, começa (urgente primeiro, depois a mais antiga) cada uma que esperava e agora tem lugar.
+    const itens = [];
+    for (const t of espera.filter(x => x.urgente).concat(espera.filter(x => !x.urgente))) {
+      const l = await this.lugarDe(t, id, lista);
+      if (l.dono) continue;
+      this.marcarLugar(t, l);
+      itens.push(comecar(t, t.aba ? 'Ganhou uma vaga de aba no navegador: começou agora.' : 'A tela do PC ficou livre: começou agora.'));
+    }
+    if (!itens.length) return;
     await this.gravarTarefas(lista);
-    if (cont) await this.entregar(id, this.itemContinuar(prox, cont, contLimite));
-    else await this.entregar(id, this.itemNova(prox));
+    for (const item of itens) await this.entregar(id, item);
   }
 
   async pedidos(request, json, pc) {
@@ -542,6 +603,8 @@ export class ParteDoPC {
     for (const k of ['nome', 'versao', 'claude', 'rodando', 'livres', 'aviso']) {
       if (c[k] !== undefined && ['string', 'number', 'boolean'].includes(typeof c[k])) info[k] = typeof c[k] === 'string' ? c[k].slice(0, 300) : c[k];
     }
+    // 28AA: o agente que sabe trabalhar em abas separadas diz quantas (0 a 4). Sem o campo: só a trava da tela.
+    if (Number.isInteger(c.abas) && c.abas >= 0) info.abas = Math.min(ABAS.MAX, c.abas);
     await this.s.put({ ['pcVisto:' + pc.id]: Date.now(), ['pcInfo:' + pc.id]: { ...info, recebido: Date.now() } });
     if (Array.isArray(c.ids)) await this.conferirIds(pc.id, c.ids.slice(0, 200).map(String));
     await this.liberarTela(pc.id);  // solta a tela de tarefa morta e começa a próxima que esperava
@@ -998,13 +1061,15 @@ export class ParteDoPC {
       ids.push(t.id);
       await this.anotarProblema('voltou', t);
       const outros = lista.filter(x => x !== t);
-      const dono = this.usaTela(t) ? await this.telaDe(id, outros) : null;
-      const esperam = this.usaTela(t) && outros.some(x => (x.pc || 'pc1') === id && x.aguardando && x.estado === 'fila');
+      const lugar = await this.lugarDe(t, id, outros);
+      const dono = lugar.dono || null;
+      const esperam = this.usaTela(t) && !lugar.aba && outros.some(x => (x.pc || 'pc1') === id && x.aguardando && x.estado === 'fila');
       if (dono || esperam) {                         // não fura a fila: vai para o fim
+        delete t.aba;
         t.aguardando = true; t.paradoDesde = agora; t.continuar = texto;
         lista.splice(lista.indexOf(t), 1); lista.push(t);
         if (!dono) filas.add(id);
-      } else mandar.push([id, t, texto]);
+      } else { this.marcarLugar(t, lugar); mandar.push([id, t, texto]); }
     }
     await this.gravarTarefas(lista);
     for (const [id, t, texto] of mandar) await this.entregar(id, this.itemContinuar(t, texto));
@@ -1174,7 +1239,9 @@ export class ParteDoPC {
     const dono = await this.telaDe(id, tarefas);
     const minhas = (tarefas || []).filter(t => (t.pc || 'pc1') === id);
     const fila = minhas.filter(t => t.aguardando && t.estado === 'fila').length;
+    const abas = await this.textoAbas(id, tarefas);   // 28AA
     return {
+      ...(abas ? { abas } : {}),
       tela_ocupada: !!dono,
       tela_ocupada_por: dono ? { id: dono.id, pedido: dono.texto.slice(0, 80), de_onde: dono.origem || null, desde: hora(dono.criado) } : null,
       esperando_tela: fila,
@@ -1200,6 +1267,7 @@ export class ParteDoPC {
       if (t.receitaUsada) m.receita = 'Usou ' + t.receitaUsada.n + ' receita(s) de "' + t.receitaUsada.chave + '" (como deu certo antes neste PC).';
       if (t.rev) m.revisando = 'Revisão ' + t.rev.revisoes + ' de ' + REVISOR.MAX_REVISOES + (t.rev.fase === 'corrigir' ? ' (corrigindo)' : '');
       if (t.aguardando) m.esperando_tela = true;
+      else if (t.aba) m.aba = t.aba;   // 28AA: rodando numa vaga de aba
       // 25T: PC sem vaga e esta esperando vaga → posição na fila (a mais velha é a 1).
       if (esperandoVaga(t) && pcCheio(await this.s.get('pcInfo:' + (t.pc || 'pc1')))) {
         const f = filaVaga(await this.tarefas(), t.pc || 'pc1');
@@ -1525,7 +1593,8 @@ export class ParteDoPC {
       const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}), ...(costuma ? { costuma_levar: costuma } : {}) };
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
       const lista = await this.tarefas();
-      const dono = this.usaTela(t) ? await this.telaDe(pc.id, lista) : null;
+      const lugar = await this.lugarDe(t, pc.id, lista);
+      const dono = this.marcarLugar(t, lugar);
       if (dono) t.aguardando = true;
       // 18/12: urgente com a tela ocupada por tarefa comum → pede para ela dar a vez no próximo passo (ela continua depois).
       let cedendo = false;
@@ -1537,6 +1606,9 @@ export class ParteDoPC {
       await this.gravarTarefas(lista);
       if (dono && t.urgente) {
         return { ...(await this.resumoTarefa(t)), ...ext, aviso: 'Urgente: passou na frente da fila da tela do PC "' + this.rotulo(pc) + '".' + (cedendo ? ' Pedi para a tarefa ' + dono.id + ' dar a vez no próximo passo; ela continua sozinha depois.' : ' Começa assim que a tela ficar livre.') };
+      }
+      if (dono && lugar.motivo) {   // 28AA
+        return { ...(await this.resumoTarefa(t)), ...ext, aviso: (lugar.motivo === 'abas' ? 'As ' + lugar.n + ' abas do PC "' + this.rotulo(pc) + '" estão ocupadas' : 'Outra tarefa do mesmo cliente e site está rodando no PC "' + this.rotulo(pc) + '" (' + dono.id + ')') + '. Esta espera na fila e começa sozinha. Não mande para outro PC por conta própria.' };
       }
       if (dono) {
         return { ...(await this.resumoTarefa(t)), ...ext, aviso: 'A tela do PC "' + this.rotulo(pc) + '" está sendo usada por outra tarefa (' + dono.id + ': ' + dono.texto.slice(0, 60) + '…). Esta NÃO interrompe a outra: espera na fila e começa sozinha quando a tela ficar livre. Não mande para outro PC por conta própria (cada conversa roda no PC que o Leonardo escolheu).' };

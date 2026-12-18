@@ -173,6 +173,39 @@ export function lerComoFiz(resposta) {
   const x = ms[ms.length - 1][1].replace(/\*+$/, '').trim();
   return x.length >= 5 ? curto(x, 300) : null;
 }
+
+// 28AA (fila por abas; reclamação "só uma tarefa por vez usa a tela de cada PC"): o agente do PC que sabe trabalhar em
+// abas separadas (extensão Playwriter, sem mouse) diz abas: N (0 a 4) a cada busca de pedidos. Com N > 0, tarefa de
+// tela que é só navegador pega uma vaga de aba em vez da trava da tela (até N juntas por PC); a do mesmo cliente + site
+// não junta (mesmo login). Sem o campo, N = 0 ou ligado = false: tudo na trava única da tela, como antes.
+export const ABAS = { ligado: true, MAX: 4 };
+// Quantas abas o agente deste PC disse que sabe usar (0 = só a trava da tela).
+export function abasN(info) {
+  if (!ABAS.ligado || !info || !Number.isInteger(info.abas)) return 0;
+  return Math.max(0, Math.min(ABAS.MAX, info.abas));
+}
+const ABA_SIM = /\b(sites?|navegador|chrome|meta|facebook|instagram|shopee|tiktok|google ads|merchant center|meu negocio|gerenciador|business|loja integrada|mercado livre|youtube|anuncios?|campanhas?)\b|https?:\/\/|www\./;
+const ABA_NAO = /\b(editor|arquivos?|pastas?|area de trabalho|desktop|windows|explorador|programas?|mouse|teclado|videos?|render\w*|ffmpeg|mp4|instal\w*|baix(ar|e|a|ou)|download\w*|upload\w*|anex\w*|imprim\w*|impressora)\b/;
+// Pedido só de navegador (fala de site/Meta/Shopee… e não de editor, arquivo local, programa, mouse, vídeo, instalar).
+export function soNavegador(t) {
+  if (!t || t.tela === false || t.pasta === 'editor' || ['video', 'manutencao', 'arquivos'].includes(t.tipo)) return false;
+  const x = semNegacoes(semAcento(t.texto));
+  return ABA_SIM.test(x) && !ABA_NAO.test(x);
+}
+// Cliente + site da tarefa (mesma chave = mesmo login: não rodam juntas em abas). null = não deu para saber.
+export function chaveAba(t) {
+  if (!t || t.pasta === 'editor') return null;
+  const k = chaveReceita(t.texto || '', t.cliente);
+  if (k) return k;
+  const m = semNegacoes(semAcento(t.texto)).match(/\b(tiktok|youtube|whatsapp|pinterest|kwai)\b/);
+  if (!m) return null;
+  const c = semAcento(t.cliente).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return c ? m[1] + ':' + c : m[1];
+}
+export function grupoAba(t) { return (t.cliente ? t.cliente + ' · ' : '') + t.id; }
+export function textoAba(grupo) {
+  return '\n\nGrupo de abas: ' + grupo + '\nUse só abas novas suas (deste grupo), não mexa nas abas dos outros.';
+}
 // Receita com senha, código, token, e-mail, telefone ou número comprido (CPF, CNPJ, cartão, conta) é descartada.
 export function receitaSegura(x) {
   const s = String(x || '');
@@ -646,8 +679,10 @@ export async function vigiar(P, agora = Date.now()) {
         dono.pasta === 'editor' || dono.tipo === 'video' || dono.tipo === 'manutencao') continue;
       const segura = agora - Math.max(dono.comecou || dono.criado || agora, dono.pegouTela || 0);
       if (segura < VIGIA.VEZ_JUSTA_MS) continue;
+      // 28AA: com abas, a que é só navegador espera vaga de aba, não a tela (dar a vez não ajudaria).
+      const nAbas = P.abasDoPc ? await P.abasDoPc(pc.id) : 0;
       const outra = lista.find(t => t.id !== dono.id && (t.pc || 'pc1') === pc.id && t.aguardando && t.estado === 'fila' && P.usaTela(t) &&
-        agora - (t.paradoDesde || t.criado || agora) >= VIGIA.VEZ_ESPERA_MS);
+        !(nAbas > 0 && soNavegador(t)) && agora - (t.paradoDesde || t.criado || agora) >= VIGIA.VEZ_ESPERA_MS);
       if (!outra) continue;
       dono.ceder = agora; dono.cederVez = true; dono.cedeu_vez = true;
       dono.progresso = (dono.progresso || []).concat('Vai dar a vez na tela à tarefa ' + outra.id + ' (esperava há ' + idade(agora - (outra.paradoDesde || outra.criado)) + ') e continua sozinha depois.').slice(-40);
@@ -777,9 +812,11 @@ export async function dadosPainel(P, agora = Date.now()) {
     const minhas = lista.filter(t => (t.pc || 'pc1') === pc.id);
     const rodando = minhas.filter(t => t.estado === 'rodando' || (t.estado === 'fila' && !t.aguardando));
     const g = gasto[hoje] && gasto[hoje]['pc:' + pc.id];
+    const nAbas = abasN(info);   // 28AA
     out.push({
       nome: pc.apelido || pc.nome, online: agora - visto < 75e3, visto, versao: info.versao || '',
-      tela: rodando.filter(t => P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
+      abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
+      tela: rodando.filter(t => P.usaTela(t) && !(nAbas > 0 && t.aba)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       fila_tela: minhas.filter(t => t.estado === 'fila' && t.aguardando).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       perguntas: minhas.filter(t => t.estado === 'pergunta').map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.atualizado || t.criado })),
@@ -810,6 +847,7 @@ export function painelHtml(d) {
     <h2><span class="bola ${p.online ? 'on' : 'off'}"></span>${esc(p.nome)}</h2>
     <p class="sub">${p.online ? 'ligado' : 'sem sinal há ' + quando(p.visto)} · ${p.tarefas_hoje} tarefas hoje · US$ ${p.gasto_hoje.toFixed(2)}</p>
     <h3>Tela (uma por vez)</h3>${itens(p.tela, 'livre')}
+    ${p.abas_n > 0 ? '<h3>Abas: ' + p.abas.length + ' de ' + p.abas_n + '</h3>' + itens(p.abas, 'nenhuma aba em uso') : ''}
     ${p.fila_tela.length ? '<h3>Esperando a tela</h3>' + itens(p.fila_tela, '') : ''}
     <h3>Arquivos (rodam juntos)</h3>${itens(p.arquivos, 'nada rodando')}
     ${p.perguntas.length ? '<h3 class="alerta">Esperando você</h3>' + itens(p.perguntas, '') : ''}
