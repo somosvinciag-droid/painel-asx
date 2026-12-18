@@ -239,13 +239,19 @@ export class Central {
     else await this.ctx.storage.deleteAlarm();
   }
 
-  async avisarCelular(texto, titulo = 'Painel ASX') {
+  // 18/12: opcoes (opcional) = { seq, prioridade }. seq vira o sequence_id do ntfy: um aviso novo com o mesmo seq
+  // SUBSTITUI o anterior no celular (um aviso por tarefa). prioridade 1 a 5 (padrão 4, como antes).
+  async avisarCelular(texto, titulo = 'Painel ASX', opcoes = {}) {
     const topico = await this.ctx.storage.get('ntfy');
     if (!topico) return { erro: 'A central ainda não mandou o canal do ntfy.' };
+    const o = opcoes || {};
+    const corpo = { topic: topico, message: texto, title: titulo, tags: ['red_car'], priority: 4 };
+    if ([1, 2, 3, 4, 5].includes(o.prioridade)) corpo.priority = o.prioridade;
+    if (typeof o.seq === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.seq)) corpo.sequence_id = o.seq;
     const r = await fetch('https://ntfy.sh/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic: topico, message: texto, title: titulo, tags: ['red_car'], priority: 4 })
+      body: JSON.stringify(corpo)
     });
     return r.ok ? { ok: true } : { erro: 'ntfy respondeu ' + r.status };
   }

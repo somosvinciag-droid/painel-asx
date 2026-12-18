@@ -990,5 +990,43 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('resultado perdido depois do empurrão: continua na mesma sessão (não vira erro)', it && it.tipo === 'continuar' && it.sessao === S && /mude de caminho/.test(it.texto) && (await ver(P, h.id)).estado !== 'erro', ids(p));
     off = 0; }
 }
+{ // 21H (18/12) um aviso por tarefa no celular: os avisos da mesma tarefa saem com o mesmo sequence_id (o novo troca o velho)
+  const { NTFY_SEQ, seqNtfy } = await import('../src/pc.js');
+  const { vigiar: vg, horaBRnum } = await import('../src/esteira.js');
+  const P = novo(); const av = [];
+  P.c.avisarCelular = async function (texto, titulo, op) { av.push({ titulo, texto, op, n: arguments.length }); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const a = await T(P, { texto: 'confere o frete da loja', pc: L, tela: false, revisar: false });
+  const b = await T(P, { texto: 'lista os pedidos', pc: G, tela: false, revisar: false });
+  const c = await T(P, { texto: 'renomeia as fotos', pc: L, tela: false, revisar: false });
+  await poll(P, K1); await poll(P, K2);
+  await res(P, K1, a.id, 'pergunta');
+  const a1 = av.find(x => /ergunta do/.test(x.titulo));
+  conf('pergunta: aviso com seq "pc-" + id e prioridade 4', a1 && a1.op && a1.op.seq === 'pc-' + a.id && a1.op.prioridade === 4, av);
+  off += 16 * 60e3; await poll(P, K1); await poll(P, K2); av.length = 0;
+  await P.vigiar();
+  const a2 = av.find(x => /esperando você/.test(x.titulo));
+  conf('lembrete de 15 min da mesma tarefa: mesmo seq (troca o aviso de antes no celular)', a2 && a2.op && a2.op.seq === a1.op.seq, av);
+  av.length = 0;
+  await res(P, K2, b.id, 'pergunta');
+  const b1 = av.find(x => /ergunta do/.test(x.titulo));
+  conf('outra tarefa: seq diferente', b1 && b1.op && b1.op.seq === 'pc-' + b.id && b1.op.seq !== a1.op.seq, av);
+  await res(P, K1, c.id, 'feita');
+  const c1 = av.find(x => /tarefa pronta/.test(x.titulo));
+  conf('tarefa pronta: seq da própria tarefa e prioridade 3', c1 && c1.op && c1.op.seq === 'pc-' + c.id && c1.op.prioridade === 3, av);
+  av.length = 0;
+  let noite = Date.now(); while (horaBRnum(noite) !== 22) noite += 3600e3;
+  await P.s.put('pcVigia', {}); await vg(P, noite);
+  const r1 = av.find(x => /^Resumo/.test(x.titulo));
+  conf('resumo das 22 h: sem seq (chama com 2 argumentos)', r1 && r1.n === 2 && !r1.op, av);
+  conf('seq limpo: só letras, números, - e _, até 64', seqNtfy('ab/c d!é_-1') === 'pc-abcd_-1' && seqNtfy('x'.repeat(200)).length === 64 && seqNtfy('') === '', seqNtfy('ab/c d!é_-1'));
+  NTFY_SEQ.ligado = false; av.length = 0;
+  const d = await T(P, { texto: 'copia a planilha', pc: L, tela: false, revisar: false });
+  await poll(P, K1); await res(P, K1, d.id, 'erro');
+  const d1 = av.find(x => /erro/.test(x.titulo));
+  NTFY_SEQ.ligado = true;
+  conf('NTFY_SEQ.ligado = false: sem seq (a prioridade continua)', d1 && d1.op && !('seq' in d1.op) && d1.op.prioridade === 4, av);
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

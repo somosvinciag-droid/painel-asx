@@ -227,6 +227,7 @@ export async function vigiar(P, agora = Date.now()) {
   const conferiu = P.voltarAgora ? await P.voltarAgora(agora) : [];
   const lista = await P.tarefas();
   const avisos = [];
+  const umaSo = l => l.length === 1 ? { tarefa: l[0].id } : undefined;   // aviso de várias tarefas: sem seq
   const feito = { avisadas: [], encerradas: [], gasto: null, offline: [], resumo: false };
   if (conferiu.length) feito.conferiu = conferiu;
   let mudouLista = false;
@@ -266,17 +267,17 @@ export async function vigiar(P, agora = Date.now()) {
   const linhaPerg = t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')';
   if (novas15.length || novas2h.length) {
     const todas = novas2h.concat(novas15);
-    avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você',
+    avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você', opcoes: umaSo(todas),
       texto: todas.map(linhaPerg).join('\n') + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.avisadas = todas.map(t => t.id);
   }
   if (dinheiro.length) {
-    avisos.push({ titulo: 'Pergunta com dinheiro em jogo',
+    avisos.push({ titulo: 'Pergunta com dinheiro em jogo', opcoes: umaSo(dinheiro),
       texto: dinheiro.map(linhaPerg).join('\n') + '\nPode ter campanha gastando enquanto espera. Responda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.dinheiro = dinheiro.map(t => t.id);
   }
   if (feito.encerradas.length) {
-    avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)',
+    avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)', opcoes: umaSo(feito.encerradas.map(id => ({ id }))),
       texto: lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')').join('\n') + '\nO que já foi feito continua feito.' });
   }
   if (mudouLista) await P.gravarTarefas(lista);
@@ -315,7 +316,7 @@ export async function vigiar(P, agora = Date.now()) {
     feito.travadas = travadas.map(t => t.id);
     const desde = t => t.empurrouEm && semPassoDesdeEmpurrao(t) ? (t.empurrouDe || t.empurrouEm) : (t.atualizado || t.criado);
     const tentou = travadas.some(semPassoDesdeEmpurrao);
-    avisos.push({ titulo: travadas.length === 1 ? 'Tarefa sem passo novo' : travadas.length + ' tarefas sem passo novo',
+    avisos.push({ titulo: travadas.length === 1 ? 'Tarefa sem passo novo' : travadas.length + ' tarefas sem passo novo', opcoes: umaSo(travadas),
       texto: travadas.map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', parada há ' + idade(agora - desde(t)) + ', id ' + t.id + ')' +
         (semPassoDesdeEmpurrao(t) ? ' — pedi para mudar de caminho e não adiantou' : '')).join('\n') +
         (tentou ? '\nJá tentei destravar sozinho uma vez.' : '') +
@@ -338,7 +339,7 @@ export async function vigiar(P, agora = Date.now()) {
       dono.progresso = (dono.progresso || []).concat('Vai dar a vez na tela à tarefa ' + outra.id + ' (esperava há ' + idade(agora - (outra.paradoDesde || outra.criado)) + ') e continua sozinha depois.').slice(-40);
       mudouVez = true;
       feito.vez = (feito.vez || []).concat({ cedeu: dono.id, para: outra.id });
-      avisos.push({ titulo: 'Vez na tela', texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
+      avisos.push({ titulo: 'Vez na tela', opcoes: { tarefa: dono.id }, texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
     }
     if (mudouVez) await P.gravarTarefas(lista);
   }
@@ -350,14 +351,14 @@ export async function vigiar(P, agora = Date.now()) {
     if (agora - visto < VIGIA.OFFLINE_MS) {
       if (v.offline[pc.id]) {        // 15/12: avisa também quando o PC volta
         feito.voltou = (feito.voltou || []).concat(pc.id);
-        avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
+        avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', opcoes: { pc: pc.id }, texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
       }
       delete v.offline[pc.id]; continue;
     }
     if (!abertas || v.offline[pc.id] === visto) continue;
     v.offline[pc.id] = visto;
     feito.offline.push(pc.id);
-    avisos.push({ titulo: (pc.apelido || pc.nome) + ' parou de responder',
+    avisos.push({ titulo: (pc.apelido || pc.nome) + ' parou de responder', opcoes: { pc: pc.id },
       texto: 'Sem sinal há ' + idade(agora - visto) + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. Se só o agente caiu, ele volta sozinho em 1 a 2 min.' });
   }
 
@@ -406,7 +407,8 @@ export async function vigiar(P, agora = Date.now()) {
   v.rodou = agora;
   await s.put('pcVigia', v);
   // 18/12: passa pelo anti-duplicado do ParteDoPC (mesmo título + texto não sai 2 vezes em 10 min).
-  for (const a of avisos) { try { await P.avisar(a.texto, a.titulo); } catch (e) { /* segue */ } }
+  // 18/12: aviso de UMA tarefa leva opcoes.tarefa (o celular troca o aviso anterior dela); resumo e gerais vão sem.
+  for (const a of avisos) { try { await (a.opcoes ? P.avisar(a.texto, a.titulo, a.opcoes) : P.avisar(a.texto, a.titulo)); } catch (e) { /* segue */ } }
   feito.avisos = avisos.length;
   return feito;
 }

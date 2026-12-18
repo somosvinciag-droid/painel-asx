@@ -36,6 +36,15 @@ const PC_ESPERA_VER_MS = 45 * 1000;        // ver_tarefa_pc segura até 45 s esp
 const PC_REAPROVEITAR_MS = 12 * 60 * 60 * 1000;
 const PESOS = ['leve', 'normal', 'forte'];
 const PC_AVISO_REPETIDO_MS = 10 * 60 * 1000;   // 18/12: mesmo aviso (título + texto) não sai 2 vezes em 10 min
+// 18/12 (muita notificação): os avisos de UMA tarefa saem com o mesmo sequence_id do ntfy ('pc-' + id), e o celular
+// mostra só o último estado de cada tarefa. false = cada aviso sai separado, como antes.
+// Para desligar: NTFY_SEQ.ligado = false (objeto para os testes poderem trocar).
+export const NTFY_SEQ = { ligado: true };
+// Só letras, números, - e _ (até 64, regra do ntfy).
+export function seqNtfy(chave) {
+  const s = String(chave == null ? '' : chave).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 61);
+  return s ? 'pc-' + s : '';
+}
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
@@ -182,7 +191,9 @@ export class ParteDoPC {
 
   // 18/12 (mensagens duplicadas): todo aviso do PC ao celular passa por aqui. O mesmo título + texto em menos de
   // 10 min não sai de novo. Guarda só um resumo curto (hash) com a hora; os velhos saem.
-  async avisar(texto, titulo) {
+  // opcoes (opcional): { tarefa: id } → seq da tarefa; { pc: id } → seq do agente daquele PC (caiu/voltou);
+  // { prioridade } 1 a 5. Sem opcoes, chama avisarCelular com 2 argumentos (como antes).
+  async avisar(texto, titulo, opcoes) {
     const agora = Date.now();
     const k = 'pcAvisados';
     const vistos = Object.fromEntries(Object.entries((await this.s.get(k)) || {}).filter(([, ts]) => agora - ts < PC_AVISO_REPETIDO_MS));
@@ -190,7 +201,13 @@ export class ParteDoPC {
     if (vistos[h]) { await this.s.put(k, vistos); return { ok: true, repetido: true }; }
     vistos[h] = agora;
     await this.s.put(k, vistos);   // marca antes de mandar: dois avisos iguais ao mesmo tempo não saem os dois
-    return this.c.avisarCelular(texto, titulo);
+    const o = opcoes || {}, extra = {};
+    if (NTFY_SEQ.ligado !== false) {
+      const seq = o.tarefa ? seqNtfy(o.tarefa) : o.pc ? seqNtfy('agente-' + o.pc) : '';
+      if (seq) extra.seq = seq;
+    }
+    if (o.prioridade) extra.prioridade = o.prioridade;
+    return Object.keys(extra).length ? this.c.avisarCelular(texto, titulo, extra) : this.c.avisarCelular(texto, titulo);
   }
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
@@ -569,7 +586,8 @@ export class ParteDoPC {
         const jaTentou = t.estado === 'erro' && t.retentou ? '\nJá tentei de novo sozinho uma vez (parecia erro passageiro) e falhou de novo.' : '';
         texto = t.texto.slice(0, 80) + ' — ' + String(t.resposta || '').slice(0, 160) + nota + jaTentou + rodape;
       }
-      try { await this.avisar(texto, titulo); } catch (e) { /* sem aviso */ }
+      // 18/12: pergunta e erro com prioridade 4 (como antes); pronta com 3 (menos barulho).
+      try { await this.avisar(texto, titulo, { tarefa: t.id, prioridade: t.estado === 'feita' ? 3 : 4 }); } catch (e) { /* sem aviso */ }
     }
     return json({ ok: true });
   }
