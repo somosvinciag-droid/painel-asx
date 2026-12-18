@@ -957,6 +957,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     await poll(P, K1); await passo(P, K1, b.id, 'abrindo', S);
     off += 9 * 60e3; let g = await P.vigiar();
     await poll(P, K1, { ids: [b.id] }); await parou(P, K1, b.id, S); await poll(P, K1, { ids: [] });
+    off += 1000;   // 29AF: o passo novo vem DEPOIS do empurrão (no mesmo milissegundo contava como "sem passo")
     await passo(P, K1, b.id, 'outro caminho: pelo menu de estoque');
     off += 5 * 60e3; g = await P.vigiar();
     conf('passo novo depois do empurrão: nada (sem aviso)', !(g.travadas || []).includes(b.id) && !(g.empurradas || []).length && !semPasso(av).length && (await ver(P, b.id)).estado === 'rodando', { g, av });
@@ -1470,7 +1471,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const E = await import('../src/esteira.js');
   const fimS = (P, k, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, ...extra }, k), '/pc/resultado', U);
   const ir = ms => { off += ms - Date.now(); };
-  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const hora = h => { const n = Date.now(); let d = n - n % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
   const LEMB = /esperando você|Bom dia|Último aviso|encerradas|dinheiro/;
   async function cena(hIni, pergunta, horas, pedido = 'Organizar as fotos') {
     const P = novo(); const av = [];
@@ -1766,7 +1767,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
   const base = off;
   const ir = ms => { off += ms - Date.now(); };
-  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const hora = h => { const n = Date.now(); let d = n - n % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
   async function setupW() {
     const P = novo(); const av = [];
     P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto, titulo, extra, h: E.horaBRnum(Date.now()) }); return { ok: true }; };
@@ -2000,7 +2001,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
 }
 { // 28AC (18/12) revisor AC dos commits 6fa983e (madrugada quieta) e 9b87807 (logins + novidades)
   const E = await import('../src/esteira.js');
-  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const hora = h => { const n = Date.now(); let d = n - n % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
   const ir = ms => { off += ms - Date.now(); };
   const base = off;
   // AC1: login que deu certo não conta como "deslogado"
@@ -2437,5 +2438,5 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { PC_INSTRUCOES } = await import('../src/pc.js');
   conf('28Y PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
-console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
+console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
