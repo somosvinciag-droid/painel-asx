@@ -312,7 +312,26 @@ export function falaDeEsperaUso(linha) { return ESPERA_USO.ligado !== false && U
 // espaço livre que aparece nas linhas de andamento e nas respostas/perguntas (ou no campo disco_gb, se o agente mandar),
 // guarda por PC, avisa UMA vez a cada 6 h quando fica abaixo de MIN_GB e, na tarefa nova de vídeo/editor para esse PC
 // (visto há menos de 2 h), junta uma linha curta pedindo para liberar espaço com cuidado. Desligar: DISCO.ligado = false.
-export const DISCO = { ligado: true, MIN_GB: 3, AVISO_MS: 6 * 3600e3, RECENTE_MS: 2 * 3600e3 };
+// 33BP (falso alarme: "o pendrive tem 1,6 GB livres", "sobram 2 GB livres no cartão" viravam disco C cheio): só conta o
+// número quando o texto fala do disco do PC (disco C, C:, unidade C, disco local, SSD, HD, "no disco"); pendrive, cartão,
+// Drive, nuvem, pasta, arquivo, vídeo, celular e outras unidades (D:, E:) não contam. O campo disco_gb sempre vale.
+// "disco cheio"/"no space left" seguem contando (já falam do disco). Desligar: DISCO.SO_COM_CONTEXTO = false (volta ao antigo).
+export const DISCO = { ligado: true, MIN_GB: 3, AVISO_MS: 6 * 3600e3, RECENTE_MS: 2 * 3600e3, SO_COM_CONTEXTO: true };
+const DISCO_SIM = /\bdisco\b(?! (externo|virtual|de rede|\(?[abd-z]:))|\bc:|\(c:\)|\bunidade c\b|\bdrive c\b|\bssd\b(?! externo)|\bhd\b(?! externo)|\bdisk\b|\b(hard|local) drive\b|\barmazenamento do (pc|computador|notebook)\b/;
+const DISCO_NAO = /pen ?drive|\bcart(ao|oes)\b|\b(micro)?sd\b|\bdrive\b|\bnuvem\b|\bpasta\b|\barquivos?\b|\bvideos?\b|\bcelular\b|\btelefone\b|\busb\b|\bexterno\b|\b[abd-z]:(?=[\s\\)]|$)|\bunidade [abd-z]\b/;
+// Trecho da linha em volta do número (entre ";", ", ", ". " ou " - "): o contexto vale primeiro ali; sem nada ali, vale a linha.
+function trechoDe(linha, i) {
+  const ant = Math.max(linha.lastIndexOf(';', i), linha.lastIndexOf(', ', i), linha.lastIndexOf('. ', i), linha.lastIndexOf(' - ', i));
+  const prox = [';', ', ', '. ', ' - '].map(s => linha.indexOf(s, i + 1)).filter(x => x >= 0);
+  return linha.slice(ant + 1, prox.length ? Math.min(...prox) : linha.length);
+}
+function doDisco(linha, i) {
+  if (DISCO.SO_COM_CONTEXTO === false) return true;
+  const t = trechoDe(linha, i);
+  if (DISCO_SIM.test(t)) return true;
+  if (DISCO_NAO.test(t)) return false;
+  return DISCO_SIM.test(linha) && !DISCO_NAO.test(linha.replace(DISCO_SIM, ' '));
+}
 const DISCO_NUM = /(?:^|[^\d.,])(\d{1,6}(?:[.,]\d{1,3})?)\s*(gb|gib|mb|mib|tb)\s*(?:de espaco\s*)?(?:livres?|free|disponive(?:l|is))\b|\b(?:espaco livre|livres?|free space|free)\s*(?:em disco|no disco|(?:no |em )?c:)?\s*[:=]?\s*(\d{1,6}(?:[.,]\d{1,3})?)\s*(gb|gib|mb|mib|tb)\b/g;
 const DISCO_CHEIO = /\bdisco( c:?| \(c:\)| local)?( (esta|ficou|estava|ta))?( (totalmente|completamente))? cheio\b|\bsem espaco( livre)? (em|no|do) disco\b|\bespaco (em disco )?insuficiente (em|no) disco\b|\bno space left\b|\bnot enough (disk )?space\b|\bdisk (is )?full\b/g;
 // Nuvem, memória e placa de vídeo não são o disco do PC.
@@ -336,6 +355,7 @@ export function lerDisco(texto) {
       if (!isFinite(n)) continue;
       if (m[1] && DISCO_PRECISA.test(linha.slice(Math.max(0, m.index - 40), m.index + m[0].indexOf(m[1])))) continue;   // revisor BL
       const gb = /^t/.test(u) ? n * 1024 : /^m/.test(u) ? n / 1024 : n;
+      if (!doDisco(linha, m.index + m[0].indexOf(m[1] || m[3]))) continue;   // 33BP
       daLinha.push({ gb, i: m.index, c: /\bc:\s*\)?[^\d]{0,25}$/.test(linha.slice(Math.max(0, m.index - 30), m.index + 1)) });
     }
     for (const m of linha.matchAll(DISCO_CHEIO)) daLinha.push({ gb: 0, c: true, i: m.index });

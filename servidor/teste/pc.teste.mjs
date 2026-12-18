@@ -4388,7 +4388,9 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     ['disco C: cheio', 0], ['sem espaço em disco', 0], ['Error: no space left on device', 0], ['There is not enough space on the disk.', 0],
     ['O Google Drive tem 2 GB livres', null], ['o disco não está cheio', null], ['C: 0,5 GB livres, D: 200 GB livres', 0.5],
     ['O disco tinha 1 GB livres, agora tem 20 GB livres', 20], ['Free: 512 MB', 0.5], ['Rodando 3 de 10 vídeos', null], ['Memória RAM: 2 GB livres', null]];
+  DISCO.SO_COM_CONTEXTO = false;   // 33BP: esta lista é a do leitor antigo (número solto contava)
   const errados = casos.filter(([t, v]) => lerDisco(t) !== v).map(([t, v]) => [t, v, lerDisco(t)]);
+  DISCO.SO_COM_CONTEXTO = true;
   conf('33BG lê as frases de disco (e ignora nuvem, RAM, "não está cheio" e "Check free space")', !errados.length, errados);
   conf('33BG a própria linha repetida pelo PC não conta como leitura nova', lerDisco(E.linhaDisco(1).trim()) === null, 0);
   const P = await setup(); const av = [];
@@ -4400,7 +4402,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const d1 = await P.discoDe('pc1');
   conf('33BG andamento "0,00 GB livres": guarda por PC (gb e hora)', d1 && d1.gb === 0 && Date.now() - d1.em < 5000, d1);
   conf('33BG um aviso ao celular com o texto certo', av.length === 1 && av[0].t === 'PC do Leonardo com o disco quase cheio (0 GB livres). Tarefas de vídeo podem falhar.' && av[0].ex && av[0].ex.prioridade === 3, av);
-  await P.rota(req({ id: a.id, linha: 'Agora 1,6 GB livres' }, K1), '/pc/andamento', U);
+  await P.rota(req({ id: a.id, linha: 'Agora o disco C: tem 1,6 GB livres' }, K1), '/pc/andamento', U);
   conf('33BG segundo valor baixo em menos de 6 h: guarda, sem novo aviso', (await P.discoDe('pc1')).gb === 1.6 && av.length === 1, av.length);
   const es = await F(P, 'estado_pc', {});
   const eL = es.pcs.find(x => x.apelido === L), eG = es.pcs.find(x => x.apelido === G);
@@ -4997,6 +4999,45 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     !pedeSemPerguntar('vou dormir') && pedeSemPerguntar('não pergunte'));
   SEM_PERGUNTAR.SO_DELE_DORMINDO = true;
   conf('33BO PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+{ // 33BP (falso alarme do disco): "o pendrive tem 1,6 GB livres", "sobram 2 GB livres no cartão" viravam disco C cheio no
+  // celular. Agora só conta quando o texto fala do disco do PC; o campo disco_gb sempre vale. Desligar: DISCO.SO_COM_CONTEXTO = false.
+  const E = await import('../src/esteira.js');
+  const M = await import('../src/pc.js');
+  const contam = [['disco C: com 0,8 GB livres', 0.8], ['C: 2 GB livres', 2], ['a unidade C tem 1,5 GB livres', 1.5], ['disco local: 2,5 GB livres', 2.5],
+    ['SSD com 1 GB livre', 1], ['O HD do PC tem 2 GB livres', 2], ['sobraram 900 MB livres no disco', 0.88], ['o vídeo ocupa 1,5 GB, sobram 2 GB livres no disco C:', 2],
+    ['Exportei o vídeo; o disco C: tem 2,2 GB livres', 2.2], ['O disco tem 6 GB livres', 6], ['disco cheio', 0], ['Error: no space left on device', 0]];
+  const errC = contam.filter(([t, v]) => E.lerDisco(t) !== v).map(([t, v]) => [t, v, E.lerDisco(t)]);
+  conf('33BP contam: disco C, C:, unidade C, disco local, SSD, HD do PC, "no disco"', !errC.length, errC);
+  const naoContam = ['o pendrive tem 1,6 GB livres', 'a pasta do Drive tem 2 GB livres', 'o vídeo ocupa 1,5 GB, sobram 2 GB livres no cartão', 'o celular tem 2 GB livres',
+    'D: 1 GB livres', 'disco D: 1 GB livres', 'unidade E: com 2 GB livres', 'a pasta de brutos tem 2 GB livres', '1,6 GB livres', 'Free: 512 MB', 'o HD externo tem 1 GB livre',
+    'Na nuvem sobram 2 GB livres', 'o vídeo tem 2 GB livres no cartão SD'];
+  const errN = naoContam.filter(t => E.lerDisco(t) !== null).map(t => [t, E.lerDisco(t)]);
+  conf('33BP não contam: pendrive, cartão, Drive, nuvem, pasta, vídeo, celular, D:/E:, HD externo, número solto', !errN.length, errN);
+  conf('33BP linha com C: e D: pega o C:', E.lerDisco('D: 200 GB livres, C: 0,5 GB livres') === 0.5 && E.lerDisco('C: 0,5 GB livres e D: 1 GB livres') === 0.5,
+    [E.lerDisco('D: 200 GB livres, C: 0,5 GB livres'), E.lerDisco('C: 0,5 GB livres e D: 1 GB livres')]);
+  // Rota: frase do pendrive não guarda nada nem avisa; disco_gb sempre vale; resposta com cartão não muda o guardado.
+  { const P = await setup(); const av = [];
+    P.c.avisarCelular = async (t, ti, ex) => { av.push({ t, ti, ex }); };
+    const a = await T(P, { texto: 'copia os vídeos para o pendrive', tela: false, pc: L });
+    await poll(P, K1);
+    await P.rota(req({ id: a.id, linha: 'Copiando: o pendrive tem 1,6 GB livres' }, K1), '/pc/andamento', U);
+    const d0 = await P.discoDe('pc1');
+    conf('33BP andamento do pendrive: nada guardado, sem aviso de disco', d0 === null && !av.some(x => /disco/.test(x.t)), { d0, av });
+    await P.rota(req({ id: a.id, linha: 'o pendrive tem 1,6 GB livres', disco_gb: 40 }, K1), '/pc/andamento', U);
+    const d1 = await P.discoDe('pc1');
+    await P.rota(req({ id: a.id, linha: 'passo', disco_gb: 1.2 }, K1), '/pc/andamento', U);
+    const d2 = await P.discoDe('pc1');
+    conf('33BP disco_gb sempre conta (40, depois 1,2 com aviso)', d1 && d1.gb === 40 && d2 && d2.gb === 1.2 && av.filter(x => /disco quase cheio/.test(x.t)).length === 1, { d1, d2, av });
+    await P.rota(req({ id: a.id, estado: 'feita', resposta: 'Copiei. O vídeo ocupa 1,5 GB, sobram 2 GB livres no cartão.' }, K1), '/pc/resultado', U);
+    conf('33BP resposta com cartão não muda o disco guardado', (await P.discoDe('pc1')).gb === 1.2, await P.discoDe('pc1')); }
+  // Desligado: volta ao leitor antigo (número solto conta).
+  E.DISCO.SO_COM_CONTEXTO = false;
+  const antigo = [E.lerDisco('1,6 GB livres'), E.lerDisco('o vídeo ocupa 1,5 GB, sobram 2 GB livres no cartão'), E.lerDisco('D: 1 GB livres')];
+  E.DISCO.SO_COM_CONTEXTO = true;
+  conf('33BP desligado (SO_COM_CONTEXTO = false): volta ao antigo', antigo[0] === 1.6 && antigo[1] === 2 && antigo[2] === 1, antigo);
+  conf('33BP interruptor na lista branca (padrão true)', M.INTERR_PADRAO['DISCO.SO_COM_CONTEXTO'] === true, M.INTERR_PADRAO['DISCO.SO_COM_CONTEXTO']);
+  conf('33BP PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
