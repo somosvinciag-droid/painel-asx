@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, SILENCIO, deMadrugada, tocaDeNoite } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -1027,7 +1027,7 @@ export class ParteDoPC {
     const linha = String(c.linha || '').slice(0, 300);
     t.progresso = (t.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
     { const k = linha.trim().toLowerCase();   // 33BA: conta andamento novo (para saber se a volta teve progresso)
-      if (k && (t.sem_pausa ? k !== String(t.progresso.at(-2) || '').trim().toLowerCase() : !(t.vistos || []).includes(k))) t.novos = (t.novos || 0) + 1; }
+      if (k && !soEspera(k) && (t.sem_pausa ? k !== String(t.progresso.at(-2) || '').trim().toLowerCase() : !(t.vistos || []).includes(k))) t.novos = (t.novos || 0) + 1; }
     if (falaDeEsperaUso(linha)) { this.marcarUso(t); await this.anotarEsperaUso(t, pc.id); }   // 32AV: só conta (grava junto, abaixo)
     else fecharUso(t, Date.now());   // 33BB
     if (!t.comecou) t.comecou = Date.now();   // 18/12: cronômetro (espera x trabalho)
@@ -1089,6 +1089,11 @@ export class ParteDoPC {
     if (estado !== 'cancelada') { delete t.ceder; delete t.cederVez; delete t.pausada; }
     if (t.estado !== 'cancelada') t.estado = estado;
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
+    // Revisor BH: pausa sozinha (girando em falso) no meio de uma volta de conferir/insistir/aguardando fecha feita com a
+    // entrega de antes (como o print no AW); cancelada por ele segue cancelada, com a entrega de antes junto.
+    const pausaVolta = VOLTA_PERDIDA.ligado && t.antesVolta !== undefined && t.antesPrint === undefined && estado === 'cancelada' && !!t.pausada && !t.cancelou && !t.ceder && !t.empurrar && !t.rev;
+    if (pausaVolta) { soltarAntes(t); t.estado = 'feita'; delete t.pausada; }
+    else if (t.cancelou && t.estado === 'cancelada' && t.antesPrint === undefined) soltarAntes(t);
     delete t.antesVolta; fecharUso(t, Date.now());   // 33BB: a volta chegou e voltou; a espera por uso acabou
     // Revisor AT: a volta do print cobrado (31AP) só traz "print salvo em…": a entrega de verdade é a de antes (vai junto
     // ao aviso, ao ver_tarefa_pc e à revisão). Sem print (erro/pergunta da volta) a tarefa fica feita, com a nota.

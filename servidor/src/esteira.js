@@ -511,7 +511,10 @@ export function naoEncerra(t) {
     const x = (t.texto || '') + '\n' + (t.resposta || '');
     return temDinheiro(x) || SO_ELE_FECHA.test(semAcento(x));
   }
-  const pedido = semAcento(t.texto || '').replace(/\bnao\b[^.\n]*/g, ' ').replace(CREDITO, ' ');
+  const bruto = semAcento(t.texto || '').replace(CREDITO, ' ');
+  // Revisor BH: R$ ou campanha/anúncio com ativ/gast em QUALQUER lugar do pedido (mesmo depois de "não") segue guardada.
+  if (/r\$/.test(bruto) || (/\bcampanha|\banunci/.test(bruto) && /\bativ|\bgast/.test(bruto))) return true;
+  const pedido = bruto.replace(/\bnao\b[^.\n]*/g, ' ');
   const p = pedido + '\n' + semAcento(t.resposta || '').replace(CREDITO, ' ');
   return temDinheiro(p) || SO_ELE_FECHA.test(p);
 }
@@ -644,7 +647,11 @@ export function temDinheiro(texto) {
 // editor, arquivos, manutenção) cuja pergunta é só "Continuo?" depois do limite também continua sozinha, no mesmo teto
 // AUTO.MAX, se a última volta teve progresso (andamento novo ou resposta diferente). Tela fica como antes (atrapalha o mouse).
 // Desligar: SEM_PERGUNTAR.SEM_TELA = false.
-export const SEM_PERGUNTAR = { ligado: true, SEM_TELA: true };
+export const SEM_PERGUNTAR = { ligado: true, SEM_TELA: true, ESPERA_NAO_CONTA: true };
+// Revisor BH: linha que só espera ("Wait for battery", "Keep waiting", "Check progress", "Aguardando o render 45%") não é
+// andamento novo no 33BA (números diferentes não são progresso). Desligar: SEM_PERGUNTAR.ESPERA_NAO_CONTA = false.
+const SO_ESPERA = /\b(wait\w*|aguard\w*|esper(a|o|e|ar|ando|ei|amos)|watch\w*)\b|keep waiting|check(ing)? (the )?progress/;
+export function soEspera(linha) { return SEM_PERGUNTAR.ESPERA_NAO_CONTA !== false && SO_ESPERA.test(semAcento(linha)); }
 const NAO_PERGUNTE = /\bnao (me )?pergunte|\bsem (me )?perguntar|\bnao precisa (me )?perguntar|\besta dormindo\b/;
 export function pedeSemPerguntar(texto) { return SEM_PERGUNTAR.ligado !== false && NAO_PERGUNTE.test(semAcento(texto)); }
 // Em qualquer lugar do texto: publicar, pagar/comprar, apagar/excluir, mandar mensagem → nunca pula.

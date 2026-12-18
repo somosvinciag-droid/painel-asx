@@ -4302,5 +4302,83 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BD desligado (GUARDA_SO_PERGUNTA = false): volta a guardar como antes', E.naoEncerra(viva), 0);
   E.VIGIA.GUARDA_SO_PERGUNTA = true;
 }
+{ // 33BH (18/12) revisor BH de 983341c (33BA sem tela), 5b6bafa (33BB volta perdida/cronômetro) e 4e2e898 (33BD pergunta guardada)
+  const M = await import('../src/pc.js');
+  const E = await import('../src/esteira.js');
+  const S = 'sessao-bh-000001';
+  const PERG = 'Acabou o tempo da tarefa (30 min). O que já fiz continua feito. Continuo de onde parei? 1) Sim 2) Não';
+  const fim = (P, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, sessao: S, ...extra }, K1), '/pc/resultado', U);
+  const limite = (P, id) => fim(P, id, 'pergunta', PERG, { limite_tipo: true });
+  const andar = (P, id, linha) => P.rota(req({ id, linha }, K1), '/pc/andamento', U);
+  const tar = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const mexer = async (P, id, f) => { const l = await P.tarefas(); f(l.find(x => x.id === id)); await P.gravarTarefas(l); };
+  async function nova(a) {
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push(titulo + ': ' + texto); return { ok: true }; };
+    const x = await T(P, { pc: L, revisar: false, ...a });
+    await poll(P, K1);
+    return { P, a: x, av };
+  }
+  // 1) 33BA: linhas que só esperam (números/palavras diferentes) não são andamento novo.
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    await andar(x.P, x.a.id, 'Lendo o código do corte');
+    const r1 = (await limite(x.P, x.a.id)).o; await poll(x.P, K1, { ids: [] });
+    for (const l of ['Rodando no computador: Wait for battery', 'Rodando no computador: Wait more for battery result', 'Keep waiting', 'Check progress', 'Aguardando o render (45%)', 'Esperando o teste 3'])
+      await andar(x.P, x.a.id, l);
+    const r2 = (await limite(x.P, x.a.id)).o; const t = await tar(x.P, x.a.id);
+    conf('33BH sem tela que só esperou (wait/keep waiting/aguardando): não é progresso, vira pergunta', r1.continuou && !r2.continuou && t.estado === 'pergunta' && !t.semTelaSozinha, { r2, e: t.estado, novos: t.novos }); }
+  { const x = await nova({ texto: 'TERMINAR 2 MELHORIAS no editor e teste tudo', onde: 'editor' });
+    await andar(x.P, x.a.id, 'Lendo o código do corte');
+    await limite(x.P, x.a.id); await poll(x.P, K1, { ids: [] });
+    await andar(x.P, x.a.id, 'Keep waiting'); await andar(x.P, x.a.id, 'Ajustei o corte de silêncio');
+    const r2 = (await limite(x.P, x.a.id)).o; const t = await tar(x.P, x.a.id);
+    conf('33BH sem tela com um passo de verdade entre as esperas: continua sozinha', r2.continuou && r2.sem_tela && (t.vistos || []).length <= 200, r2); }
+  // 2) 33BB: várias linhas de espera seguidas contam o intervalo uma vez só.
+  { const x = await nova({ texto: 'No Canva, troque a capa do post de teste', tela: true });
+    off += 60e3; await andar(x.P, x.a.id, 'Aguardando o Leonardo largar o mouse');
+    off += 10 * 60e3; await andar(x.P, x.a.id, 'Aguardando o Leonardo largar o mouse (2)');
+    off += 10 * 60e3; await andar(x.P, x.a.id, 'Aguardando o Leonardo largar o mouse (3)');
+    off += 10 * 60e3; await andar(x.P, x.a.id, 'Abrindo o Canva');
+    off += 2 * 60e3; await fim(x.P, x.a.id, 'feita', 'Troquei a capa. Print salvo em C:\\tarefas\\bh\\capa.png');
+    off -= 33 * 60e3;
+    const r = ((await x.P.s.get('pcTempos')) || []).at(-1);
+    conf('33BH 3 linhas de espera seguidas: 30 min de espera por uso, contados uma vez', r && r.uso === 1800 && r.trabalho === 120, r); }
+  // 3) 33BB: pausa sozinha ou cancelamento DELE no meio de uma volta de conferir/insistir: a entrega de antes volta.
+  const conferindo = async (texto = 'A conta de anúncios está restrita.') => {
+    const x = await nova({ texto: 'No Meta, ative a campanha de teste', tela: true });
+    const r = (await fim(x.P, x.a.id, 'feita', texto)).o;
+    await poll(x.P, K1);
+    return { ...x, r };
+  };
+  { const x = await conferindo();
+    await mexer(x.P, x.a.id, t => { t.pausada = Date.now(); });
+    await fim(x.P, x.a.id, 'cancelada', 'Conferindo de novo…');
+    const t = await tar(x.P, x.a.id), v = await ver(x.P, x.a.id);
+    conf('33BH pausa sozinha no conferir: fecha feita com a entrega de antes (não vira "Continuo?") e antesVolta sai', x.r.conferindo && t.estado === 'feita' &&
+      /^A conta de anúncios está restrita\./.test(t.resposta) && /conferência automática parou/.test(t.resposta) && !t.pausada && t.antesVolta === undefined &&
+      /^A conta/.test(v.resposta || ''), { e: t.estado, r: t.resposta }); }
+  { const x = await conferindo('Não consegui ativar a campanha de teste.');
+    await F(x.P, 'cancelar_tarefa_pc', { id: x.a.id });
+    await fim(x.P, x.a.id, 'cancelada', 'Parei.');
+    const t = await tar(x.P, x.a.id);
+    conf('33BH cancelada por ele no insistir: segue cancelada, a entrega de antes aparece e antesVolta sai', x.r.insistiu && t.estado === 'cancelada' &&
+      /^Não consegui ativar a campanha de teste\./.test(t.resposta) && t.antesVolta === undefined, { r: t.resposta }); }
+  { M.VOLTA_PERDIDA.ligado = false;
+    const x = await conferindo();
+    await mexer(x.P, x.a.id, t => { t.pausada = Date.now(); });
+    await fim(x.P, x.a.id, 'cancelada', 'Conferindo de novo…');
+    M.VOLTA_PERDIDA.ligado = true;
+    const t = await tar(x.P, x.a.id);
+    conf('33BH VOLTA_PERDIDA.ligado = false: pausa no conferir vira "Continuo?" como antes', t.estado === 'pergunta' && /Pausei sozinha/.test(t.resposta), { e: t.estado }); }
+  // 4) 33BD: "não ..." no pedido não apaga dinheiro nem campanha ativa/gastando.
+  conf('33BH "Não esqueça de pausar a campanha que está gastando R$ 30": continua guardada', E.naoEncerra({ texto: 'Não esqueça de pausar a campanha que está gastando R$ 30', resposta: 'Sigo? 1) Sim 2) Não' }), 0);
+  conf('33BH "não deixe o anúncio ativo": continua guardada', E.naoEncerra({ texto: 'Ajuste o texto e não deixe o anúncio ativo', resposta: 'Sigo? 1) Sim 2) Não' }), 0);
+  conf('33BH proibição de publicar/enviar ainda some (caso ao vivo fecha)', !E.naoEncerra({ texto: 'Leia a loja. SÓ LEITURA: não mudar, enviar, publicar nada.', resposta: 'Leio 20 páginas? 1) Sim 2) Não' }), 0);
+  { const lig = E.soEspera('Keep waiting') && E.soEspera('Rodando no computador: Wait for battery') && !E.soEspera('Testes passaram como esperado') && !E.soEspera('Ajustei o corte');
+    E.SEM_PERGUNTAR.ESPERA_NAO_CONTA = false; const desl = !E.soEspera('Keep waiting'); E.SEM_PERGUNTAR.ESPERA_NAO_CONTA = true;
+    conf('33BH soEspera: só linha de espera; desligar = ESPERA_NAO_CONTA false', lig && desl, { lig, desl }); }
+  conf('33BH PC_INSTRUCOES igual', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
