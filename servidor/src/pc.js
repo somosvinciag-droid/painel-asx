@@ -107,7 +107,7 @@ const TEXTO_CONFERIR = 'Antes de concluir, confira de outros 2 jeitos (outra bus
 // nem .png/.jpg → UMA continuação leve pedindo o print (sem mudar nada). Desligar: PRINT_PROVA.ligado = false;
 // sem_print = true na tarefa também.
 export const PRINT_PROVA = { ligado: true, LIMITE_MIN: 8 };
-const TEXTO_PRINT = 'Tire um print da tela que mostra o resultado (sem mudar nada) e diga onde salvou. Seja direto.';
+const TEXTO_PRINT = 'Tire um print da tela que mostra o resultado (sem mudar nada) e diga onde salvou. Não publique, pague, apague, envie nem troque nada. Seja direto.';
 const TEM_PRINT = /\bprints?\b|\bprintei\b|captura|screenshot|\.(png|jpe?g)\b/;
 const MEXEU = /\b(mudei|alterei|configurei|criei|subi|publiquei|pausei|ativei|desativei|editei|salvei|troquei|cadastrei|agendei|preenchi|apaguei|exclui|instalei|atualizei|ajustei|renomeei|removi|adicionei)\b/;
 const NAO_MUDOU = /\bnao (mudei|alterei|mexi|troquei|editei|salvei|publiquei|fiz|precisei mudar|foi preciso mudar)( em)? nada|\bnada (foi |precisou ser )?(mudado|alterado|mexido|editado)|\bsem (mudar|alterar|mexer)( em)? nada|\bnenhuma (mudanca|alteracao)|\bja esta(va)? (assim|certo|configurad|ativ|pausad|publicad)/;
@@ -987,6 +987,14 @@ export class ParteDoPC {
     if (estado !== 'cancelada') { delete t.ceder; delete t.cederVez; delete t.pausada; }
     if (t.estado !== 'cancelada') t.estado = estado;
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
+    // Revisor AT: a volta do print cobrado (31AP) só traz "print salvo em…": a entrega de verdade é a de antes (vai junto
+    // ao aviso, ao ver_tarefa_pc e à revisão). Sem print (erro/pergunta da volta) a tarefa fica feita, com a nota.
+    const voltouPrint = t.antesPrint !== undefined && estado !== 'cancelada' && t.estado !== 'cancelada';
+    if (voltouPrint) {
+      t.resposta = (t.antesPrint + '\n\n' + (estado === 'feita' ? 'Prova: ' : 'Não veio o print: ') + curto(t.resposta, 500)).slice(0, 20000);
+      t.estado = 'feita';
+      delete t.antesPrint;
+    }
     // 18/12 (conserto 4): a "cancelada" que veio da pausa automática (não foi o Leonardo) vira pergunta.
     const pausou = !!(t.pausada && t.estado === 'cancelada' && estado === 'cancelada' && !t.cancelou);
     if (pausou) {
@@ -1024,14 +1032,14 @@ export class ParteDoPC {
       t.estado = 'pergunta';   // o PC não mandou a sessão: não dá para continuar de onde parou
       t.resposta = 'Fiquei sem passo novo, parei para mudar de caminho e o PC não mandou como continuar de onde parei. O que já fiz continua feito. Recomeço do início? 1) Sim 2) Não';
     }
-    if (Array.isArray(c.arquivos)) t.arquivos = c.arquivos.slice(0, 20).map(x => String(x).slice(0, 300));
+    if (Array.isArray(c.arquivos)) t.arquivos = [...new Set((voltouPrint ? (t.arquivos || []) : []).concat(c.arquivos.map(x => String(x).slice(0, 300))))].slice(0, 20);   // AT: o print soma
     delete t.item;
     t.atualizado = Date.now();
     // 18/12: erro passageiro (rede, timeout, 429, 5xx) → tenta de novo UMA vez sozinho, sem avisar.
-    const retentar = this.deveRetentar(t, estado, pausou || cedeu);
+    const retentar = this.deveRetentar(t, estado, pausou || cedeu || voltouPrint);
     // 18/12: voltou "não consegui/não encontrei" → insiste UMA vez na mesma sessão antes de entregar.
     // (a pergunta de limite do tipo segue o caminho dela: continua sozinha ou vai para ele)
-    const insistir = !retentar && this.deveInsistir(t, estado, pausou || cedeu || (estado === 'pergunta' && c.limite_tipo === true));
+    const insistir = !retentar && this.deveInsistir(t, estado, pausou || cedeu || voltouPrint || (estado === 'pergunta' && c.limite_tipo === true));
     // 18/12 (conserto 2): conferente no fim: a resposta traz nome ou dado de outro cliente?
     let conferente = null;
     if (t.cliente && t.estado !== 'cancelada' && !insistir && !retentar && !empurrado) {
@@ -1075,7 +1083,7 @@ export class ParteDoPC {
       return json({ ok: true, insistiu: true });
     }
     // 28Z: feita com conclusão negativa/alerta grave sem prova → confere de outros 2 jeitos (uma vez), antes da revisão.
-    if (this.deveConferir(t, estado, pausou || cedeu || empurrado)) {
+    if (this.deveConferir(t, estado, pausou || cedeu || empurrado || voltouPrint)) {
       t.conferiuNegativo = Date.now();
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Concluiu algo negativo sem prova: pedi para conferir de outros 2 jeitos (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1087,6 +1095,7 @@ export class ParteDoPC {
     // 31AP: mexeu na tela e não mandou print → pede o print UMA vez (peso leve, sem mudar nada), antes da revisão.
     if (this.devePrint(t, estado, pausou || cedeu || empurrado)) {
       t.pediuPrint = Date.now();
+      t.antesPrint = String(t.resposta || '').slice(0, 19000);   // Revisor AT: a entrega de verdade (a volta só traz o print)
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Mexeu na tela e não mandou print: pedi o print do resultado (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);

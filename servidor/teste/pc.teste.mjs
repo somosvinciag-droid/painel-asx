@@ -3239,5 +3239,56 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
       (await r4.text()) === USADO && (await tarefaDe(P4, e.id)).estado === 'pergunta', { ft, e: (await tarefaDe(P4, e.id)).estado });
   }
 }
+{ // 32AT (18/12) revisor AT de d125e2d (limite real), d00bbd6 (print cobrado), f55badb ("Deixar pra lá") e da89373 (NAO_META)
+  // Bug: a volta do print cobrado só traz "print salvo em…" e trocava a entrega de verdade (o aviso, o ver_tarefa_pc e a
+  // revisão ficavam sem o resultado); "não consegui o print" ainda puxava o insistir (3ª volta) e o erro da volta virava erro.
+  const E = await import('../src/esteira.js');
+  const S = 'sessao-at-000001';
+  const fim = (P, id, resposta, extra = {}) => P.rota(req({ id, sessao: S, estado: 'feita', resposta, ...extra }, K1), '/pc/resultado', U);
+  const pedir = async (P, extraT = {}) => {
+    const a = await T(P, { texto: 'No Meta, pause a campanha de teste', pc: L, tela: true, revisar: false, ...extraT });
+    await poll(P, K1);
+    const r = await fim(P, a.id, 'Pausei a campanha de teste e o conjunto B.', { arquivos: ['C:\\tarefas\\at\\relatorio.txt'] });
+    const it = ((await poll(P, K1, { ids: [] })).o.tarefas || []).find(i => i.id === a.id);
+    return { a, r: r.o, it };
+  };
+  const tar = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  { const P = await setup(); const x = await pedir(P);
+    conf('32AT texto do print proíbe publicar, pagar, apagar, enviar e trocar', x.r.pedindo_print && /sem mudar nada/.test(x.it.texto) &&
+      /Não publique, pague, apague, envie nem troque nada\./.test(x.it.texto), x.it);
+    await fim(P, x.a.id, 'Print salvo em C:\\tarefas\\at\\tela.png', { arquivos: ['C:\\tarefas\\at\\tela.png'] });
+    const v = await ver(P, x.a.id), t = await tar(P, x.a.id);
+    conf('32AT volta do print: a entrega de verdade fica (e o print vai junto)', v.estado === 'feita' && /^Pausei a campanha de teste e o conjunto B\./.test(t.resposta) &&
+      /Prova: Print salvo em/.test(t.resposta) && /Pausei a campanha/.test(JSON.stringify(v)) && t.antesPrint === undefined, { v: v.estado, r: t.resposta });
+    conf('32AT volta do print: os arquivos de antes ficam e o print soma', JSON.stringify(t.arquivos) === JSON.stringify(['C:\\tarefas\\at\\relatorio.txt', 'C:\\tarefas\\at\\tela.png']), t.arquivos); }
+  { const P = await setup(); const x = await pedir(P);
+    const r2 = await fim(P, x.a.id, 'Não consegui tirar o print, a captura não abriu.');
+    const t = await tar(P, x.a.id);
+    conf('32AT "não consegui o print": não insiste nem confere (sem 3ª volta); feita com a entrega e a nota', !r2.o.insistiu && !r2.o.conferindo && t.estado === 'feita' && !t.insistiu &&
+      /^Pausei a campanha/.test(t.resposta) && /Prova: Não consegui tirar o print/.test(t.resposta), { r: r2.o, t: [t.estado, t.resposta] }); }
+  { const P = await setup(); const x = await pedir(P);
+    const r2 = await fim(P, x.a.id, 'Erro: timeout de rede.', { estado: 'erro' });
+    const t = await tar(P, x.a.id);
+    conf('32AT erro na volta do print: não vira erro nem retenta (a pausa já foi feita)', !r2.o.retentou && t.estado === 'feita' && /^Pausei a campanha/.test(t.resposta) &&
+      /Não veio o print: Erro: timeout/.test(t.resposta), { r: r2.o, t: [t.estado, t.resposta] }); }
+  { const P = await setup(); const x = await pedir(P);
+    const r2 = await fim(P, x.a.id, 'Bati o limite de tempo. Continuo?', { estado: 'pergunta', limite_tipo: true });
+    const t = await tar(P, x.a.id);
+    conf('32AT volta do print que bate o limite (8 min): não continua até 45, fica feita', !r2.o.continuou && t.estado === 'feita' && !t.continuou && /^Pausei a campanha/.test(t.resposta), { r: r2.o, t: t.estado }); }
+  { const P = await setup(); const x = await pedir(P);
+    await F(P, 'cancelar_tarefa_pc', { id: x.a.id });
+    await fim(P, x.a.id, 'Parei.', { estado: 'cancelada' });
+    conf('32AT cancelada por ele durante o print: segue cancelada', (await tar(P, x.a.id)).estado === 'cancelada'); }
+  // Conferido sem bug: Meta forte passa por cima de Google/Loja Integrada/Merchant/Mercado Livre (Herbomel no PC do Leonardo segue barrada).
+  for (const s of ['No Gerenciador de Anúncios, pause a campanha da Herbomel com o vídeo do Google Drive', 'Suba no Instagram da Herbomel o vídeo do Google Drive',
+    'No Facebook, crie a campanha da Herbomel com o catálogo da Loja Integrada', 'Na Meta, suba o anúncio da Herbomel com o link do Mercado Livre']) {
+    const P = await setup();
+    const r = await T(P, { texto: s, pc: L, tela: true, cliente: 'Herbomel' });
+    conf('32AT Meta da Herbomel no PC do Leonardo segue pedindo confirmação: ' + s.slice(0, 40), r.erro && /PC Gabriela/.test(r.erro) && !r.id, r);
+  }
+  // Conferido sem bug: manutenção não sobe pelo "~N min"; o limite real não vira vídeo (aviso por passo igual).
+  conf('32AT manutenção com "~40 min": fica no tipo', E.limiteReal({ tipo: 'manutencao', limiteTipo: 5, texto: 'limpe o disco, leva ~40 min', lista: [], pc: 'x', chave: null }).limite_min === 5);
+  conf('32AT limite real 45 numa de tela: aviso de travou continua o de tela', E.limiteTravou({ tipo: 'tela', limiteTipo: 15, limite_min: 45, texto: 'troque o lance' }) === E.VIGIA.TRAVOU_TELA_MS);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
