@@ -3514,7 +3514,8 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const cheio7 = r7.av.find(a => /cheio$/.test(a.titulo));
   console.log('  32AU fila de 7 num PC de 2 vagas: ' + m7.length + ' avisos no minuto do botão (' + m7.map(a => a.titulo).join(' | ') + '); botões até 19:20: ' + b7.length);
   conf('32AU fila de 7: no minuto do botão saem 2 botões + 1 "PC cheio" (antes 5 botões)', m7.length === 3 && botoes(m7).length === 2 && cheio7 && hm(cheio7.em) === hm(b7[0].em) && /5 esperando/.test(cheio7.texto), m7.map(a => a.titulo));
-  conf('32AU fila de 7: no máximo 2 botões por hora do mesmo PC', b7.every(a => b7.filter(b => Math.abs(b.em - a.em) < 60 * MIN).length <= 2), b7.map(a => E.horaMin(a.em)));
+  // Revisor AW: a hora fecha no relógio do vigiar; o "em" do aviso leva uns ms de relógio de verdade (folga de 5 s).
+  conf('32AU fila de 7: no máximo 2 botões por hora do mesmo PC', b7.every(a => b7.filter(b => Math.abs(b.em - a.em) < 60 * MIN - 5000).length <= 2), b7.map(a => E.horaMin(a.em)));
   E.OUTRO_PC.MAX_POR_PC = 0;
   const r0 = await dia(7, 140);
   E.OUTRO_PC.MAX_POR_PC = 2;
@@ -3622,6 +3623,110 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('32AS AUTO.ligado = false: igual a antes (insiste na 4ª, sem contador, sem nota)', d.r4.insistiu && !d.t.voltasAuto && !d.v.voltas_auto && !d.t.tetoAuto &&
       d.itens.some(i => i.id === d.a.id && i.tipo === 'continuar'), { r4: d.r4, n: d.t.voltasAuto }); }
   conf('32AS PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+{ // 32AW (18/12) revisor AW de aef2fdd (print sem apagar), 88cb62d (espera por uso), 356c44f (botões por hora) e 3b64757 (teto de voltas)
+  const { AUTO } = await import('../src/pc.js');
+  const E = await import('../src/esteira.js');
+  const S = 'sessao-aw-000001';
+  const fim = (P, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, sessao: S, ...extra }, K1), '/pc/resultado', U);
+  const tar = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const mexer = async (P, id, f) => { const l = await P.tarefas(); f(l.find(x => x.id === id)); await P.gravarTarefas(l); };
+  async function nova(extraT = {}) {
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push(titulo + ': ' + texto); return { ok: true }; };
+    const a = await T(P, { texto: 'No Meta, ative a campanha de teste', pc: L, tela: true, revisar: false, ...extraT });
+    await poll(P, K1);
+    return { P, a, av };
+  }
+  // 1) Bug: t.voltasAuto nunca zerava. A resposta dele é trabalho novo pedido por ele: o teto recomeça (e só aí).
+  { const x = await nova({ texto: 'No Canva, troque a capa do post de teste' }); await mexer(x.P, x.a.id, t => { t.voltasAuto = 3; });
+    await fim(x.P, x.a.id, 'erro', 'Não consegui achar as fotos da capa.');
+    const t0 = await tar(x.P, x.a.id);
+    conf('32AW teto: "não consegui" no teto não insiste (como antes)', t0.estado === 'erro' && !t0.insistiu && t0.voltasAuto === 3 && !!t0.tetoAuto, { e: t0.estado, n: t0.voltasAuto });
+    const rr = await F(x.P, 'responder_tarefa_pc', { id: x.a.id, texto: 'As fotos estão na pasta Capas; continue', esperar: false });
+    const t1 = await tar(x.P, x.a.id), v1 = await ver(x.P, x.a.id);
+    conf('32AW resposta dele zera o teto (voltasAuto 0, sem teto_voltas velho no ver_tarefa_pc)', !rr.erro && t1.voltasAuto === 0 && !t1.tetoAuto && !v1.voltas_auto && !v1.teto_voltas, { n: t1.voltasAuto, v: v1.teto_voltas });
+    await poll(x.P, K1);
+    const r = (await fim(x.P, x.a.id, 'erro', 'API Error: 529 Overloaded. Tente novamente.')).o;
+    const t2 = await tar(x.P, x.a.id);
+    conf('32AW depois da resposta dele a volta automática acontece de novo (retentar)', r.retentou && t2.voltasAuto === 1 && t2.estado === 'fila', { r, n: t2.voltasAuto, e: t2.estado }); }
+  { const x = await nova(); await mexer(x.P, x.a.id, t => { t.voltasAuto = 3; });
+    await fim(x.P, x.a.id, 'erro', 'API Error: 529 Overloaded. Tente novamente.');
+    const t = await tar(x.P, x.a.id);
+    conf('32AW só a resposta dele zera: entrega no teto não zera sozinha', t.estado === 'erro' && t.voltasAuto === 3 && !t.retentou, { e: t.estado, n: t.voltasAuto }); }
+  // 2) A nota do teto: uma vez só, nenhum aviso a mais além do aviso de fim, estado final coerente (não fica rodando).
+  { const x = await nova(); await mexer(x.P, x.a.id, t => { t.voltasAuto = 3; });
+    await fim(x.P, x.a.id, 'erro', 'Não consegui ativar a campanha.');
+    const t = await tar(x.P, x.a.id), v = await ver(x.P, x.a.id);
+    const vezes = s => (String(s).match(/Parei de tentar sozinho/g) || []).length;
+    conf('32AW nota do teto: 1 aviso só (o de fim), a nota 1 vez nele e 1 vez na resposta; estado erro, nada na fila',
+      x.av.length === 1 && vezes(x.av[0]) === 1 && vezes(t.resposta) === 1 && t.estado === 'erro' && !((await x.P.s.get('pcFila:' + t.pc)) || []).length &&
+      t.progresso.filter(l => /Parei de tentar sozinho/.test(l)).length === 1 && /insistir/.test(v.teto_voltas), { av: x.av, r: t.resposta, e: t.estado }); }
+  // 3) AT: a volta do print que acaba fora do caminho normal não pode esconder a entrega nem deixar antesPrint guardado.
+  const pedir = async () => {
+    const x = await nova({ texto: 'No Meta, pause a campanha de teste' });
+    const r = (await fim(x.P, x.a.id, 'feita', 'Pausei a campanha de teste e o conjunto B.')).o;
+    await poll(x.P, K1);
+    return { ...x, r };
+  };
+  { const x = await pedir();
+    await fim(x.P, x.a.id, 'feita', '');
+    const t = await tar(x.P, x.a.id);
+    conf('32AW volta do print vazia: a entrega fica e antesPrint sai', x.r.pedindo_print && t.estado === 'feita' && /^Pausei a campanha de teste/.test(t.resposta) && t.antesPrint === undefined, { e: t.estado, r: t.resposta }); }
+  { const x = await pedir();
+    await F(x.P, 'cancelar_tarefa_pc', { id: x.a.id });
+    await fim(x.P, x.a.id, 'cancelada', 'Parei.');
+    const t = await tar(x.P, x.a.id), v = await ver(x.P, x.a.id);
+    conf('32AW cancelada por ele no print: segue cancelada, a entrega aparece e antesPrint sai', t.estado === 'cancelada' && /^Pausei a campanha de teste/.test(t.resposta) &&
+      /Pausei a campanha/.test(v.resposta || '') && t.antesPrint === undefined, { r: t.resposta, a: t.antesPrint !== undefined }); }
+  { const x = await pedir();
+    await mexer(x.P, x.a.id, t => { t.pausada = Date.now(); });
+    await fim(x.P, x.a.id, 'cancelada', 'Tirando o print…');
+    const t = await tar(x.P, x.a.id);
+    conf('32AW pausa sozinha no print: fecha feita com a entrega (não vira "Continuo?") e antesPrint sai', t.estado === 'feita' && /^Pausei a campanha de teste/.test(t.resposta) &&
+      /Não veio o print/.test(t.resposta) && t.antesPrint === undefined && !t.pausada && /tarefa pronta/.test(x.av.at(-1) || ''), { e: t.estado, r: t.resposta, av: x.av }); }
+  { const x = await pedir();
+    await x.P.rota(req({ id: x.a.id, linha: 'Tirando o print' }, K1), '/pc/andamento', U);
+    off += 30 * 60e3;   // PC caiu no meio do print (o agente voltou sem ela) → a tarefa é dada por perdida
+    await poll(x.P, K1, { ids: [] });
+    off -= 30 * 60e3;
+    const t = await tar(x.P, x.a.id);
+    conf('32AW PC caiu no print: a entrega fica na resposta e antesPrint sai', /^Pausei a campanha de teste/.test(t.resposta || '') && /reiniciou/.test(t.resposta || '') && t.antesPrint === undefined, { e: t.estado, r: t.resposta }); }
+  // 4) AU: no máximo 2 botões por PC por hora; zera depois de 1 h; botão que não saiu não conta.
+  { const P = await setup();
+    for (let i = 1; i <= 6; i++) await T(P, { texto: 'copia as fotos ' + i + ' para a pasta nova', pc: L, tela: false });
+    const outro = (await P.pcs()).find(p => p.apelido === G);
+    let falha = new Set(), chamadas = 0; const saiu = [];
+    P.podeMudarPc = async t => (t.estado === 'fila' ? { pc: outro, motivo: 'vaga' } : null);
+    P.botaoOutroPc = async t => { chamadas++; if (falha.has(t.texto)) return null; saiu.push(t.texto); return { ok: true }; };
+    const t0 = Date.now();
+    falha = new Set(['copia as fotos 1 para a pasta nova']);
+    await E.vigiar(P, t0);
+    conf('32AW botão que não saiu não conta: saem 2 outros no mesmo minuto', saiu.length === 2 && !saiu.includes('copia as fotos 1 para a pasta nova') && chamadas === 3, { saiu, chamadas });
+    await E.vigiar(P, t0 + 30 * 60e3);
+    const n30 = saiu.length;
+    await E.vigiar(P, t0 + 59 * 60e3);
+    const n59 = saiu.length;
+    await E.vigiar(P, t0 + 60 * 60e3 + 1000);
+    conf('32AW 2 por hora: nada novo em 30 e 59 min; com 1 h a contagem zera e saem mais 2', n30 === 2 && n59 === 2 && saiu.length === 4, { n30, n59, saiu }); }
+  // 5) AV: o tempo que o PC esperou ele largar o mouse não é trabalho: nem "lenta", nem LIMITE_REAL.
+  { const x = await nova({ texto: 'No Canva, troque a capa do post de teste' });
+    await x.P.rota(req({ id: x.a.id, linha: 'Aguardando o Leonardo largar o mouse' }, K1), '/pc/andamento', U);
+    off += 40 * 60e3;
+    await fim(x.P, x.a.id, 'feita', 'Troquei a capa. Print salvo em C:\\tarefas\\aw\\capa.png');
+    off -= 40 * 60e3;
+    const t = await tar(x.P, x.a.id);
+    const dur = await x.P.duracoes();
+    const lentas = (await x.P.problemas()).filter(p => p.tipo === 'lenta');
+    const ev = (await x.P.problemas()).filter(p => p.tipo === 'espera_uso');
+    conf('32AW espera por uso: não anota duração (LIMITE_REAL) nem "lenta"; o espera_uso segue anotado', t.estado === 'feita' && !!t.esperouUso && dur.length === 0 && lentas.length === 0 && ev.length === 1, { dur, lentas, ev: ev.length }); }
+  { const x = await nova({ texto: 'No Canva, troque a capa do post de teste' });
+    await x.P.rota(req({ id: x.a.id, linha: 'Abrindo o Canva' }, K1), '/pc/andamento', U);
+    off += 40 * 60e3;
+    await fim(x.P, x.a.id, 'feita', 'Troquei a capa. Print salvo em C:\\tarefas\\aw\\capa.png');
+    off -= 40 * 60e3;
+    conf('32AW sem espera por uso: a demorada segue anotada (duração e "lenta")', (await x.P.duracoes()).length === 1 && (await x.P.problemas()).some(p => p.tipo === 'lenta')); }
+  conf('32AW AUTO segue ligado e PC_INSTRUCOES igual', AUTO.ligado === true && (await import('../src/pc.js')).PC_INSTRUCOES.length === 2554);
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

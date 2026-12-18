@@ -130,6 +130,13 @@ export function autoPode(t, tipo) {
   return (t.voltasAuto || 0) < teto;
 }
 function contarAuto(t) { if (AUTO.ligado) t.voltasAuto = (t.voltasAuto || 0) + 1; }
+// Revisor AW: a volta do print (31AP) acabou sem a entrega de antes ir para a resposta (cancelada por ele, PC caiu,
+// venceu): a entrega de verdade volta para a resposta (com a nota) e antesPrint sai do armazenamento.
+function soltarPrint(t, nota = 'Não veio o print: ') {
+  if (t.antesPrint === undefined) return;
+  t.resposta = (t.antesPrint + '\n\n' + nota + curto(t.resposta, 500)).slice(0, 20000);
+  delete t.antesPrint;
+}
 const notaTeto = n => 'Parei de tentar sozinho depois de ' + n + ' voltas.';
 // Revisor V (V1): em pergunta, insistir SÓ quando é "onde está / qual pasta / qual arquivo / qual link / em que lugar";
 // nunca em pergunta que pede licença para mexer, com opções Sim/Não, nem em tarefa urgente.
@@ -345,6 +352,9 @@ export class ParteDoPC {
     t.progresso = (t.progresso || []).concat('Leonardo respondeu: ' + texto.slice(0, 200)).slice(-PC_MAX_LINHAS);
     delete t.pausada; delete t.semNovo; delete t.vistos;
     delete t.voltar;   // 18/12: a conversa assumiu; a volta sozinha marcada não vale mais
+    // Revisor AW: resposta/pedido dele é trabalho novo pedido por ele → o teto de voltas automáticas (32AS) recomeça.
+    if (t.voltasAuto) t.voltasAuto = 0;
+    delete t.tetoAuto; delete t.tetoPend;
     t.atualizado = Date.now();
     const dono = this.marcarLugar(t, await this.lugarDe(t, t.pc || 'pc1', lista.filter(x => x !== t)));
     if (dono) {
@@ -860,14 +870,14 @@ export class ParteDoPC {
           await this.s.put('pcFila:' + id, fila.slice(-20));
         } else {
           t.estado = 'erro'; delete t.voltar;
-          t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.';
+          t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.'; soltarPrint(t);
           t.atualizado = agora;
           perdidas.push(t);
         }
         mudou = true;
       } else if (t.estado === 'rodando' && agora - this.sinal(t) > PC_PERDIDA_MS) {
         t.estado = 'erro'; delete t.voltar;
-        t.resposta = 'O conector do PC reiniciou (ou o PC desligou) no meio desta tarefa e ela parou. O que já tinha sido feito continua feito; confira e mande de novo o que faltar.';
+        t.resposta = 'O conector do PC reiniciou (ou o PC desligou) no meio desta tarefa e ela parou. O que já tinha sido feito continua feito; confira e mande de novo o que faltar.'; soltarPrint(t);
         t.atualizado = agora;
         perdidas.push(t);
         mudou = true;
@@ -917,7 +927,7 @@ export class ParteDoPC {
       const t = lista.find(y => y.id === x.id);
       if (t && t.estado === 'fila' && x.tipo !== 'cancelar') {
         t.estado = 'erro'; delete t.voltar;
-        t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.';
+        t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.'; soltarPrint(t);
         t.atualizado = agora;
         mudou = true;
       }
@@ -1022,12 +1032,16 @@ export class ParteDoPC {
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
     // Revisor AT: a volta do print cobrado (31AP) só traz "print salvo em…": a entrega de verdade é a de antes (vai junto
     // ao aviso, ao ver_tarefa_pc e à revisão). Sem print (erro/pergunta da volta) a tarefa fica feita, com a nota.
-    const voltouPrint = t.antesPrint !== undefined && estado !== 'cancelada' && t.estado !== 'cancelada';
+    // Revisor AW: a pausa automática no meio da volta do print também fecha como feita (não vira "Continuo?" que, com
+    // "Não" ou 24 h, deixava a entrega escondida em antesPrint). Cancelada por ele: segue cancelada, com a entrega.
+    const pausaPrint = t.antesPrint !== undefined && estado === 'cancelada' && !!t.pausada && !t.cancelou && !t.ceder && !t.empurrar && !t.rev;
+    const voltouPrint = t.antesPrint !== undefined && ((estado !== 'cancelada' && t.estado !== 'cancelada') || pausaPrint);
     if (voltouPrint) {
       t.resposta = (t.antesPrint + '\n\n' + (estado === 'feita' ? 'Prova: ' : 'Não veio o print: ') + curto(t.resposta, 500)).slice(0, 20000);
       t.estado = 'feita';
       delete t.antesPrint;
-    }
+      if (pausaPrint) delete t.pausada;
+    } else if (t.cancelou && t.estado === 'cancelada') soltarPrint(t);
     // 18/12 (conserto 4): a "cancelada" que veio da pausa automática (não foi o Leonardo) vira pergunta.
     const pausou = !!(t.pausada && t.estado === 'cancelada' && estado === 'cancelada' && !t.cancelou);
     if (pausou) {
@@ -1437,7 +1451,9 @@ export class ParteDoPC {
   // Sem primeiro passo (comecou) não dá para saber quando começou: não conta. Nunca lança erro.
   async anotarDuracao(pcId, t, trabalhoMs, agora = Date.now()) {
     try {
-      if (!LENTAS.ligado || !t.comecou || t.duracaoAnotada) return;
+      // Revisor AW: o PC segurou a tarefa esperando ele largar o mouse (32AV): esse tempo não é trabalho, então não
+      // entra nas durações (nem "lenta", nem o LIMITE_REAL do lugar).
+      if (!LENTAS.ligado || !t.comecou || t.duracaoAnotada || t.esperouUso) return;
       const k = chaveLenta(t, this.usaTela(t));
       if (!k) return;
       const seg = Math.round(trabalhoMs / 1000);
