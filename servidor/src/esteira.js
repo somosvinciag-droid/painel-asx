@@ -424,6 +424,13 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
 // (b) ela espera a vez na tela (ou vaga no PC cheio) há ESPERA_MS, e o outro PC está ligado e livre e o mapa de logins,
 // a saúde dos logins e a ficha do cliente não prendem a tarefa ao PC atual. Só de 7 h às 23 h. Só o toque dele muda o
 // PC (mesmo caminho de pc_confirmado); tarefa já começada e editor nunca. Desligar: OUTRO_PC.ligado = false.
+// 29AE (reclamação "como está a execução das tarefas?" e muita notificação às 7 h): UM aviso "Bom dia: o que rolou
+// de noite" na primeira volta das 7 h (7:00 a 7:59, uma vez por dia), com as tarefas prontas e com erro desde as 23 h
+// por PC, o gasto alto guardado da madrugada e as perguntas esperando (P1, P2...). Junta nele o aviso das perguntas da
+// manhã e o gasto guardado (não saem mais à parte). Noite vazia e sem pergunta: nada sai. Prioridade normal (3), sem
+// botões (os botões seguem nos lembretes normais). Desligar: BOM_DIA.ligado = false (volta ao de antes).
+export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIORIDADE: 3, TITULO: 'Bom dia: o que rolou de noite' };
+
 export const OUTRO_PC = { ligado: true, FORA_MS: 5 * 60e3, ESPERA_MS: 15 * 60e3, ROTULO: 'Mandar p/ outro PC' };
 
 // 25T: entregue ao PC e ainda não começou (esperando vaga no agente). Fila da tela (aguardando) não entra.
@@ -539,6 +546,9 @@ export async function vigiar(P, agora = Date.now()) {
   // Aviso da manhã: uma vez por dia, na primeira volta das 7 h (fora disso não sai, nem no dia em que liga).
   const fazManha = novo && hAgora === VIGIA.PERG_MANHA && v.manhaDia !== diaBR(agora);
   if (fazManha) v.manhaDia = diaBR(agora);
+  // 29AE: bom dia (ver BOM_DIA): na mesma volta das 7 h, uma vez por dia.
+  const bomDia = BOM_DIA.ligado !== false && hAgora === VIGIA.PERG_MANHA && v.bomDiaDia !== diaBR(agora);
+  if (bomDia) v.bomDiaDia = diaBR(agora);
   const encerrar = t => {
     t.estado = 'cancelada';
     t.resposta = 'Encerrada sozinha: ficou 24 h esperando resposta. O que já tinha sido feito continua feito. ' +
@@ -608,10 +618,11 @@ export async function vigiar(P, agora = Date.now()) {
       texto: ultimos.map(linhaPerg).join('\n') + '\nSem resposta, encerro em 1 h (o que já foi feito continua feito). Responda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.ultimo = ultimos.map(t => t.id);
   }
+  const linhasManha = manha.map(({ t, ultimo }) => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + (ultimo ? ' (último aviso: encerra em 1 h)' : '') +
+    (perguntaDe(t, 120) || '\n  ' + curto(t.texto))).join('\n');
   if (manha.length) {   // aviso único das 7 h: todas as perguntas abertas de todos os PCs, sem seq de tarefa
-    avisos.push({ titulo: manha.length === 1 ? 'Bom dia: 1 pergunta aberta' : 'Bom dia: ' + manha.length + ' perguntas abertas',
-      texto: manha.map(({ t, ultimo }) => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + (ultimo ? ' (último aviso: encerra em 1 h)' : '') +
-        (perguntaDe(t, 120) || '\n  ' + curto(t.texto))).join('\n') + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });
+    if (!bomDia) avisos.push({ titulo: manha.length === 1 ? 'Bom dia: 1 pergunta aberta' : 'Bom dia: ' + manha.length + ' perguntas abertas',
+      texto: linhasManha + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });   // 29AE: com o bom dia, vai dentro dele
     feito.manha = manha.map(m => m.t.id);
   }
   if (feito.encerradas.length) {
@@ -784,13 +795,49 @@ export async function vigiar(P, agora = Date.now()) {
       else { v.gastoGuardado = [].concat(v.gastoGuardado || []).filter(g => g.dia !== hoje); avisos.push(aviso); }
     }
   }
+  const gastoNoite = [];   // 29AE: com o bom dia, o gasto guardado vai dentro dele
   if (v.gastoGuardado && !quieto) {   // V3: o gasto alto que caiu de madrugada sai na primeira volta acordado
     for (const g of [].concat(v.gastoGuardado)) {
       const ontem = g.dia !== hoje;
-      avisos.push({ titulo: ontem ? 'Gasto dos PCs alto ontem' : g.titulo, texto: (ontem ? g.texto.replace(/^Hoje:/, 'Ontem:') : g.texto) + '\n(Guardado da madrugada.)' });
+      const a = { titulo: ontem ? 'Gasto dos PCs alto ontem' : g.titulo, texto: (ontem ? g.texto.replace(/^Hoje:/, 'Ontem:') : g.texto) };
+      if (bomDia) gastoNoite.push(a);
+      else avisos.push({ titulo: a.titulo, texto: a.texto + '\n(Guardado da madrugada.)' });
     }
   }
   if (!quieto || ![].concat(v.gastoGuardado || []).length) delete v.gastoGuardado;
+
+  // 29AE: o aviso do bom dia (tarefas da noite por PC, erros, gasto guardado e perguntas esperando).
+  if (bomDia) {
+    const ini = Date.parse(hoje + 'T00:00:00Z') + 3 * 3600e3 - (24 - BOM_DIA.DESDE_HORA) * 3600e3;
+    const daNoite = e => lista.filter(t => t.estado === e && (t.atualizado || t.criado || 0) >= ini && (t.atualizado || t.criado || 0) <= agora)
+      .sort((a, b) => (a.atualizado || a.criado || 0) - (b.atualizado || b.criado || 0));
+    const prontas = daNoite('feita'), erros = daNoite('erro');
+    const perg = novo ? manha.map(m => m.t) : lista.filter(t => t.estado === 'pergunta');
+    const partes = [];
+    if (prontas.length) {
+      const ids = [...new Set(prontas.map(t => t.pc || 'pc1'))];
+      let usadas = 0;
+      const blocos = ids.map(id => {
+        const d = prontas.filter(t => (t.pc || 'pc1') === id);
+        const mostra = d.slice(0, Math.max(0, BOM_DIA.LINHAS - usadas)); usadas += mostra.length;
+        return nome(id) + ' (' + d.length + '):' + (mostra.length ? '\n' + mostra.map(t => '• ' + curto(t.texto, 45)).join('\n') : '');
+      });
+      partes.push('Prontas desde as ' + BOM_DIA.DESDE_HORA + ' h: ' + prontas.length + '\n' + blocos.join('\n') +
+        (prontas.length > usadas ? '\n• e mais ' + (prontas.length - usadas) : ''));
+    }
+    if (erros.length) {
+      partes.push('Com erro (' + erros.length + '):\n' + erros.slice(0, BOM_DIA.ERROS).map(t => '• ' + curto(t.texto, 45) + ' (' + nome(t.pc || 'pc1') + ', id ' + t.id + ')').join('\n') +
+        (erros.length > BOM_DIA.ERROS ? '\n• e mais ' + (erros.length - BOM_DIA.ERROS) : ''));
+    }
+    for (const g of gastoNoite) partes.push(g.titulo + ':\n' + g.texto);
+    if (perg.length) {
+      partes.push((perg.length === 1 ? '1 pergunta esperando você' : perg.length + ' perguntas esperando você') + ':\n' +
+        (novo ? linhasManha : perg.map(t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + '\n  ' + curto(t.texto)).join('\n')) +
+        '\nResponda pelo Claude (é só dizer o número, ex.: P1).');
+    }
+    feito.bomDia = { prontas: prontas.length, erros: erros.length, gasto: gastoNoite.length, perguntas: perg.length, saiu: partes.length > 0 };
+    if (partes.length) avisos.push({ titulo: BOM_DIA.TITULO, opcoes: { prioridade: BOM_DIA.PRIORIDADE }, texto: partes.join('\n\n') });
+  }
 
   // 4) Resumo da noite (uma vez por dia, depois das 22 h).
   if (horaBRnum(agora) >= VIGIA.RESUMO_HORA && v.resumoDia !== hoje) {

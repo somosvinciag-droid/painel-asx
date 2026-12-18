@@ -1490,7 +1490,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     const fora = lem.filter(x => x.h < 7 || x.h >= 23);
     conf('25S nenhum lembrete fora das 7 h às 23 h', !fora.length, fora.map(x => x.h + 'h ' + x.titulo));
     const manha = lem.filter(x => /^Bom dia/.test(x.titulo));
-    conf('25S às 7 h: aviso único da manhã, sem seq, com P1, o PC, a pergunta e as opções', manha.length === 2 && manha[0].h === 7 && manha[0].n === 2 &&
+    conf('25S às 7 h: aviso único da manhã, sem seq, com P1, o PC, a pergunta e as opções', manha.length === 2 && manha[0].h === 7 && !(manha[0].extra && manha[0].extra.seq) &&
       /P1 · PC do Leonardo/.test(manha[0].texto) && /Qual pasta uso\?/.test(manha[0].texto) && /1\) Fotos · 2\) Imagens/.test(manha[0].texto), manha);
     const tres = lem.filter(x => /esperando você/.test(x.titulo)).map(x => x.h);
     conf('25S acordado: lembrete a cada 3 h, no máximo 4 (10, 13, 16, 19 h)', JSON.stringify(tres) === '[10,13,16,19]', tres);
@@ -1863,12 +1863,14 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     av.length = 0;
     const v = await P.vigiar();
     conf('27W V3 às 3 h: gasto alto não sai, fica guardado', v.gastoGuardado && !av.some(x => /Gasto/.test(x.titulo)), { v, av: av.map(x => x.titulo) });
+    E.BOM_DIA.ligado = false;   // 29AE: aqui confere o caminho antigo (com o bom dia o gasto vai dentro dele; ver 29AE)
     ir(hora(7));
     await pollO(P, K1); await pollO(P, K2);
     const v7 = await P.vigiar();
     conf('27W V3 às 7 h: o gasto alto guardado sai uma vez', av.filter(x => /Gasto dos PCs alto/.test(x.titulo) && x.h === 7).length === 1 && !v7.gasto, av.map(x => x.h + 'h ' + x.titulo));
     await P.vigiar();
     conf('27W V3 não repete o gasto guardado', av.filter(x => /Gasto dos PCs alto/.test(x.titulo)).length === 1, av.map(x => x.h + 'h ' + x.titulo));
+    E.BOM_DIA.ligado = true;
     off = base;
   }
   {
@@ -2077,8 +2079,10 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     await P.s.put('pcGasto', g);
     await P.vigiar();
     conf('28AC AC4 de madrugada nada de gasto sai', !av.some(x => /Gasto/.test(x.titulo)), av.map(x => x.titulo));
+    E.BOM_DIA.ligado = false;   // 29AE: caminho antigo (com o bom dia, ver 29AE)
     ir(hora(7)); await poll(P, K1);
     await P.vigiar(); await P.vigiar();
+    E.BOM_DIA.ligado = true;
     const gs = av.filter(x => /Gasto dos PCs alto/.test(x.titulo));
     conf('28AC AC4 às 7 h saem os dois (ontem e hoje), uma vez cada',
       gs.length === 2 && gs.some(x => /ontem/.test(x.titulo) && /^Ontem: US\$ 9\.00/.test(x.texto)) && gs.some(x => /hoje/.test(x.titulo) && /^Hoje: US\$ 8\.00/.test(x.texto)), gs);
@@ -2546,6 +2550,100 @@ console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floo
     conf('29AD acabaram as duas: a nova sai sozinha', ids(await poll(P, K1, { ids: [] })).includes('nova:' + c.id)); }
   const { PC_INSTRUCOES } = await import('../src/pc.js');
   conf('29AD PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+{ // 29AE (18/12) bom dia único às 7 h: o que rolou de noite (prontas e erros por PC, gasto guardado, perguntas)
+  const E = await import('../src/esteira.js');
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const ir = ms => { off += ms - Date.now(); };
+  const base = off;
+  const BD = /^Bom dia: o que rolou de noite$/;
+  async function cenaAE() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async function (texto, titulo, extra) { av.push({ texto, titulo, extra, h: E.horaBRnum(Date.now()) }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    return { P, av };
+  }
+  async function fazer(P, k, pc, textos, estado = 'feita') {
+    const ts = [];
+    for (const texto of textos) ts.push(await T(P, { texto, pc, tela: false, revisar: false }));
+    await poll(P, k);
+    for (const t of ts) await P.rota(req({ id: t.id, estado, resposta: estado === 'erro' ? 'Erro: deu ruim.' : 'Pronto.' }, k), '/pc/resultado', U);
+    return ts;
+  }
+  { // 1) tarefas prontas de madrugada: às 7 h sai UM aviso com a contagem por PC (5 nomes + "e mais N"), erro, prioridade 3
+    const { P, av } = await cenaAE();
+    ir(hora(1));
+    await fazer(P, K1, L, ['Renomear fotos da pasta A', 'Renomear fotos da pasta B', 'Listar arquivos da pasta C', 'Copiar planilha D']);
+    await fazer(P, K2, G, ['Baixar notas da pasta E', 'Conferir pasta F', 'Organizar pasta G']);
+    await fazer(P, K2, G, ['Mover vídeos da pasta H'], 'erro');
+    ir(hora(7) + 5 * 60e3); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    const r = await P.vigiar();
+    const bd = av.filter(x => BD.test(x.titulo));
+    const b = bd[0] || {};
+    conf('29AE às 7 h: UM aviso "Bom dia: o que rolou de noite", prioridade 3, sem seq', bd.length === 1 && b.extra && b.extra.prioridade === 3 && !b.extra.seq && av.length === 1, av);
+    conf('29AE contagem por PC desde as 23 h (4 + 3) e o erro', /Prontas desde as 23 h: 7/.test(b.texto) && /PC do Leonardo \(4\):/.test(b.texto) && /PC Gabriela \(3\):/.test(b.texto) &&
+      /Com erro \(1\):\n• Mover vídeos da pasta H \(PC Gabriela/.test(b.texto), b.texto);
+    conf('29AE no máximo 5 nomes + "e mais 2"', (b.texto.match(/^• (Renomear|Listar|Copiar|Baixar|Conferir|Organizar)/gm) || []).length === 5 && /• e mais 2/.test(b.texto), b.texto);
+    conf('29AE o vigia conta o que saiu', r.bomDia && r.bomDia.prontas === 7 && r.bomDia.erros === 1 && r.bomDia.saiu, r.bomDia);
+    await P.vigiar(); ir(hora(7) + 50 * 60e3); await poll(P, K1); await poll(P, K2); await P.vigiar();
+    conf('29AE não repete no mesmo dia', av.filter(x => BD.test(x.titulo)).length === 1, av.map(x => x.h + 'h ' + x.titulo));
+    off = base;
+  }
+  { // 2) com pergunta e gasto guardado: junta tudo num aviso só (sem o "Bom dia: 1 pergunta aberta" nem o gasto à parte)
+    const { P, av } = await cenaAE();
+    ir(hora(2));
+    await fazer(P, K1, L, ['Renomear fotos da pasta A']);
+    const q = await T(P, { texto: 'Organizar as fotos de outubro', pc: L, tela: false, revisar: false });
+    await poll(P, K1);
+    await P.rota(req({ id: q.id, estado: 'pergunta', resposta: 'Qual pasta uso? 1) Fotos 2) Imagens' }, K1), '/pc/resultado', U);
+    ir(hora(3));
+    const g = {}; const dia = d => new Date(Date.now() - 3 * 3600e3 - d * 86400e3).toISOString().slice(0, 10);
+    for (let d = 1; d <= 5; d++) g[dia(d)] = { total: { n: 5, custo: 4, tokens: 1 } };
+    g[dia(0)] = { total: { n: 9, custo: 9, tokens: 1 } };
+    await P.s.put('pcGasto', g);
+    await poll(P, K1); await poll(P, K2);
+    const v3 = await P.vigiar();
+    conf('29AE às 3 h: gasto alto guardado, nada sai', v3.gastoGuardado && !av.some(x => /Gasto/.test(x.titulo) && x.h === 3), av.map(x => x.h + 'h ' + x.titulo));
+    ir(hora(7)); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    await P.vigiar();
+    const b = av.find(x => BD.test(x.titulo)) || {};
+    conf('29AE com pergunta e gasto: só UM aviso às 7 h', av.length === 1 && !av.some(x => /pergunta aberta|perguntas abertas/.test(x.titulo) || /^Gasto/.test(x.titulo)), av.map(x => x.titulo));
+    conf('29AE o bom dia traz a pergunta (P1, PC, pergunta e opções)', /1 pergunta esperando você/.test(b.texto) && /P1 · PC do Leonardo/.test(b.texto) && /Qual pasta uso\?/.test(b.texto) &&
+      /1\) Fotos · 2\) Imagens/.test(b.texto) && /ex\.: P1/.test(b.texto), b.texto);
+    conf('29AE o bom dia traz o gasto guardado (sem perder o texto)', /Gasto dos PCs alto hoje:\nHoje: US\$ 9\.00/.test(b.texto) && /PC do Leonardo \(1\)/.test(b.texto), b.texto);
+    ir(hora(7) + 30 * 60e3); await poll(P, K1); await poll(P, K2); await P.vigiar();
+    conf('29AE gasto guardado não sai de novo depois', !av.some(x => /^Gasto/.test(x.titulo)) && av.filter(x => BD.test(x.titulo)).length === 1, av.map(x => x.titulo));
+    off = base;
+  }
+  { // 3) noite vazia (só coisa feita antes das 23 h) e sem pergunta: nada sai
+    const { P, av } = await cenaAE();
+    ir(hora(22));
+    await fazer(P, K1, L, ['Renomear fotos da pasta A']);
+    ir(hora(7)); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    const r = await P.vigiar();
+    conf('29AE noite vazia: nada sai', !av.length && r.bomDia && !r.bomDia.saiu, { av, b: r.bomDia });
+    off = base;
+  }
+  { // 4) BOM_DIA.ligado = false: como era (aviso das perguntas à parte e sem o bom dia novo)
+    const { P, av } = await cenaAE();
+    E.BOM_DIA.ligado = false;
+    ir(hora(2));
+    await fazer(P, K1, L, ['Renomear fotos da pasta A']);
+    const q = await T(P, { texto: 'Organizar as fotos de outubro', pc: L, tela: false, revisar: false });
+    await poll(P, K1);
+    await P.rota(req({ id: q.id, estado: 'pergunta', resposta: 'Qual pasta uso? 1) Fotos 2) Imagens' }, K1), '/pc/resultado', U);
+    ir(hora(7)); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    const r = await P.vigiar();
+    conf('29AE desligado: sai o "Bom dia: 1 pergunta aberta" de antes (sem extra) e não o novo', !r.bomDia && av.length === 1 && av[0].titulo === 'Bom dia: 1 pergunta aberta' && !av[0].extra, av);
+    E.BOM_DIA.ligado = true;
+    off = base;
+  }
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  conf('29AE PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
