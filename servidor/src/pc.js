@@ -127,7 +127,7 @@ export function semPrintDoQueMexeu(resposta, arquivos) {
 // "comecou") só ganhava o começo depois da resposta, e o tempo parado na pergunta entrava na ESPERA da tela (contado 2
 // vezes, junto do "esperando você"). Agora, ao virar pergunta (ou na resposta, para as de antes sem pergDesde), o
 // começo fica na entrega ao PC (ou na hora da pergunta). Espera = só fila da tela/vez. Desligar: CRONO.PERGUNTA_FORA = false.
-export const CRONO = { PERGUNTA_FORA: true };
+export const CRONO = { PERGUNTA_FORA: true, USO_FORA: true };
 const comecoAte = (t, ate) => (t.entregue && t.entregue >= (t.criado || 0) && t.entregue <= ate ? t.entregue : ate);
 export const AUTO = { ligado: true, MAX: 3, RESERVA: 1, PRIORIDADE: { conferir: 1, insistir: 1, retentar: 2, limite: 2, empurrao: 2, voltar: 2, print: 3 } };
 export function autoPode(t, tipo) {
@@ -142,6 +142,36 @@ function soltarPrint(t, nota = 'Não veio o print: ') {
   if (t.antesPrint === undefined) return;
   t.resposta = (t.antesPrint + '\n\n' + nota + curto(t.resposta, 500)).slice(0, 20000);
   delete t.antesPrint;
+}
+// 33BB (revisor de 32AW): volta automática (conferir, insistir, volta "aguardando", print) que NÃO chega ao PC (3
+// tentativas ou venceu guardada) com uma entrega feita antes: fecha feita com essa entrega e a LINHA, em vez do erro
+// "Mande de novo" (que fazia repetir a ação: publicar/mandar duas vezes). Sem entrega antes: erro como sempre. PC caiu no
+// meio da volta: segue erro, com a entrega de antes junto. antesVolta = a entrega guardada ao mandar a volta (sai em
+// qualquer resultado). Desligar: VOLTA_PERDIDA.ligado = false.
+export const VOLTA_PERDIDA = { ligado: true, LINHA: 'A conferência automática não chegou ao PC; a entrega acima é a de antes.' };
+function guardarAntes(t) { if (VOLTA_PERDIDA.ligado && t.estado === 'feita') t.antesVolta = String(t.resposta || '').slice(0, 19000); }
+function fecharComAntes(t) {
+  const antes = t.antesPrint !== undefined ? t.antesPrint : t.antesVolta;
+  if (!VOLTA_PERDIDA.ligado || antes === undefined) return false;
+  t.estado = 'feita'; delete t.voltar;
+  t.resposta = (antes + '\n\n' + VOLTA_PERDIDA.LINHA).slice(0, 20000);
+  t.progresso = (t.progresso || []).concat(VOLTA_PERDIDA.LINHA).slice(-PC_MAX_LINHAS);
+  delete t.antesPrint; delete t.antesVolta;
+  return true;
+}
+function soltarAntes(t) {
+  soltarPrint(t);
+  if (t.antesVolta === undefined) return;
+  if (VOLTA_PERDIDA.ligado) t.resposta = (t.antesVolta + '\n\nA conferência automática parou: ' + curto(t.resposta, 500)).slice(0, 20000);
+  delete t.antesVolta;
+}
+// 33BB: a espera por ele largar o mouse (32AV) vai para a espera do cronômetro (pcTempos), não para o trabalho. Conta
+// do aviso/linha de espera até a próxima linha de andamento (ou o resultado); só a parte depois do começo (antes do
+// começo já é espera). Desligar: CRONO.USO_FORA = false.
+function fecharUso(t, agora) {
+  if (!t.usoDesde) return;
+  t.usoMs = (t.usoMs || 0) + Math.max(0, agora - Math.max(t.usoDesde, t.comecou || agora));
+  delete t.usoDesde;
 }
 const notaTeto = n => 'Parei de tentar sozinho depois de ' + n + ' voltas.';
 // Revisor V (V1): em pergunta, insistir SÓ quando é "onde está / qual pasta / qual arquivo / qual link / em que lugar";
@@ -629,6 +659,10 @@ export class ParteDoPC {
     await this.anotarProblema('espera_uso', t, 'pc:' + String(pc ? pc.apelido || pc.nome : pcId || t.pc || 'pc1').slice(0, 40));
     return true;
   }
+  marcarUso(t) {   // 33BB: começo da espera por uso (para o cronômetro)
+    if (!CRONO.USO_FORA || !ESPERA_USO.ligado || t.usoDesde || !this.usaTela(t)) return false;
+    t.usoDesde = Date.now(); return true;
+  }
   async problemas() { try { return (await this.s.get('pcProblemas')) || []; } catch (e) { return []; } }
 
   async receitas() { return (await this.s.get('pcReceitas')) || {}; }
@@ -838,7 +872,7 @@ export class ParteDoPC {
       const lista = await this.tarefas();
       const dono = await this.telaDe(pc.id, lista);
       const t = dono && lista.find(x => x.id === dono.id);
-      if (t && (t.estado === 'rodando' || (t.estado === 'fila' && t.entregue)) && await this.anotarEsperaUso(t, pc.id)) await this.gravarTarefas(lista);
+      if (t && (t.estado === 'rodando' || (t.estado === 'fila' && t.entregue))) { const m = this.marcarUso(t); if ((await this.anotarEsperaUso(t, pc.id)) || m) await this.gravarTarefas(lista); }
     }
     if (Array.isArray(c.ids)) await this.conferirIds(pc.id, c.ids.slice(0, 200).map(String));
     await this.liberarTela(pc.id);  // solta a tela de tarefa morta e começa a próxima que esperava
@@ -892,14 +926,14 @@ export class ParteDoPC {
           await this.s.put('pcFila:' + id, fila.slice(-20));
         } else {
           t.estado = 'erro'; delete t.voltar;
-          t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.'; soltarPrint(t);
+          if (!fecharComAntes(t)) { t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.'; soltarPrint(t); }
           t.atualizado = agora;
           perdidas.push(t);
         }
         mudou = true;
       } else if (t.estado === 'rodando' && agora - this.sinal(t) > PC_PERDIDA_MS) {
         t.estado = 'erro'; delete t.voltar;
-        t.resposta = 'O conector do PC reiniciou (ou o PC desligou) no meio desta tarefa e ela parou. O que já tinha sido feito continua feito; confira e mande de novo o que faltar.'; soltarPrint(t);
+        t.resposta = 'O conector do PC reiniciou (ou o PC desligou) no meio desta tarefa e ela parou. O que já tinha sido feito continua feito; confira e mande de novo o que faltar.'; soltarAntes(t);
         t.atualizado = agora;
         perdidas.push(t);
         mudou = true;
@@ -949,7 +983,7 @@ export class ParteDoPC {
       const t = lista.find(y => y.id === x.id);
       if (t && t.estado === 'fila' && x.tipo !== 'cancelar') {
         t.estado = 'erro'; delete t.voltar;
-        t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.'; soltarPrint(t);
+        if (!fecharComAntes(t)) { t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.'; soltarPrint(t); }
         t.atualizado = agora;
         mudou = true;
       }
@@ -992,7 +1026,8 @@ export class ParteDoPC {
     }
     const linha = String(c.linha || '').slice(0, 300);
     t.progresso = (t.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
-    if (falaDeEsperaUso(linha)) await this.anotarEsperaUso(t, pc.id);   // 32AV: só conta (grava junto, abaixo)
+    if (falaDeEsperaUso(linha)) { this.marcarUso(t); await this.anotarEsperaUso(t, pc.id); }   // 32AV: só conta (grava junto, abaixo)
+    else fecharUso(t, Date.now());   // 33BB
     if (!t.comecou) t.comecou = Date.now();   // 18/12: cronômetro (espera x trabalho)
     // 18/12 (conserto 4): passo repetido conta; 40 seguidos sem nada novo → pausa sozinha (vira pergunta, nada se perde).
     if (!t.sem_pausa) {
@@ -1052,6 +1087,7 @@ export class ParteDoPC {
     if (estado !== 'cancelada') { delete t.ceder; delete t.cederVez; delete t.pausada; }
     if (t.estado !== 'cancelada') t.estado = estado;
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
+    delete t.antesVolta; fecharUso(t, Date.now());   // 33BB: a volta chegou e voltou; a espera por uso acabou
     // Revisor AT: a volta do print cobrado (31AP) só traz "print salvo em…": a entrega de verdade é a de antes (vai junto
     // ao aviso, ao ver_tarefa_pc e à revisão). Sem print (erro/pergunta da volta) a tarefa fica feita, com a nota.
     // Revisor AW: a pausa automática no meio da volta do print também fecha como feita (não vira "Continuo?" que, com
@@ -1126,7 +1162,7 @@ export class ParteDoPC {
     // Retentativa: como o insistir, fica "fila" e segura a vez da tela (não libera nem avisa). Com sessão continua
     // de onde parou; sem sessão manda de novo como nova.
     if (retentar) {
-      t.retentou = Date.now(); contarAuto(t);
+      t.retentou = Date.now(); contarAuto(t); guardarAntes(t);
       t.erroPassageiro = String(t.resposta || '').slice(0, 300);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Deu um erro passageiro: tentei de novo sozinho (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1145,7 +1181,7 @@ export class ParteDoPC {
     // Como a continuação por limite: fica "fila" e entregue = 0, então segura a vez da tela (não libera nem avisa).
     if (insistir) {
       const perg = estado === 'pergunta';
-      t.insistiu = Date.now(); contarAuto(t);
+      t.insistiu = Date.now(); contarAuto(t); guardarAntes(t);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat(perg ? 'Perguntou onde está algo: pedi para procurar sozinho antes de perguntar (uma vez só).'
         : 'Disse que não conseguiu: pedi para tentar mais 2 caminhos antes de entregar (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1157,7 +1193,7 @@ export class ParteDoPC {
     }
     // 28Z: feita com conclusão negativa/alerta grave sem prova → confere de outros 2 jeitos (uma vez), antes da revisão.
     if (this.deveConferir(t, estado, pausou || cedeu || empurrado || voltouPrint) && pode('conferir')) {
-      t.conferiuNegativo = Date.now(); contarAuto(t);
+      t.conferiuNegativo = Date.now(); contarAuto(t); guardarAntes(t);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Concluiu algo negativo sem prova: pedi para conferir de outros 2 jeitos (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
@@ -1190,7 +1226,7 @@ export class ParteDoPC {
     const primeira = !t.continuou && (t.limite_min || LIMITE_MAX_MIN) < LIMITE_MAX_MIN;
     const deNovo = !primeira && SEM_PERGUNTAR.ligado !== false && !!t.sem_perguntar && soContinuar(t.resposta);
     if (c.limite_tipo === true && t.estado === 'pergunta' && t.sessao && (primeira || deNovo) && pode('limite')) {
-      t.continuou = Date.now(); contarAuto(t);
+      t.continuou = Date.now(); contarAuto(t); guardarAntes(t);
       t.estado = 'fila';
       if (deNovo) {
         semPerg = true; t.semPerguntar = (t.semPerguntar || 0) + 1;
@@ -1364,6 +1400,7 @@ export class ParteDoPC {
       if (!pcs.some(p => p.id === id) || !this.podeVoltar(t)) { delete t.voltar; continue; }
       const v = t.voltar;
       const texto = textoVoltar(v.oque);
+      guardarAntes(t);   // 33BB
       t.estado = 'fila';
       t.paradoMs = (t.paradoMs || 0) + Math.max(0, agora - (v.desde || agora));   // cronômetro: entre voltas é espera
       t.voltar = { vezes: v.vezes, oque: v.oque, conferindo: agora };
@@ -1465,13 +1502,17 @@ export class ParteDoPC {
   // espera = até começar + tempo parado esperando a tela; voce = tempo parado numa pergunta; trabalho = o resto.
   async anotarTempo(pcId, t) {
     const fim = Date.now();
+    fecharUso(t, fim);
     const comecou = t.comecou || fim;
-    const espera = Math.max(0, comecou - t.criado) + (t.paradoMs || 0);
+    const uso = CRONO.USO_FORA ? (t.usoMs || 0) : 0;   // 33BB: esperando ele largar o mouse = espera
+    const espera = Math.max(0, comecou - t.criado) + (t.paradoMs || 0) + uso;
     const voce = t.pergMs || 0;
     const trabalho = Math.max(0, fim - t.criado - espera - voce);
     const tipo = t.tipo || (this.usaTela(t) ? 'tela' : 'arquivos');
     const r = { dia: diaBR(fim), pc: pcId, tipo, espera: Math.round(espera / 1000), trabalho: Math.round(trabalho / 1000), voce: Math.round(voce / 1000), estado: t.estado };
+    if (uso) r.uso = Math.round(uso / 1000);
     t.tempo = { espera_min: Math.round(r.espera / 6) / 10, trabalho_min: Math.round(r.trabalho / 6) / 10, esperando_voce_min: Math.round(r.voce / 6) / 10 };
+    if (r.uso) t.tempo.esperando_uso_min = Math.round(r.uso / 6) / 10;
     const todos = (await this.s.get('pcTempos')) || [];
     todos.push(r);
     await this.s.put('pcTempos', todos.slice(-400));

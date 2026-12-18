@@ -4104,5 +4104,106 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BC PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = base;
 }
+{ // 33BB (18/12) revisor de 32AW: (1) volta automática que não chega ao PC não pode virar "Mande de novo" quando já havia
+  // entrega feita (risco de repetir a ação); (2) a espera por ele largar o mouse (32AV) não é trabalho no cronômetro.
+  const M = await import('../src/pc.js');
+  const S = 'sessao-bb-000001';
+  const LINHA = 'A conferência automática não chegou ao PC; a entrega acima é a de antes.';
+  const fim = (P, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, sessao: S, ...extra }, K1), '/pc/resultado', U);
+  const tar = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  async function nova(texto = 'No Meta, ative a campanha de teste', extraT = {}) {
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (tx, titulo) => { av.push(titulo + ': ' + tx); return { ok: true }; };
+    const a = await T(P, { texto, pc: L, tela: true, revisar: false, ...extraT });
+    await poll(P, K1);
+    return { P, a, av };
+  }
+  // O PC pega a volta e depois diz que não tem: o servidor reentrega 3 vezes e na 4ª desiste.
+  const perder = async P => { await poll(P, K1, { ids: [] }); for (let i = 0; i < 4; i++) { off += 91e3; await poll(P, K1, { ids: [] }); } off -= 4 * 91e3; };
+  const vencer = async P => { off += 6.1 * 3600e3; await poll(P, K1); off -= 6.1 * 3600e3; };
+  const caiu = async (P, id) => { await poll(P, K1, { ids: [id] }); await P.rota(req({ id, linha: 'Conferindo de novo' }, K1), '/pc/andamento', U); off += 30 * 60e3; await poll(P, K1, { ids: [] }); off -= 30 * 60e3; };
+  // 1a) conferir negativo que não chega ao PC
+  { const x = await nova();
+    const r = (await fim(x.P, x.a.id, 'feita', 'A conta de anúncios está restrita.')).o;
+    await perder(x.P);
+    const t = await tar(x.P, x.a.id), v = await ver(x.P, x.a.id);
+    conf('33BB conferir não chegou ao PC (3 tentativas): fecha feita com a entrega de antes e a linha, sem "Mande de novo"', r.conferindo && t.estado === 'feita' &&
+      t.resposta === 'A conta de anúncios está restrita.\n\n' + LINHA && !/Mande de novo/.test(v.resposta || '') && t.antesVolta === undefined, { r, e: t.estado, res: t.resposta }); }
+  // 1b) insistir depois de uma "feita" que desistiu
+  { const x = await nova();
+    const r = (await fim(x.P, x.a.id, 'feita', 'Não consegui ativar a campanha de teste.')).o;
+    await perder(x.P);
+    const t = await tar(x.P, x.a.id);
+    conf('33BB insistir não chegou ao PC: fecha feita com a entrega de antes', r.insistiu && t.estado === 'feita' && t.resposta.startsWith('Não consegui ativar a campanha de teste.') && t.resposta.endsWith(LINHA), { r, e: t.estado, res: t.resposta }); }
+  // 1c) volta do print que não chega ao PC
+  { const x = await nova('No Meta, pause a campanha de teste');
+    const r = (await fim(x.P, x.a.id, 'feita', 'Pausei a campanha de teste e o conjunto B.')).o;
+    await perder(x.P);
+    const t = await tar(x.P, x.a.id);
+    conf('33BB print não chegou ao PC: fecha feita com a entrega (antes ficava erro "Mande de novo")', r.pedindo_print && t.estado === 'feita' &&
+      t.resposta === 'Pausei a campanha de teste e o conjunto B.\n\n' + LINHA && t.antesPrint === undefined, { r, e: t.estado, res: t.resposta }); }
+  // 1d) volta sozinha ("aguardando") que não chega ao PC
+  { const x = await nova('No Meta, suba o anúncio de teste');
+    await fim(x.P, x.a.id, 'feita', 'Subi o anúncio com print salvo em C:\\tarefas\\bb\\anuncio.png; aguardando análise do Meta.');
+    off += 11 * 60e3; const ids1 = await x.P.voltarAgora(); off -= 11 * 60e3;
+    await perder(x.P);
+    const t = await tar(x.P, x.a.id);
+    conf('33BB volta "aguardando" não chegou ao PC: fecha feita com a entrega de antes, sem volta pendente', ids1.includes(x.a.id) && t.estado === 'feita' &&
+      /^Subi o anúncio/.test(t.resposta) && t.resposta.endsWith(LINHA) && !t.voltar, { ids1, e: t.estado, res: t.resposta, v: t.voltar }); }
+  // 1e) venceu guardada (PC desligado 6 h) no meio do conferir
+  { const x = await nova();
+    await fim(x.P, x.a.id, 'feita', 'A conta de anúncios está restrita.');
+    await vencer(x.P);
+    const t = await tar(x.P, x.a.id);
+    conf('33BB conferir venceu guardado: fecha feita com a entrega de antes', t.estado === 'feita' && t.resposta === 'A conta de anúncios está restrita.\n\n' + LINHA, { e: t.estado, res: t.resposta }); }
+  // 1f) PC caiu no meio do conferir: segue erro, mas a entrega de antes aparece
+  { const x = await nova();
+    await fim(x.P, x.a.id, 'feita', 'A conta de anúncios está restrita.');
+    await caiu(x.P, x.a.id);
+    const t = await tar(x.P, x.a.id);
+    conf('33BB PC caiu no conferir: erro, com a entrega de antes na resposta', t.estado === 'erro' && /^A conta de anúncios está restrita\./.test(t.resposta) && /reiniciou/.test(t.resposta) && t.antesVolta === undefined, { e: t.estado, res: t.resposta }); }
+  // 1g) sem entrega anterior (retentar depois de erro passageiro): continua erro como hoje
+  { const x = await nova();
+    const r = (await fim(x.P, x.a.id, 'erro', 'API Error: 529 Overloaded. Tente novamente.')).o;
+    await perder(x.P);
+    const t = await tar(x.P, x.a.id);
+    conf('33BB retentar sem entrega anterior não chegou: segue erro "Mande de novo"', r.retentou && t.estado === 'erro' && /Mande de novo/.test(t.resposta) && !t.resposta.includes(LINHA), { r, e: t.estado, res: t.resposta }); }
+  // 1h) a volta chegou e voltou normal: nada da linha nova; antesVolta sai
+  { const x = await nova();
+    await fim(x.P, x.a.id, 'feita', 'A conta de anúncios está restrita.');
+    await poll(x.P, K1);
+    await fim(x.P, x.a.id, 'feita', 'Conferi em 2 lugares: a conta está restrita (print salvo em C:\\tarefas\\bb\\conta.png).');
+    const t = await tar(x.P, x.a.id);
+    conf('33BB volta que chega: caminho normal, sem a linha e sem antesVolta guardado', t.estado === 'feita' && /^Conferi em 2 lugares/.test(t.resposta) && !t.resposta.includes(LINHA) && t.antesVolta === undefined, { e: t.estado, res: t.resposta }); }
+  // 1i) desligado = antigo
+  { M.VOLTA_PERDIDA.ligado = false;
+    const x = await nova();
+    await fim(x.P, x.a.id, 'feita', 'A conta de anúncios está restrita.');
+    await perder(x.P);
+    M.VOLTA_PERDIDA.ligado = true;
+    const t = await tar(x.P, x.a.id);
+    conf('33BB VOLTA_PERDIDA.ligado = false: igual a antes (erro "Mande de novo")', t.estado === 'erro' && /Mande de novo/.test(t.resposta), { e: t.estado, res: t.resposta }); }
+  // 2) cronômetro: a espera por ele largar o mouse vai para a espera, não para o trabalho
+  const tempo = async (fechar, uso = true) => {
+    M.CRONO.USO_FORA = uso;
+    const x = await nova('No Canva, troque a capa do post de teste');
+    off += 60e3; await x.P.rota(req({ id: x.a.id, linha: 'Aguardando o Leonardo largar o mouse' }, K1), '/pc/andamento', U);
+    off += 40 * 60e3;
+    if (fechar) { await x.P.rota(req({ id: x.a.id, linha: 'Abrindo o Canva' }, K1), '/pc/andamento', U); off += 3 * 60e3; }
+    await fim(x.P, x.a.id, 'feita', 'Troquei a capa. Print salvo em C:\\tarefas\\bb\\capa.png');
+    off -= 41 * 60e3 + (fechar ? 3 * 60e3 : 0);
+    M.CRONO.USO_FORA = true;
+    const tempos = (await x.P.s.get('pcTempos')) || [];
+    return { t: await tar(x.P, x.a.id), r: tempos.at(-1) };
+  };
+  { const { t, r } = await tempo(true);
+    conf('33BB 40 min esperando ele largar o mouse: entram na espera (não no trabalho) do pcTempos', r && r.trabalho === 180 && r.espera === 60 + 2400 && r.uso === 2400 &&
+      t.tempo.trabalho_min === 3 && t.tempo.esperando_uso_min === 40 && t.usoDesde === undefined, { r, tempo: t.tempo }); }
+  { const { r } = await tempo(false);
+    conf('33BB espera por uso até a entrega (sem linha depois): também fica fora do trabalho', r && r.trabalho === 0 && r.uso === 2400 && r.espera === 60 + 2400, r); }
+  { const { r } = await tempo(true, false);
+    conf('33BB CRONO.USO_FORA = false: igual a antes (os 40 min contam como trabalho)', r && r.trabalho === 2400 + 180 && !r.uso, r); }
+  conf('33BB constantes ligadas e PC_INSTRUCOES igual', M.VOLTA_PERDIDA && M.VOLTA_PERDIDA.ligado === true && M.CRONO.USO_FORA === true && M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
