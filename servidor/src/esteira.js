@@ -627,7 +627,7 @@ export function naoEncerra(t) {
 // por PC, o gasto alto guardado da madrugada e as perguntas esperando (P1, P2...). Junta nele o aviso das perguntas da
 // manhã e o gasto guardado (não saem mais à parte). Noite vazia e sem pergunta: nada sai. Prioridade normal (3), sem
 // botões (os botões seguem nos lembretes normais). Desligar: BOM_DIA.ligado = false (volta ao de antes).
-export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIORIDADE: 3, TITULO: 'Bom dia: o que rolou de noite', MADRUGADA: true, MAX_LINHA: 160, PAINEL_ATE: 12 };
+export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIORIDADE: 3, TITULO: 'Bom dia: o que rolou de noite', MADRUGADA: true, MAX_LINHA: 160, PAINEL_ATE: 12, JUNTA_ENC: true };
 // 33BM (o que o servidor fez sozinho de madrugada, sem ele perguntar e sem aviso novo): contadores simples por noite em
 // pcMadrugada ({ noite, cont, enc, volta, calado }), somados das 23 h às 7 h onde a coisa já acontece (continuação sozinha
 // pelo limite, pergunta velha encerrada, volta perdida fechada com a entrega de antes, aviso calado). O disco vem do
@@ -975,7 +975,9 @@ export async function vigiar(P, agora = Date.now()) {
   let encNoite = [];
   const linhasEnc = lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')');
   if (feito.encerradas.length && quieto && novo) v.encGuardadas = [].concat(v.encGuardadas || []).concat(linhasEnc).slice(-10);
-  else if (bomDia && (v.encGuardadas || []).length) { encNoite = [].concat(v.encGuardadas).concat(linhasEnc); delete v.encGuardadas; }   // Revisor BC: vai dentro do bom dia
+  // Revisor BS: a que encerra NA volta das 7 h (último aviso às 22 h, encerra só acordado) também vai dentro do bom dia
+  // (antes saíam 2 avisos às 7 h). Desligar: BOM_DIA.JUNTA_ENC = false.
+  else if (bomDia && ((v.encGuardadas || []).length || (BOM_DIA.JUNTA_ENC !== false && feito.encerradas.length))) { encNoite = [].concat(v.encGuardadas || []).concat(linhasEnc); delete v.encGuardadas; }   // Revisor BC: vai dentro do bom dia
   else if (feito.encerradas.length || (v.encGuardadas && !quieto)) {
     const todas = [].concat(v.encGuardadas || []).concat(linhasEnc);
     avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)', opcoes: !(v.encGuardadas || []).length ? umaSo(feito.encerradas.map(id => ({ id }))) : undefined,

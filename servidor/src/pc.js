@@ -148,7 +148,11 @@ function soltarPrint(t, nota = 'Não veio o print: ') {
 // "Mande de novo" (que fazia repetir a ação: publicar/mandar duas vezes). Sem entrega antes: erro como sempre. PC caiu no
 // meio da volta: segue erro, com a entrega de antes junto. antesVolta = a entrega guardada ao mandar a volta (sai em
 // qualquer resultado). Desligar: VOLTA_PERDIDA.ligado = false.
-export const VOLTA_PERDIDA = { ligado: true, LINHA: 'A conferência automática não chegou ao PC; a entrega acima é a de antes.' };
+// Revisor BS (noite inteira): a volta que bate o limite do tipo, dá erro passageiro, é empurrada, dá a vez ou pergunta
+// "onde está" e segue sozinha de novo levava embora a entrega de antes (só a primeira volta a guardava): se essa nova
+// continuação não chegasse ao PC, voltava o erro "Mande de novo" (risco de subir o anúncio 2 vezes). Agora a nova volta
+// herda a entrega guardada. Desligar: VOLTA_PERDIDA.HERDA = false.
+export const VOLTA_PERDIDA = { ligado: true, LINHA: 'A conferência automática não chegou ao PC; a entrega acima é a de antes.', HERDA: true };
 // 33BN (desligar um conserto exigia mudar o código e publicar de novo): ajustar_pc { interruptor: "NOME.campo", valor }
 // muda na hora um item da LISTA BRANCA abaixo (só liga/desliga e limites numéricos desta noite, com faixa segura; nada de
 // chave, URL, token ou texto). Fica numa chave só ('pcInterruptores') e é aplicado por cima das constantes no começo de
@@ -201,7 +205,10 @@ export function aplicarInterruptores(salvos) {
   }
   return mudados;
 }
-function guardarAntes(t) { if (VOLTA_PERDIDA.ligado && t.estado === 'feita') t.antesVolta = String(t.resposta || '').slice(0, 19000); }
+function guardarAntes(t, herda) {
+  if (VOLTA_PERDIDA.ligado && t.estado === 'feita') t.antesVolta = String(t.resposta || '').slice(0, 19000);
+  else if (VOLTA_PERDIDA.ligado && VOLTA_PERDIDA.HERDA !== false && herda !== undefined) t.antesVolta = herda;   // Revisor BS
+}
 function fecharComAntes(t) {
   const antes = t.antesPrint !== undefined ? t.antesPrint : t.antesVolta;
   if (!VOLTA_PERDIDA.ligado || antes === undefined) return false;
@@ -1196,7 +1203,7 @@ export class ParteDoPC {
     const pausaVolta = VOLTA_PERDIDA.ligado && t.antesVolta !== undefined && t.antesPrint === undefined && estado === 'cancelada' && !!t.pausada && !t.cancelou && !t.ceder && !t.empurrar && !t.rev;
     if (pausaVolta) { soltarAntes(t); t.estado = 'feita'; delete t.pausada; await contarMadrugada(this.s, 'volta'); }   // 33BM
     else if (t.cancelou && t.estado === 'cancelada' && t.antesPrint === undefined) soltarAntes(t);
-    delete t.antesVolta; fecharUso(t, Date.now());   // 33BB: a volta chegou e voltou; a espera por uso acabou
+    const antesV = t.antesVolta; delete t.antesVolta; fecharUso(t, Date.now());   // 33BB: a volta chegou e voltou; a espera por uso acabou
     // Revisor AT: a volta do print cobrado (31AP) só traz "print salvo em…": a entrega de verdade é a de antes (vai junto
     // ao aviso, ao ver_tarefa_pc e à revisão). Sem print (erro/pergunta da volta) a tarefa fica feita, com a nota.
     // Revisor AW: a pausa automática no meio da volta do print também fecha como feita (não vira "Continuo?" que, com
@@ -1267,11 +1274,11 @@ export class ParteDoPC {
     if (!retentar && ['feita', 'erro', 'cancelada'].includes(t.estado)) delete t.extra;
     const g = this.limparGasto(c.gasto);
     if (g) { t.gasto = g; await this.somarGasto(pc.id, t, g); }
-    if (cedeu && t.estado === 'fila') { await this.gravarTarefas(lista); await this.liberarTela(pc.id); return json({ ok: true, cedeu: true }); }
+    if (cedeu && t.estado === 'fila') { guardarAntes(t, antesV); await this.gravarTarefas(lista); await this.liberarTela(pc.id); return json({ ok: true, cedeu: true }); }
     // Retentativa: como o insistir, fica "fila" e segura a vez da tela (não libera nem avisa). Com sessão continua
     // de onde parou; sem sessão manda de novo como nova.
     if (retentar) {
-      t.retentou = Date.now(); contarAuto(t); guardarAntes(t);
+      t.retentou = Date.now(); contarAuto(t); guardarAntes(t, antesV);
       t.erroPassageiro = String(t.resposta || '').slice(0, 300);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Deu um erro passageiro: tentei de novo sozinho (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1282,6 +1289,7 @@ export class ParteDoPC {
     }
     if (empurrado) {
       contarAuto(t);   // 32AS: o empurrão já foi liberado pelo teto no vigiar (podeEmpurrar); aqui só conta
+      guardarAntes(t, antesV);   // Revisor BS
       t.atualizado = antes;   // o vigiar só considera "passo novo" o andamento que vier depois do empurrão
       await this.gravarTarefas(lista);
       await this.entregar(pc.id, this.itemContinuar(t, textoEmp));
@@ -1290,7 +1298,7 @@ export class ParteDoPC {
     // Como a continuação por limite: fica "fila" e entregue = 0, então segura a vez da tela (não libera nem avisa).
     if (insistir) {
       const perg = estado === 'pergunta';
-      t.insistiu = Date.now(); contarAuto(t); guardarAntes(t);
+      t.insistiu = Date.now(); contarAuto(t); guardarAntes(t, antesV);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat(perg ? 'Perguntou onde está algo: pedi para procurar sozinho antes de perguntar (uma vez só).'
         : 'Disse que não conseguiu: pedi para tentar mais 2 caminhos antes de entregar (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1302,7 +1310,7 @@ export class ParteDoPC {
     }
     // 28Z: feita com conclusão negativa/alerta grave sem prova → confere de outros 2 jeitos (uma vez), antes da revisão.
     if (this.deveConferir(t, estado, pausou || cedeu || empurrado || voltouPrint) && pode('conferir')) {
-      t.conferiuNegativo = Date.now(); contarAuto(t); guardarAntes(t);
+      t.conferiuNegativo = Date.now(); contarAuto(t); guardarAntes(t, antesV);
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Concluiu algo negativo sem prova: pedi para conferir de outros 2 jeitos (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
@@ -1339,7 +1347,7 @@ export class ParteDoPC {
     const semTela = !primeira && SEM_PERGUNTAR.ligado !== false && SEM_PERGUNTAR.SEM_TELA !== false && !t.sem_perguntar && !this.usaTela(t) && progrediu && soContinuar(t.resposta);
     const deNovo = semTela || (!primeira && SEM_PERGUNTAR.ligado !== false && !!t.sem_perguntar && soContinuar(t.resposta));
     if (c.limite_tipo === true && t.estado === 'pergunta' && t.sessao && (primeira || deNovo) && pode('limite')) {
-      t.continuou = Date.now(); contarAuto(t); guardarAntes(t);
+      t.continuou = Date.now(); contarAuto(t); guardarAntes(t, antesV);
       t.estado = 'fila';
       t.novosMarca = t.novos || 0; t.respMarca = marcaResp(t.resposta);   // 33BA: a próxima volta compara com esta
       if (semTela) {

@@ -1509,14 +1509,15 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   }
   { // C) pergunta às 23h30: último aviso às 22h30; às 23h30 dorme → encerra só às 7 h
     const P = novo(); const av = [];
-    P.c.avisarCelular = async function (texto, titulo) { av.push({ titulo, h: E.horaBRnum(Date.now()) }); };
+    P.c.avisarCelular = async function (texto, titulo) { av.push({ titulo, texto, h: E.horaBRnum(Date.now()) }); };
     await ligar(P, K1, 'Leonardo', L);
     ir(hora(23) + 30 * 60e3);
     const a = await T(P, { texto: 'Organizar as fotos', pc: L, tela: false, revisar: false });
     await poll(P, K1); await fimS(P, K1, a.id, 'pergunta', 'Qual pasta? 1) A 2) B', { sessao: 'sessao-25s-0002' });
     const t0 = Date.now(); av.length = 0;
     for (let m = 1; m <= 32 * 4; m++) { const ag = t0 + m * 15 * 60e3 + 1000; ir(ag); await E.vigiar(P, ag); }
-    const ult = av.find(x => /^Último aviso/.test(x.titulo)), enc = av.find(x => /encerradas/.test(x.titulo));
+    // Revisor BS: a que encerra na volta das 7 h vai dentro do bom dia (um aviso só às 7 h).
+    const ult = av.find(x => /^Último aviso/.test(x.titulo)), enc = av.find(x => /encerradas/.test(x.titulo) || (x.h === 7 && /^Bom dia/.test(x.titulo) && /Encerradas \(24 h/.test(x.texto)));
     conf('25S pergunta das 23h30: último aviso às 22 h e encerra às 7 h (não de madrugada)', ult && ult.h === 22 && enc && enc.h === 7, av.map(x => x.h + 'h ' + x.titulo));
   }
   { // D) pergunta com dinheiro à 1 h: os 30 min só de 7 h às 23 h
@@ -5059,6 +5060,174 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BQ desligado (GUARDA_ANUNCIO = false): volta ao de antes (fecha)', !antes.length, antes);
   E.VIGIA.GUARDA_ANUNCIO = true;
   conf('33BQ PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+{ // 33BS (18/12) revisor geral da noite: uma noite inteira (22 h às 7h40) com várias mudanças juntas (SILENCIO, reaviso de
+  // dinheiro, GUARDA/GUARDA_ANUNCIO, ENCERRA/último aviso, SEM_PERGUNTAR + AUTO.MAX + LIMITE_REAL.CONTINUACAO, volta
+  // "aguardando" + VOLTA_PERDIDA, DISCO + PC_DONO, bom dia com a linha da madrugada). Dois bugs das combinações:
+  // (1) pergunta com último aviso às 22 h encerrava NA volta das 7 h e saía um aviso à parte, além do bom dia (2 toques);
+  // (2) a volta "aguardando" que batia o limite (ou dava erro passageiro) e seguia sozinha perdia a entrega de antes: se a
+  // continuação não chegasse ao PC, voltava "Mande de novo" (risco de subir o anúncio 2 vezes).
+  const E = await import('../src/esteira.js');
+  const M = await import('../src/pc.js');
+  const base = off;
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3 + 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const ir = ms => { off += ms - Date.now(); };
+  const hm = ms => E.horaMin(ms);
+  const prio = a => (a.extra && a.extra.prioridade) || 4;
+  const noite = ms => { const h = E.horaBRnum(ms); return h >= 23 || h < 7; };
+  const LINHA = M.VOLTA_PERDIDA.LINHA;
+  const K4 = 'd'.repeat(40);
+  const fimR = (P, k, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, ...extra }, k), '/pc/resultado', U);
+  const tar = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  async function cena() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto: String(texto), titulo: String(titulo), extra: extra || null, em: Date.now() }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G); await ligar(P, K4, 'DESKTOP-MARCO', 'PC do Marco');
+    return { P, av };
+  }
+  // O PC pega a continuação e depois diz que não tem: o servidor reentrega 3 vezes e na 4ª desiste (como no 33BB).
+  const perder = async (P, k) => { await poll(P, k, { ids: [] }); for (let i = 0; i < 4; i++) { off += 91e3; await poll(P, k, { ids: [] }); } };
+  // Pergunta velha: criada às 23:25 da noite anterior; o dia passa (lembretes) até as 22 h (último aviso às 22:25).
+  async function perguntaVelha(P) {
+    ir(hora(23) + 25 * 60e3);
+    const q = await T(P, { texto: 'Organizar as fotos de outubro da pasta Eventos', pc: L, tela: false, revisar: false, origem: 'rotina' });
+    await poll(P, K1);
+    await fimR(P, K1, q.id, 'pergunta', 'Qual nome dou à pasta nova? 1) Fotos 2) Imagens');
+    const fim = hora(22);
+    while (Date.now() + 30 * 60e3 < fim) { off += 30 * 60e3; await poll(P, K1); await poll(P, K2); await P.vigiar(); }
+    ir(fim);
+    return q;
+  }
+
+  // ---------- A noite inteira ----------
+  const { P, av } = await cena();
+  const q0 = await perguntaVelha(P);
+  av.length = 0;
+  const ids = {};
+  const S = { va: 'sessao-bs-va0001', ed: 'sessao-bs-ed0001' };
+  let rodadaEd = 0;
+  const fimNoite = hora(7) + 40 * 60e3;
+  while (Date.now() < fimNoite) {
+    off += 5 * 60e3;
+    const agora = hm(Date.now());
+    await poll(P, K1); await poll(P, K2); await poll(P, K4);
+    if (agora === '23:30') {   // pergunta com dinheiro (rotina): o primeiro aviso toca mesmo de madrugada
+      ids.qd = (await T(P, { texto: 'Conferir a campanha da Loja Teste no Meta', pc: L, tela: true, revisar: false, origem: 'rotina' })).id;
+      await poll(P, K1);
+      await fimR(P, K1, ids.qd, 'pergunta', 'A campanha está ativa gastando R$ 30 por dia. Pauso? 1) Sim 2) Não', { sessao: 'sessao-bs-qd0001' });
+    }
+    if (agora === '23:40') {   // pergunta de anúncio sem R$ (canal): fica calada e nunca encerra sozinha
+      ids.qg = (await T(P, { texto: 'Subir o criativo novo da Loja Teste', pc: G, tela: true, revisar: false, origem: 'canal estudos' })).id;
+      await poll(P, K2);
+      await fimR(P, K2, ids.qg, 'pergunta', 'Troco o criativo do conjunto 2 pelo novo? 1) Sim 2) Não', { sessao: 'sessao-bs-qg0001' });
+    }
+    if (agora === '00:30') ids.ed = (await T(P, { texto: 'Editar o vídeo da Loja Teste (não pergunte nada, siga sozinho)', pc: L, onde: 'editor', revisar: false, origem: 'rotina' })).id;
+    if (ids.ed && rodadaEd < 4 && ['00:35', '00:45', '00:55', '01:05'].includes(agora)) {   // bate o limite 4 vezes
+      rodadaEd++;
+      const it = await poll(P, K1, { ids: [] });
+      await P.rota(req({ id: ids.ed, linha: 'cortando o trecho ' + rodadaEd, ...(rodadaEd === 1 ? { disco_gb: 1.6 } : {}) }, K1), '/pc/andamento', U);
+      await fimR(P, K1, ids.ed, 'pergunta', 'Acabou o tempo da tarefa (30 min). Estava cortando o trecho ' + rodadaEd + '. Continuo de onde parei? 1) Sim 2) Não', { sessao: S.ed, limite_tipo: true });
+      if (rodadaEd === 1) ids.edItem = (it.o.tarefas || []).length;
+    }
+    if (agora === '01:00') {   // volta "aguardando" no PC Gabriela
+      ids.va = (await T(P, { texto: 'No Meta, suba o anúncio de teste da Loja Teste', pc: G, tela: true, revisar: false, origem: 'rotina' })).id;
+      await poll(P, K2);
+      await fimR(P, K2, ids.va, 'feita', 'Subi o anúncio de teste com print salvo em C:\\tarefas\\bs\\anuncio.png; aguardando análise do Meta.', { sessao: S.va });
+    }
+    await P.vigiar();   // 01:10: a volta sai daqui
+    if (agora === '01:15' && ids.va) {   // a volta bate o limite do tipo, continua sozinha e a continuação se perde
+      await poll(P, K2, { ids: [ids.va] });
+      await P.rota(req({ id: ids.va, linha: 'conferindo a análise' }, K2), '/pc/andamento', U);
+      ids.vaCont = (await fimR(P, K2, ids.va, 'pergunta', 'Acabou o tempo da tarefa (15 min). Continuo? 1) Sim 2) Não', { sessao: S.va, limite_tipo: true })).o;
+      await perder(P, K2);
+    }
+    if (agora === '03:00') await P.rota(req({ chave: K4, nome: 'DESKTOP-MARCO', disco_gb: 0.5 }), '/pc/registrar', U);   // disco do PC de outra pessoa
+  }
+  const noturnos = av.filter(a => noite(a.em));
+  const tocaram = noturnos.filter(a => prio(a) > E.SILENCIO.PRIORIDADE);
+  const de7 = av.filter(a => E.horaBRnum(a.em) === 7 && hm(a.em) < '07:05');
+  const bd = de7.find(a => a.titulo === E.BOM_DIA.TITULO) || { texto: '', extra: null };
+  const t0 = await tar(P, q0.id), td = await tar(P, ids.qd), tg = await tar(P, ids.qg), te = await tar(P, ids.ed), tv = await tar(P, ids.va);
+  console.log('  33BS às 7 h: ' + de7.map(a => hm(a.em) + ' ' + a.titulo + ' p' + prio(a)).join(' | '));
+  console.log('  33BS ' + ((bd.texto.match(/^Sozinho de madrugada: .*$/m) || [''])[0]));
+  conf('33BS de madrugada só tocou a pergunta com dinheiro (o resto saiu calado, p2)', tocaram.length === 1 && /Dinheiro em jogo/.test(tocaram[0].titulo) && hm(tocaram[0].em) === '23:30' &&
+    noturnos.length > 1, tocaram.map(a => hm(a.em) + ' ' + a.titulo));
+  conf('33BS nada de lembrete de pergunta entre 23 h e 7 h (nem o de dinheiro)', !noturnos.some(a => /esperando você|Pergunta com dinheiro|Último aviso/.test(a.titulo)), noturnos.map(a => a.titulo));
+  conf('33BS às 7 h sai UM aviso só: o bom dia, com prioridade alta (dinheiro/anúncio esperando)', de7.length === 1 && bd.extra && bd.extra.prioridade === 4, de7.map(a => a.titulo));
+  conf('33BS (bug 1) a pergunta do último aviso das 22 h encerra às 7 h DENTRO do bom dia', t0.estado === 'cancelada' && /Encerradas \(24 h sem resposta\):\n• Organizar as fotos de outubro/.test(bd.texto), { e: t0.estado, t: bd.texto });
+  conf('33BS o bom dia lista as 3 perguntas abertas (dinheiro, anúncio, editor parado no teto)', /3 perguntas esperando você/.test(bd.texto) && /gastando R\$ 30/.test(bd.texto) && /Troco o criativo/.test(bd.texto) && /cortando o trecho 4/.test(bd.texto), bd.texto);
+  conf('33BS pergunta de anúncio (sem R$) e de dinheiro seguem abertas; nada guardado fechou', td.estado === 'pergunta' && tg.estado === 'pergunta' && E.naoEncerra(tg) && E.naoEncerra(td), [td.estado, tg.estado]);
+  conf('33BS editor "não pergunte": continuou sozinho até o teto (3) e parou na pergunta, com limite 45 min e a nota do teto', te.estado === 'pergunta' && te.voltasAuto === M.AUTO.MAX &&
+    te.limite_min === E.LIMITE_MAX_MIN && te.tetoAuto && te.tetoAuto.n === M.AUTO.MAX && rodadaEd === 4, { e: te.estado, v: te.voltasAuto, l: te.limite_min, teto: te.tetoAuto });
+  conf('33BS (bug 2) volta que bateu o limite e não chegou ao PC: fecha feita com a entrega de antes, sem "Mande de novo"', ids.vaCont && ids.vaCont.continuou && tv.estado === 'feita' &&
+    /^Subi o anúncio de teste/.test(tv.resposta) && tv.resposta.endsWith(LINHA) && !/Mande de novo/.test(tv.resposta) && tv.antesVolta === undefined, { c: ids.vaCont, e: tv.estado, r: tv.resposta });
+  const madr = (bd.texto.match(/^Sozinho de madrugada: .*$/m) || [''])[0];
+  conf('33BS linha da madrugada: 4 continuações, 1 volta perdida, disco do PC do Leonardo (não o do Marco), avisos calados', /^Sozinho de madrugada: 4 continuei sem perguntar, 1 volta perdida \(mantive a entrega\), disco quase cheio no PC do Leonardo \(1,6 GB\), \d+ avisos calados\.$/.test(madr) &&
+    !/Marco/.test(bd.texto) && madr.length <= E.BOM_DIA.MAX_LINHA, madr);
+  conf('33BS PC do Marco (de outra pessoa) com disco baixo: nenhum aviso no celular', !av.some(a => /Marco/.test(a.titulo + a.texto)), av.filter(a => /Marco/.test(a.titulo + a.texto)).map(a => a.titulo));
+  const meia = av.filter(a => E.horaBRnum(a.em) === 7 && hm(a.em) >= '07:05');
+  conf('33BS às 7h30 volta o lembrete de dinheiro (só ele): o bom dia não engoliu o reaviso', meia.length === 1 && meia[0].titulo === 'Pergunta com dinheiro em jogo' && hm(meia[0].em) >= '07:30' && hm(meia[0].em) < '07:36', meia.map(a => hm(a.em) + ' ' + a.titulo));
+
+  // ---------- Os interruptores dos dois consertos ----------
+  { // BOM_DIA.JUNTA_ENC = false: volta ao de antes (encerrada à parte + bom dia, 2 avisos às 7 h)
+    const rodar = async junta => {
+      E.BOM_DIA.JUNTA_ENC = junta;
+      const { P, av } = await cena();
+      const q = await perguntaVelha(P);
+      av.length = 0;
+      const fim = hora(7) + 4 * 60e3; let b = null;
+      while (Date.now() < fim) {
+        off += 5 * 60e3; await poll(P, K1); await poll(P, K2);
+        if (!b && E.horaBRnum(Date.now()) === 2) { b = await T(P, { texto: 'Listar os arquivos da pasta Downloads', pc: L, tela: false, revisar: false, origem: 'rotina' }); await poll(P, K1); await fimR(P, K1, b.id, 'feita', 'Pronto: 12 arquivos.'); }
+        await P.vigiar();
+      }
+      E.BOM_DIA.JUNTA_ENC = true;
+      return { de7: av.filter(a => E.horaBRnum(a.em) === 7).map(a => a.titulo), q: await tar(P, q.id) };
+    };
+    const sim = await rodar(true), nao = await rodar(false);
+    conf('33BS JUNTA_ENC ligado: encerrada + pronta da noite = 1 aviso às 7 h; desligado: 2 (como antes)', JSON.stringify(sim.de7) === JSON.stringify([E.BOM_DIA.TITULO]) &&
+      nao.de7.length === 2 && nao.de7.includes('Tarefas encerradas (24 h sem resposta)') && sim.q.estado === 'cancelada' && nao.q.estado === 'cancelada', { sim: sim.de7, nao: nao.de7 });
+  }
+  { // VOLTA_PERDIDA.HERDA: volta com erro passageiro (retentativa) que se perde também mantém a entrega; desligado: "Mande de novo"
+    const caso = async (herda, estado, resposta, extra) => {
+      M.VOLTA_PERDIDA.HERDA = herda;
+      const { P } = await cena();
+      ir(hora(14));
+      const a = await T(P, { texto: 'No Meta, suba o anúncio de teste da Loja Teste', pc: G, tela: true, revisar: false });
+      await poll(P, K2);
+      await fimR(P, K2, a.id, 'feita', 'Subi o anúncio de teste com print salvo em C:\\tarefas\\bs\\a.png; aguardando análise do Meta.', { sessao: S.va });
+      off += 11 * 60e3; await P.voltarAgora();
+      await poll(P, K2, { ids: [a.id] });
+      const r = (await fimR(P, K2, a.id, estado, resposta, { sessao: S.va, ...extra })).o;
+      await perder(P, K2);
+      M.VOLTA_PERDIDA.HERDA = true;
+      return { r, t: await tar(P, a.id) };
+    };
+    const ret = await caso(true, 'erro', 'Erro de rede: timeout ao abrir o Gerenciador de Anúncios.', {});
+    conf('33BS volta com erro passageiro: tenta de novo e, se não chega ao PC, fecha feita com a entrega de antes', ret.r.retentou && ret.t.estado === 'feita' &&
+      /^Subi o anúncio de teste/.test(ret.t.resposta) && ret.t.resposta.endsWith(LINHA), { r: ret.r, e: ret.t.estado, res: ret.t.resposta });
+    const des = await caso(false, 'pergunta', 'Acabou o tempo da tarefa (15 min). Continuo? 1) Sim 2) Não', { limite_tipo: true });
+    conf('33BS VOLTA_PERDIDA.HERDA = false volta ao de antes (erro "Mande de novo")', des.r.continuou && des.t.estado === 'erro' && /Mande de novo/.test(des.t.resposta), { r: des.r, e: des.t.estado });
+  }
+  { // Interruptor AUTO.MAX (ajustar_pc, sem publicar) vale na rota de madrugada: editor "não pergunte" continua só 1 vez
+    const { P } = await cena();
+    const r = await F(P, 'ajustar_pc', { interruptor: 'AUTO.MAX', valor: 1 });
+    ir(hora(2));
+    const a = await T(P, { texto: 'Editar o vídeo da Loja Teste (não pergunte nada)', pc: L, onde: 'editor', revisar: false, origem: 'rotina' });
+    await poll(P, K1);
+    M.AUTO.MAX = 3;   // outro "DO" mexeu na constante: o interruptor guardado manda de novo na rota
+    const PERG = 'Acabou o tempo da tarefa (30 min). Continuo de onde parei? 1) Sim 2) Não';
+    const r1 = (await fimR(P, K1, a.id, 'pergunta', PERG, { sessao: S.ed, limite_tipo: true })).o;
+    await poll(P, K1, { ids: [] });
+    const r2 = (await fimR(P, K1, a.id, 'pergunta', PERG.replace('Continuo', 'Cortei mais um trecho. Continuo'), { sessao: S.ed, limite_tipo: true })).o;
+    const t = await tar(P, a.id);
+    await F(P, 'ajustar_pc', { interruptor: 'AUTO.MAX', valor: null });
+    conf('33BS interruptor AUTO.MAX = 1 vale na rota (mesmo com a constante mexida): 1 continuação, depois a pergunta com a nota do teto', r.ok && r1.continuou && !r2.continuou &&
+      t.estado === 'pergunta' && t.voltasAuto === 1 && t.tetoAuto && t.tetoAuto.n === 1 && M.AUTO.MAX === 3, { r, r1, r2, e: t.estado, v: t.voltasAuto });
+  }
+  M.aplicarInterruptores({});
+  conf('33BS constantes ligadas e PC_INSTRUCOES não cresceu', E.BOM_DIA.JUNTA_ENC === true && M.VOLTA_PERDIDA.HERDA === true && M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+  off = base;
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
