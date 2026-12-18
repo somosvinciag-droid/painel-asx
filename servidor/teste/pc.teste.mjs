@@ -1,6 +1,9 @@
 // Testes do conector do PC (servidor/src/pc.js) com um armazenamento falso. Rodar: node servidor/teste/pc.teste.mjs
 import { ParteDoPC } from '../src/pc.js';
-let off = 0; const realNow = Date.now; Date.now = () => realNow() + off;
+let off = 0; const realNow = Date.now;
+// 18/12 (25S): o relógio dos testes começa sempre às 10 h de Brasília de hoje (lembrete de pergunta depende da hora).
+const BASE = (() => { const d = new Date(realNow()); d.setUTCHours(13, 0, 0, 0); return d.getTime() - realNow(); })();
+Date.now = () => realNow() + BASE + off;
 const rst = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => rst(f, Math.max(1, ms / 1000));
 const enc = new TextEncoder();
 const sha256 = async s => Buffer.from(await crypto.subtle.digest('SHA-256', enc.encode(s))).toString('hex');
@@ -263,7 +266,8 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   r = await T(P, { texto: 'confere a campanha da Labevic no Facebook', pc: L, tela: true });
   conf('Meta da Labevic no PC do Leonardo: passa', !!r.id, r);
 }
-{ // 13 vigia
+{ // 13 vigia (lembretes como eram antes: VIGIA.PERG_ACORDADO = false; o jeito novo é o bloco 25S)
+  const { VIGIA: VG13 } = await import('../src/esteira.js'); VG13.PERG_ACORDADO = false;
   const P = novo(); const avisos = [];
   // 15/12: o resumo das 22 h não entra aqui (o teste falhava quando rodava perto das 20 h).
   P.c.avisarCelular = async (texto, titulo) => { if (!/^Resumo/.test(titulo)) avisos.push(titulo + ': ' + texto); };
@@ -284,6 +288,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   off += 23 * 3600e3; await poll(P, K1); await poll(P, K2);
   v = await P.vigiar();
   conf('24 h: encerra a pergunta e avisa', v.encerradas.includes(r.id) && (await ver(P, r.id)).estado === 'cancelada' && avisos.some(a => /encerradas/.test(a)), { v, avisos });
+  VG13.PERG_ACORDADO = true;
   // PC caiu com tarefa esperando
   avisos.length = 0;
   const t2 = await T(P, { texto: 'lista arquivos', pc: G, tela: false });
@@ -1459,6 +1464,97 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('24P (extra) tarefa que vira erro (conector reiniciou) não fica com volta marcada', tb.estado === 'erro' && !tb.voltar, { estado: tb.estado, voltar: tb.voltar });
     off = 0;
   }
+}
+{ // 25S (18/12) perguntas que dormem (revisor R7), lembrete repete a pergunta (R2), "o que melhorar" conta tarefas (R1),
+  // gasto do "cancelada" atrasado do empurrão (R6).
+  const E = await import('../src/esteira.js');
+  const fimS = (P, k, id, estado, resposta, extra = {}) => P.rota(req({ id, estado, resposta, ...extra }, k), '/pc/resultado', U);
+  const ir = ms => { off += ms - Date.now(); };
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const LEMB = /esperando você|Bom dia|Último aviso|encerradas|dinheiro/;
+  async function cena(hIni, pergunta, horas, pedido = 'Organizar as fotos') {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async function (texto, titulo, extra) { av.push({ texto, titulo, extra, n: arguments.length, h: E.horaBRnum(Date.now()) }); };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    ir(hora(hIni));
+    const a = await T(P, { texto: pedido, pc: L, tela: false, revisar: false });
+    await poll(P, K1);
+    await fimS(P, K1, a.id, 'pergunta', pergunta, { sessao: 'sessao-25s-0001' });
+    const t0 = Date.now(); const q = av.find(x => /ergunta do/.test(x.titulo)); av.length = 0;
+    for (let m = 1; m <= horas * 4; m++) { const ag = t0 + m * 15 * 60e3 + 1000; ir(ag); await E.vigiar(P, ag); }
+    return { P, a, q, lem: av.filter(x => LEMB.test(x.titulo)) };
+  }
+  { // A) pergunta à 1 h da manhã: nada de noite; 7 h aviso único; acordado a cada 3 h (máx. 4); último aviso e encerra de manhã
+    const { a, lem } = await cena(1, 'Qual pasta uso? 1) Fotos 2) Imagens', 32);
+    const fora = lem.filter(x => x.h < 7 || x.h >= 23);
+    conf('25S nenhum lembrete fora das 7 h às 23 h', !fora.length, fora.map(x => x.h + 'h ' + x.titulo));
+    const manha = lem.filter(x => /^Bom dia/.test(x.titulo));
+    conf('25S às 7 h: aviso único da manhã, sem seq, com P1, o PC, a pergunta e as opções', manha.length === 2 && manha[0].h === 7 && manha[0].n === 2 &&
+      /P1 · PC do Leonardo/.test(manha[0].texto) && /Qual pasta uso\?/.test(manha[0].texto) && /1\) Fotos · 2\) Imagens/.test(manha[0].texto), manha);
+    const tres = lem.filter(x => /esperando você/.test(x.titulo)).map(x => x.h);
+    conf('25S acordado: lembrete a cada 3 h, no máximo 4 (10, 13, 16, 19 h)', JSON.stringify(tres) === '[10,13,16,19]', tres);
+    conf('25S manhã seguinte (30 h): o aviso das 7 h já diz "último aviso"', /último aviso: encerra em 1 h/.test(manha[1].texto) && manha[1].h === 7, manha[1]);
+    const enc = lem.find(x => /encerradas/.test(x.titulo));
+    conf('25S encerra só 1 h depois do último aviso, de dia (8 h)', enc && enc.h === 8, lem.map(x => x.h + 'h ' + x.titulo));
+  }
+  { // B) pergunta às 10 h: 15 min (mesmo seq, com a pergunta e as opções: R2), 3 em 3 h; último aviso 23 h depois; encerra às 10 h
+    const { q, lem } = await cena(10, 'Posso juntar as fotos de outubro e novembro numa pasta só? 1) Sim 2) Não', 25);
+    const l1 = lem[0] || {};
+    conf('25S (R2) lembrete de 15 min: mesmo seq do aviso da pergunta e repete a pergunta e as opções', q && l1.extra && l1.extra.seq === q.extra.seq && /esperando você/.test(l1.titulo) &&
+      /juntar as fotos/.test(l1.texto) && /1\) Sim · 2\) Não/.test(l1.texto), l1);
+    conf('25S horas dos avisos: 10, 13, 16, 19, manhã 7, último 9, encerra 10', JSON.stringify(lem.map(x => x.h)) === '[10,13,16,19,7,9,10]', lem.map(x => x.h + 'h ' + x.titulo));
+    const ult = lem.find(x => /^Último aviso/.test(x.titulo)) || {};
+    conf('25S último aviso: mesmo seq e com a pergunta', ult.extra && ult.extra.seq === q.extra.seq && /juntar as fotos/.test(ult.texto), ult);
+  }
+  { // C) pergunta às 23h30: último aviso às 22h30; às 23h30 dorme → encerra só às 7 h
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async function (texto, titulo) { av.push({ titulo, h: E.horaBRnum(Date.now()) }); };
+    await ligar(P, K1, 'Leonardo', L);
+    ir(hora(23) + 30 * 60e3);
+    const a = await T(P, { texto: 'Organizar as fotos', pc: L, tela: false, revisar: false });
+    await poll(P, K1); await fimS(P, K1, a.id, 'pergunta', 'Qual pasta? 1) A 2) B', { sessao: 'sessao-25s-0002' });
+    const t0 = Date.now(); av.length = 0;
+    for (let m = 1; m <= 32 * 4; m++) { const ag = t0 + m * 15 * 60e3 + 1000; ir(ag); await E.vigiar(P, ag); }
+    const ult = av.find(x => /^Último aviso/.test(x.titulo)), enc = av.find(x => /encerradas/.test(x.titulo));
+    conf('25S pergunta das 23h30: último aviso às 22 h e encerra às 7 h (não de madrugada)', ult && ult.h === 22 && enc && enc.h === 7, av.map(x => x.h + 'h ' + x.titulo));
+  }
+  { // D) pergunta com dinheiro à 1 h: os 30 min só de 7 h às 23 h
+    const { lem } = await cena(1, 'A campanha está ativa gastando R$ 30 por dia. Pauso? 1) Sim 2) Não', 20, 'Conferir a campanha da loja');
+    const din = lem.filter(x => /dinheiro/.test(x.titulo)).map(x => x.h);
+    conf('25S dinheiro: lembretes de 30 min só acordado (8 vezes, das 7h30 em diante)', din.length === 8 && din.every(h => h >= 7 && h < 23), din);
+  }
+  { // R1: 3 perguntas da MESMA tarefa contam 1; 3 tarefas diferentes contam 3
+    const P = novo(); await ligar(P, K1, 'Leonardo', L);
+    const a = await T(P, { texto: 'Confira os arquivos da pasta X', pc: L, tela: false, sem_insistir: true });
+    await poll(P, K1, { ids: [] });
+    for (let i = 0; i < 3; i++) {
+      await fimS(P, K1, a.id, 'pergunta', 'Qual pasta? 1) A 2) B', { sessao: 'sessao-25s-0003' });
+      await F(P, 'responder_tarefa_pc', { id: a.id, texto: 'A' });
+      await poll(P, K1, { ids: [a.id] });
+    }
+    const um = E.resumoProblemas(await P.problemas()).find(x => x.tipo === 'pergunta') || {};
+    conf('25S (R1) 1 tarefa com 3 perguntas conta 1 e não entra no "para melhorar"', um.vezes === 1 && !/\(\dx\)/.test(E.linhaMelhorar(E.resumoProblemas(await P.problemas()))), um);
+    for (let i = 0; i < 2; i++) {
+      const b = await T(P, { texto: 'Confira os arquivos da pasta X', pc: L, tela: false, sem_insistir: true });
+      await poll(P, K1, { ids: [] }); await fimS(P, K1, b.id, 'pergunta', 'Qual pasta? 1) A 2) B', { sessao: 'sessao-25s-0004' });
+    }
+    const tres = E.resumoProblemas(await P.problemas()).find(x => x.tipo === 'pergunta') || {};
+    conf('25S (R1) 3 tarefas diferentes contam 3', tres.vezes === 3 && /\(3x\)/.test(E.linhaMelhorar(E.resumoProblemas(await P.problemas()))), tres);
+    conf('25S (R1) evento sem id conta cada um', E.resumoProblemas([{ quando: Date.now(), tipo: 'erro', chave: 'x' }, { quando: Date.now(), tipo: 'erro', chave: 'x' }])[0].vezes === 2);
+  }
+  { // R6: o "cancelada" atrasado do empurrão é ignorado, mas o gasto dele entra no gasto_pc
+    const P = novo(); await ligar(P, K1, 'Leonardo', L); const S = 'sessao-25s-0005';
+    const passo = (id, linha, extra = {}) => P.rota(req({ id, linha, ...extra }, K1), '/pc/andamento', U);
+    ir(hora(10));
+    const h = await T(P, { texto: 'confere o frete na loja', pc: L, tela: true, revisar: false });
+    await poll(P, K1); await passo(h.id, 'abrindo', { sessao: S });
+    off += 9 * 60e3; await P.vigiar(); await poll(P, K1, { ids: [h.id] });
+    off += 2 * 60e3; await poll(P, K1, { ids: [] });
+    const r0 = await fimS(P, K1, h.id, 'cancelada', '', { sessao: S, gasto: { custo_usd: 1.5, rodadas: 10, entrada: 1000 } });
+    const g = await F(P, 'gasto_pc', {});
+    conf('25S (R6) resultado atrasado ignorado e o US$ 1,50 entra no gasto', r0.o.ignorado && ((g.total || {}).custo || 0) === 1.5 && (await ver(P, h.id)).estado !== 'cancelada', { r0: r0.o, total: g.total });
+  }
+  off = 0;
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

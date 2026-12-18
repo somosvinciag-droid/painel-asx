@@ -4,7 +4,7 @@
 //     tela que mexe 15 min, vídeo 30 min, manutenção do PC 5 min e nunca o modelo mais caro).
 //  2. conferirMapa(): a ficha é conferida antes de sair. Tarefa de tela cujo login fica em OUTRO PC volta com
 //     erro, para a conversa confirmar com o Leonardo (o servidor nunca troca de PC sozinho: "lei marcial").
-//  3. vigiar(): a cada 10 min (cron do Worker): pergunta parada 15 min e 2 h → aviso no celular; 24 h → encerra;
+//  3. vigiar(): a cada 1 min (cron do Worker): pergunta parada 15 min e a cada 3 h (de noite espera as 7 h) → aviso; 24 h → encerra;
 //     gasto do dia > 1,5x a média de 7 dias → aviso; PC caiu com tarefa esperando → aviso; resumo às 22 h.
 //  4. painelHtml(): página só de leitura com cada PC (rodando, fila de tela, fila de arquivos, perguntas, gasto).
 // Ideias tiradas de orquestradores de código aberto de vários agentes (filas por recurso, limite de tempo e de
@@ -248,8 +248,9 @@ export function resumoProblemas(lista, agora = Date.now(), max = 5) {
   for (const x of lista || []) {
     if (!x || !(x.quando >= desde) || x.quando > agora) continue;
     const k = x.tipo + '|' + x.chave;
-    const y = g.get(k) || { tipo: x.tipo, chave: x.chave, vezes: 0, ultimo: 0 };
-    y.vezes++; y.ultimo = Math.max(y.ultimo, x.quando);
+    const y = g.get(k) || { tipo: x.tipo, chave: x.chave, ids: new Set(), ultimo: 0 };
+    // 18/12 (revisor R1): conta TAREFAS diferentes, não vezes (3 perguntas da mesma tarefa = 1). Sem id: conta cada uma.
+    y.ids.add(x.id ? 'id:' + x.id : 'ev:' + y.ids.size); y.vezes = y.ids.size; y.ultimo = Math.max(y.ultimo, x.quando);
     g.set(k, y);
   }
   return [...g.values()].sort((a, b) => b.vezes - a.vezes || b.ultimo - a.ultimo).slice(0, max).map(y => {
@@ -277,7 +278,13 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // 18/12 (empurrão): antes do aviso de "sem passo novo", o servidor pede UMA vez à própria tarefa (mesma sessão) que
   // pare e mude de caminho. Só avisa o Leonardo se, depois de mais metade do limite, ainda não houver passo novo.
   // Sem sessão, editor e vídeo: só o aviso, como antes. Desligar: EMPURRAO = false (ou sem_empurrao = true na tarefa).
-  EMPURRAO: true };
+  EMPURRAO: true,
+  // 18/12 (revisor R7, pergunta dormindo): lembrete de pergunta só com ele acordado (PERG_MANHA às PERG_NOITE, Brasília).
+  // O que cairia de noite fica para as 7 h, num aviso único com todas as perguntas abertas (sem seq). Acordado: 15 min,
+  // depois a cada PERG_CADA_MS, no máximo PERG_MAX por pergunta (fora o da manhã). Encerrar (24 h) só acordado e 1 h
+  // depois do "último aviso". Pergunta com dinheiro segue os 30 min. PERG_ACORDADO = false volta ao de antes (15 min,
+  // 2 h, encerra com 24 h a qualquer hora).
+  PERG_ACORDADO: true, PERG_MANHA: 7, PERG_NOITE: 23, PERG_CADA_MS: 3 * 3600e3, PERG_MAX: 4, PERG_ULTIMO_MS: 3600e3 };
 
 export function textoEmpurrao(min) {
   return 'Você ficou ' + min + ' min sem passo novo. Pare o que está tentando, mude de caminho (outro botão, outra página, outro jeito) e siga. ' +
@@ -366,37 +373,66 @@ export async function vigiar(P, agora = Date.now()) {
 
   // 1) Perguntas paradas esperando o Leonardo.
   const vivas = new Set();
-  const novas15 = [], novas2h = [], dinheiro = [];
-  const acordado = (h => h >= 7 && h < 23)(horaBRnum(agora));
+  const novas15 = [], novas2h = [], dinheiro = [], ultimos = [], manha = [];
+  const hAgora = horaBRnum(agora);
+  const acordado = hAgora >= VIGIA.PERG_MANHA && hAgora < VIGIA.PERG_NOITE;
+  const novo = VIGIA.PERG_ACORDADO !== false;
+  // Aviso da manhã: uma vez por dia, na primeira volta das 7 h (fora disso não sai, nem no dia em que liga).
+  const fazManha = novo && hAgora === VIGIA.PERG_MANHA && v.manhaDia !== diaBR(agora);
+  if (fazManha) v.manhaDia = diaBR(agora);
+  const encerrar = t => {
+    t.estado = 'cancelada';
+    t.resposta = 'Encerrada sozinha: ficou 24 h esperando resposta. O que já tinha sido feito continua feito. ' +
+      'Para continuar, mande uma tarefa nova. A pergunta era: ' + String(t.resposta || '').slice(0, 1500);
+    t.atualizado = agora;
+    delete t.aguardando; delete t.continuar; delete t.item;
+    mudouLista = true;
+    feito.encerradas.push(t.id);
+    delete v.perg[t.id];
+    P.avisarMudanca(t.id, t);
+  };
   for (const t of lista) {
     if (t.estado !== 'pergunta') continue;
     vivas.add(t.id);
     const desde = t.atualizado || t.criado || agora;
     const x = v.perg[t.id] = v.perg[t.id] || {};
-    if (x.desde !== desde) { x.desde = desde; delete x.a1; delete x.a2; delete x.ult; delete x.nd; }
+    if (x.desde !== desde) { x.desde = desde; delete x.a1; delete x.a2; delete x.ult; delete x.nd; delete x.n; delete x.u1; }
     const parada = agora - desde;
-    if (parada >= VIGIA.ENCERRAR_MS) {
-      t.estado = 'cancelada';
-      t.resposta = 'Encerrada sozinha: ficou 24 h esperando resposta. O que já tinha sido feito continua feito. ' +
-        'Para continuar, mande uma tarefa nova. A pergunta era: ' + String(t.resposta || '').slice(0, 1500);
-      t.atualizado = agora;
-      delete t.aguardando; delete t.continuar; delete t.item;
-      mudouLista = true;
-      feito.encerradas.push(t.id);
-      delete v.perg[t.id];
-      P.avisarMudanca(t.id, t);
-    } else if (parada >= VIGIA.PERGUNTA_2_MS && !x.a2) {
-      x.a1 = x.a2 = x.ult = agora; novas2h.push(t);
-    } else if (parada >= VIGIA.PERGUNTA_1_MS && !x.a1) {
-      x.a1 = x.ult = agora; novas15.push(t);
-    } else if (x.a1 && acordado && agora - (x.ult || x.a1) >= VIGIA.DINHEIRO_MS && (x.nd || 0) < VIGIA.DINHEIRO_MAX &&
-      temDinheiro(t.texto + '\n' + (t.resposta || ''))) {
-      x.ult = agora; x.nd = (x.nd || 0) + 1; dinheiro.push(t);   // a cada 30 min (7 h às 23 h), no máximo 8 vezes
+    const comDinheiro = () => temDinheiro(t.texto + '\n' + (t.resposta || ''));
+    if (!novo) {   // como era antes (PERG_ACORDADO = false)
+      if (parada >= VIGIA.ENCERRAR_MS) encerrar(t);
+      else if (parada >= VIGIA.PERGUNTA_2_MS && !x.a2) { x.a1 = x.a2 = x.ult = agora; novas2h.push(t); }
+      else if (parada >= VIGIA.PERGUNTA_1_MS && !x.a1) { x.a1 = x.ult = agora; novas15.push(t); }
+      else if (x.a1 && acordado && agora - (x.ult || x.a1) >= VIGIA.DINHEIRO_MS && (x.nd || 0) < VIGIA.DINHEIRO_MAX && comDinheiro()) {
+        x.ult = agora; x.nd = (x.nd || 0) + 1; dinheiro.push(t);
+      }
+      continue;
     }
+    if (!acordado) continue;   // dormindo: nada sai; o que cairia agora vai no aviso das 7 h
+    const ultimoJa = parada >= VIGIA.ENCERRAR_MS - VIGIA.PERG_ULTIMO_MS;
+    if (parada >= VIGIA.ENCERRAR_MS && x.u1 && agora - x.u1 >= VIGIA.PERG_ULTIMO_MS) { encerrar(t); continue; }
+    if (fazManha && parada >= VIGIA.PERGUNTA_1_MS) {
+      x.a1 = x.a1 || agora; x.ult = agora; x.n = x.n || 0;
+      if (ultimoJa && !x.u1) x.u1 = agora;
+      manha.push({ t, ultimo: x.u1 === agora });
+      continue;
+    }
+    if (ultimoJa && !x.u1) { x.u1 = x.ult = agora; ultimos.push(t); continue; }
+    if (parada >= VIGIA.PERGUNTA_1_MS && !x.a1) { x.a1 = x.ult = agora; x.n = 1; novas15.push(t); continue; }
+    if (!x.a1 || x.u1) continue;
+    const desdeUlt = agora - (x.ult || x.a1);
+    if (comDinheiro()) {
+      if (desdeUlt >= VIGIA.DINHEIRO_MS && (x.nd || 0) < VIGIA.DINHEIRO_MAX) { x.ult = agora; x.nd = (x.nd || 0) + 1; dinheiro.push(t); }   // a cada 30 min, no máximo 8
+    } else if (desdeUlt >= VIGIA.PERG_CADA_MS && (x.n || 0) < VIGIA.PERG_MAX) { x.ult = agora; x.n = (x.n || 0) + 1; novas2h.push(t); }
   }
   for (const id of Object.keys(v.perg)) if (!vivas.has(id)) delete v.perg[id];
   // 18/12: o lembrete mostra o número da pergunta (P2), o mesmo do primeiro aviso e do perguntas_pc.
-  const linhaPerg = t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')';
+  // Revisor R2: o lembrete troca no celular o aviso da pergunta (mesmo seq), então repete a pergunta e as opções.
+  const perguntaDe = (t, n = 160) => {
+    const p = lerPergunta(t.resposta, n);
+    return (p.pergunta ? '\n  ' + p.pergunta : '') + (p.opcoes.length ? '\n  ' + p.opcoes.join(' · ') : '');
+  };
+  const linhaPerg = t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')' + perguntaDe(t);
   if (novas15.length || novas2h.length) {
     const todas = novas2h.concat(novas15);
     avisos.push({ titulo: todas.length === 1 ? '1 tarefa esperando você' : todas.length + ' tarefas esperando você', opcoes: umaSo(todas), botoes: todas.length === 1,
@@ -407,6 +443,17 @@ export async function vigiar(P, agora = Date.now()) {
     avisos.push({ titulo: 'Pergunta com dinheiro em jogo', opcoes: umaSo(dinheiro), botoes: dinheiro.length === 1,
       texto: dinheiro.map(linhaPerg).join('\n') + '\nPode ter campanha gastando enquanto espera. Responda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.dinheiro = dinheiro.map(t => t.id);
+  }
+  if (ultimos.length) {
+    avisos.push({ titulo: ultimos.length === 1 ? 'Último aviso: encerra em 1 h' : 'Último aviso: ' + ultimos.length + ' perguntas encerram em 1 h', opcoes: umaSo(ultimos), botoes: ultimos.length === 1,
+      texto: ultimos.map(linhaPerg).join('\n') + '\nSem resposta, encerro em 1 h (o que já foi feito continua feito). Responda pelo Claude (é só dizer o número, ex.: P1).' });
+    feito.ultimo = ultimos.map(t => t.id);
+  }
+  if (manha.length) {   // aviso único das 7 h: todas as perguntas abertas de todos os PCs, sem seq de tarefa
+    avisos.push({ titulo: manha.length === 1 ? 'Bom dia: 1 pergunta aberta' : 'Bom dia: ' + manha.length + ' perguntas abertas',
+      texto: manha.map(({ t, ultimo }) => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + (ultimo ? ' (último aviso: encerra em 1 h)' : '') +
+        (perguntaDe(t, 120) || '\n  ' + curto(t.texto))).join('\n') + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });
+    feito.manha = manha.map(m => m.t.id);
   }
   if (feito.encerradas.length) {
     avisos.push({ titulo: 'Tarefas encerradas (24 h sem resposta)', opcoes: umaSo(feito.encerradas.map(id => ({ id }))),

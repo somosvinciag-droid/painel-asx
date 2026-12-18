@@ -643,6 +643,9 @@ export class ParteDoPC {
     if (estado === 'cancelada' && t.empurrouContinuou && !t.cancelou && !t.pausada && !t.ceder && t.estado !== 'cancelada') {
       delete t.empurrouContinuou;
       t.progresso = (t.progresso || []).concat('Chegou atrasado o fim do caminho travado; a continuação segue.').slice(-PC_MAX_LINHAS);
+      // Revisor R6: o gasto da rodada velha entra no gasto do dia (a entrega final traz só o da continuação).
+      const gv = this.limparGasto(c.gasto);
+      if (gv) await this.somarGasto(pc.id, t, gv);
       await this.gravarTarefas(lista);
       return json({ ok: true, ignorado: true });
     }
