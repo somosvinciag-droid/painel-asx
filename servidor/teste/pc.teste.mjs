@@ -2443,8 +2443,6 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { PC_INSTRUCOES } = await import('../src/pc.js');
   conf('28Y PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
-console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
-}
 { // 29AD (18/12) revisor AD dos commits 1ec76e4 (conferir negativo), 67e56c9 (abas) e eb6dfdf (outro PC)
   const { negativoSemProva } = await import('../src/pc.js');
   const E = await import('../src/esteira.js');
@@ -2763,5 +2761,5 @@ console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floo
     off = base;
   }
 }
-console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
+console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
