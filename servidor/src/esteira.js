@@ -63,13 +63,20 @@ const PESOS_OK = ['leve', 'normal', 'forte'];
 
 // Mapa de logins (o que cada PC tem logado no navegador). Só regras certas; o resto passa.
 // pc = parte do apelido do PC. Conferido nas anotações do Leonardo de 13 a 15/12/2026.
+// 18/12 (reclamação 55: "travou a Mineirita e o Google Ads da Herbomel pedindo confirmação de PC"):
+//  - Google Ads não entra mais no mapa: rodou nos dois PCs (Herbomel, Evo e Mineirita em 16 e 17/12).
+//  - "anúncio"/"campanha" só conta como Meta quando o texto não fala de Google.
+//  - Evo só conta para Meta/Instagram/Google Meu Negócio (o site da Evo é feito no PC do Leonardo).
+//  - Meta da Mineirita/Labevic saiu: não se sabe ao certo em qual PC está o login (falta o Leonardo confirmar).
+const META_FORTE = /\bmeta\b|facebook|instagram|business (suite|manager)|gerenciador de anuncios/;
+const META_FRACO = /anunci|campanha|gerenciador|business/;
+export function falaDeMeta(t) { return META_FORTE.test(t) || (META_FRACO.test(t) && !/google/.test(t)); }
 export const MAPA_LOGINS = [
-  { assunto: 'Meta/Google Ads da Herbomel', pc: 'gabriela', se: t => /herbomel/.test(t) && /(meta|facebook|instagram|business|gerenciador|google ads|anunci|campanha)/.test(t) },
-  { assunto: 'Evo Garage (Meta, Instagram, Google Meu Negócio)', pc: 'gabriela', se: t => /\bevo\b|evo garage|evo garagem|funilaria/.test(t) },
-  { assunto: 'Meta do Contemporâneo', pc: 'gabriela', se: t => /(contemporaneo|salgadinho)/.test(t) && /(meta|facebook|instagram|business|gerenciador|anunci|campanha)/.test(t) },
+  { assunto: 'Meta da Herbomel', pc: 'gabriela', se: t => /herbomel/.test(t) && falaDeMeta(t) },
+  { assunto: 'Evo Garage (Meta, Instagram, Google Meu Negócio)', pc: 'gabriela', se: t => /\bevo\b|evo garage|evo garagem|funilaria/.test(t) && (falaDeMeta(t) || /meu negocio|perfil da empresa|google business/.test(t)) },
+  { assunto: 'Meta do Contemporâneo', pc: 'gabriela', se: t => /(contemporaneo|salgadinho)/.test(t) && falaDeMeta(t) },
   { assunto: 'Shopee e TikTok Seller', pc: 'leonardo', se: t => /shopee|tiktok (seller|shop)|seller center/.test(t) },
   { assunto: 'anúncios da Atlas/Helix', pc: 'leonardo', se: t => /\b(atlas|helix)\b/.test(t) && /(meta|facebook|business|gerenciador|anunci|campanha|discord)/.test(t) },
-  { assunto: 'Meta da Mineirita/Labevic', pc: 'leonardo', se: t => /(mineirita|labevic)/.test(t) && /(meta|facebook|instagram|business|gerenciador|anunci|campanha)/.test(t) },
   { assunto: 'Cloudflare, Clarity e Canva', pc: 'leonardo', se: t => /cloudflare|clarity|\bcanva\b/.test(t) }
 ];
 

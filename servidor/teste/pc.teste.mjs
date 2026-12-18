@@ -247,6 +247,17 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('tarefa sem tela não é barrada pelo mapa', !!r.id, r);
   r = await T(P, { texto: 'muda o frete na Loja Integrada', pc: L, tela: true });
   conf('login sem regra: passa', !!r.id, r);
+  // 18/12, reclamação 55: o mapa travava o Google Ads da Herbomel e a Mineirita.
+  r = await T(P, { texto: 'abre o Google Ads da Herbomel e confere a campanha de pesquisa', pc: L, tela: true });
+  conf('Google Ads da Herbomel no PC do Leonardo: passa (não é Meta)', !!r.id, r);
+  r = await T(P, { texto: 'confere os anúncios da Mineirita no gerenciador', pc: L, tela: true });
+  conf('Mineirita no PC do Leonardo: passa (regra incerta saiu)', !!r.id, r);
+  r = await T(P, { texto: 'pausa a campanha da Herbomel no Facebook', pc: L, tela: true });
+  conf('Meta da Herbomel no PC do Leonardo: ainda pede confirmação', r.erro && /PC Gabriela/.test(r.erro), r);
+  r = await T(P, { texto: 'troca a foto da home no site da Evo', pc: L, tela: true });
+  conf('site da Evo no PC do Leonardo: passa', !!r.id, r);
+  r = await T(P, { texto: 'posta no Instagram da Evo', pc: L, tela: true });
+  conf('Instagram da Evo no PC do Leonardo: pede confirmação', r.erro && /PC Gabriela/.test(r.erro), r);
 }
 { // 13 vigia
   const P = novo(); const avisos = [];
