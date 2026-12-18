@@ -4583,5 +4583,16 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   }
   conf('33BI PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
+{ // 33BJ (18/12, visto ao vivo) pedido "SÓ LEITURA" de relatório com colunas "Total gasto" e "total R$" segurava a pergunta
+  const E = await import('../src/esteira.js');
+  const rel = { texto: 'Loja da cliente. SÓ LEITURA/EXPORTAÇÃO: não mudar nada. Planilha: Nome | Total gasto | Grupo. Resumo por grupo (quantos e total R$).',
+    resposta: 'Não consegui exportar, e ler 468 páginas gastaria crédito demais. Como prefere seguir? 1. Você exporta 2. Leio 20 páginas 3. Outra ideia' };
+  conf('33BJ relatório só leitura: a pergunta sem dinheiro fecha nas 24 h', !E.naoEncerra(rel), 0);
+  conf('33BJ só leitura mas a pergunta fala de campanha gastando R$: segue guardada', E.naoEncerra({ texto: rel.texto, resposta: 'Vi que a campanha está ativa gastando R$ 30 por dia. Pauso?' }), 0);
+  conf('33BJ sem "só leitura": R$ no pedido segue guardando como antes', E.naoEncerra({ texto: 'Ajustar orçamento para R$ 40', resposta: 'Sigo? 1) Sim 2) Não' }), 0);
+  E.VIGIA.SO_LEITURA_PERGUNTA = false;
+  conf('33BJ desligado (SO_LEITURA_PERGUNTA = false): volta a guardar', E.naoEncerra(rel), 0);
+  E.VIGIA.SO_LEITURA_PERGUNTA = true;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

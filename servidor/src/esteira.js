@@ -537,7 +537,7 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // (o aviso das 7 h já conta). GUARDA = false volta ao de antes. (2) Pergunta que veio do regime antigo (ganhou o
   // lembrete das 2 h e nunca o "último aviso") e passou das 24 h encerra já, mesmo de madrugada (o aviso de encerrada
   // sai na primeira volta acordado). ENCERRA_ANTIGA = false volta ao de antes (esperava as 7 h e mais 1 h).
-  GUARDA: true, GUARDA_DIA_MS: 24 * 3600e3, ENCERRA_ANTIGA: true, GUARDA_SO_PERGUNTA: true };
+  GUARDA: true, GUARDA_DIA_MS: 24 * 3600e3, ENCERRA_ANTIGA: true, GUARDA_SO_PERGUNTA: true, SO_LEITURA_PERGUNTA: true };
 // 32AY: pergunta que só ele fecha (ver VIGIA.GUARDA): dinheiro (temDinheiro) ou campanha/anúncio/publicação.
 const SO_ELE_FECHA = /\bpublic|\bcampanha|\banunci|impulsion/;
 // Rodada 13 (visto ao vivo: pergunta de 26 h sem dinheiro não fechava): no pedido, ignora o que vem depois de "não"
@@ -551,6 +551,12 @@ export function naoEncerra(t) {
     return temDinheiro(x) || SO_ELE_FECHA.test(semAcento(x));
   }
   const bruto = semAcento(t.texto || '').replace(CREDITO, ' ');
+  // Rodada 14 (visto ao vivo): pedido "SÓ LEITURA" (relatório com colunas "total gasto", "R$") não mexe em dinheiro:
+  // só a pergunta decide. SO_LEITURA_PERGUNTA = false volta ao de antes.
+  if (VIGIA.SO_LEITURA_PERGUNTA !== false && /\b(so|somente|apenas)\s+(de\s+)?(leitura|ler)\b/.test(bruto)) {
+    const q = semAcento(t.resposta || '').replace(CREDITO, ' ');
+    return temDinheiro(q) || SO_ELE_FECHA.test(q);
+  }
   // Revisor BH: R$ ou campanha/anúncio com ativ/gast em QUALQUER lugar do pedido (mesmo depois de "não") segue guardada.
   if (/r\$/.test(bruto) || (/\bcampanha|\banunci/.test(bruto) && /\bativ|\bgast/.test(bruto))) return true;
   const pedido = bruto.replace(/\bnao\b[^.\n]*/g, ' ');
