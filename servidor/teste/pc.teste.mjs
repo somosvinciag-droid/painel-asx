@@ -2880,5 +2880,44 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     conf('30AI mesma pergunta com gasto diferente (rodada nova): não é ignorada', !r3.o.ignorado && (await ver(P, b.id)).estado === 'pergunta', r3.o);
   }
 }
+{ // 30AJ (18/12) login no PC errado pelo cliente: o mapa de logins confere também o campo cliente em tarefa_no_pc
+  // (Meta da Herbomel só no PC Gabriela). E o "voltou" do PC que nunca tinha dado sinal (pcVisto = 0).
+  const P = await setup();
+  await F(P, 'ficha_cliente', { cliente: 'Herbomel', texto: 'Ficha de teste.' });
+  await F(P, 'ficha_cliente', { cliente: 'Labevic', texto: 'Ficha de teste.' });
+  const antes = (await P.tarefas()).length;
+  let r = await T(P, { texto: 'Suba a campanha no gerenciador de anúncios', pc: L, tela: true, cliente: 'Herbomel' });
+  conf('30AJ Meta da Herbomel só no campo cliente, mandada ao PC do Leonardo: volta com erro pedindo confirmação', r.erro && /PC Gabriela/.test(r.erro) && /pc_confirmado/.test(r.erro) && (await P.tarefas()).length === antes, r);
+  r = await T(P, { texto: 'Suba a campanha no gerenciador de anúncios', pc: L, tela: true, cliente: 'Herbomel', pc_confirmado: true });
+  conf('30AJ com pc_confirmado: vai para o PC escolhido', !!r.id && r.pc.startsWith(L), r);
+  r = await T(P, { texto: 'Suba a campanha no gerenciador de anúncios', pc: G, tela: true, cliente: 'Herbomel' });
+  conf('30AJ no PC Gabriela: passa direto', !!r.id && r.pc.startsWith(G), r);
+  r = await T(P, { texto: 'No Google Ads, confira a campanha de pesquisa', pc: L, tela: true, cliente: 'Herbomel' });
+  conf('30AJ Google Ads da Herbomel (login nos dois PCs): passa', !!r.id, r);
+  r = await T(P, { texto: 'Confira a campanha no gerenciador de anúncios', pc: G, tela: true, cliente: 'Labevic' });
+  conf('30AJ Meta da Labevic só no campo cliente, no PC Gabriela: pede confirmação (fica no PC do Leonardo)', r.erro && /PC do Leonardo/.test(r.erro), r);
+  r = await T(P, { texto: 'Confira a campanha no gerenciador de anúncios', pc: L, tela: true, cliente: 'nenhum' });
+  conf('30AJ cliente "nenhum": o mapa não acha login e passa como antes', !!r.id, r);
+  r = await T(P, { texto: 'Baixe o relatório de anúncios para a pasta', pc: L, tela: false, cliente: 'Herbomel' });
+  conf('30AJ tarefa sem tela com cliente Herbomel: não é barrada pelo mapa', !!r.id, r);
+}
+{ // 30AJ PC que nunca deu sinal (pcVisto = 0): o "parou de responder" não diz "há N dias" e, quando ele chega, sai o "voltou"
+  const P = novo(); const av = [];
+  P.c.avisarCelular = async (texto, titulo) => { av.push({ titulo, texto }); return { ok: true }; };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const base = off;
+  await poll(P, K2, { ids: [] });
+  await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+  off += 60e3; await poll(P, K2, { ids: [] }); await P.vigiar();
+  const parou = av.filter(x => x.titulo === L + ' parou de responder');
+  conf('30AJ nunca deu sinal: avisa "Ainda não deu sinal" (sem "há N dias")', parou.length === 1 && /^Ainda não deu sinal/.test(parou[0].texto) && !/dias/.test(parou[0].texto), av);
+  off += 60e3; await poll(P, K2, { ids: [] }); await P.vigiar();
+  conf('30AJ não repete o aviso', av.filter(x => x.titulo === L + ' parou de responder').length === 1, av.map(x => x.titulo));
+  await poll(P, K1, { ids: [] }); await P.vigiar();
+  conf('30AJ deu sinal pela primeira vez: sai o "voltou"', av.some(x => x.titulo === L + ' voltou'), av.map(x => x.titulo));
+  await P.vigiar();
+  conf('30AJ "voltou" uma vez só', av.filter(x => x.titulo === L + ' voltou').length === 1, av.map(x => x.titulo));
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

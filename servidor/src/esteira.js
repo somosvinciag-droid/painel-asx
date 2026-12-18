@@ -782,7 +782,7 @@ export async function vigiar(P, agora = Date.now()) {
     const visto = (await s.get('pcVisto:' + pc.id)) || 0;
     const abertas = lista.filter(t => (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado)).length;
     if (agora - visto < VIGIA.OFFLINE_MS) {
-      if (v.offline[pc.id]) {        // 15/12: avisa também quando o PC volta
+      if (v.offline[pc.id] !== undefined) {        // 15/12: avisa também quando o PC volta (30AJ: também se nunca tinha dado sinal, visto 0)
         feito.voltou = (feito.voltou || []).concat(pc.id);
         // Revisor AC: de madrugada sai calado (prioridade 1): só troca o "parou de responder" (mesmo seq) no celular.
         avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', opcoes: quieto ? { pc: pc.id, prioridade: 1 } : { pc: pc.id }, texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
@@ -796,7 +796,7 @@ export async function vigiar(P, agora = Date.now()) {
     // "parou de responder" depois dele (mesmo seq) apagaria o botão no celular.
     if (absorveu.has(pc.id)) continue;
     avisos.push({ titulo: (pc.apelido || pc.nome) + ' parou de responder', opcoes: { pc: pc.id },
-      texto: 'Sem sinal há ' + idade(agora - visto) + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. Se só o agente caiu, ele volta sozinho em 1 a 2 min.' });
+      texto: (visto ? 'Sem sinal há ' + idade(agora - visto) : 'Ainda não deu sinal') + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. Se só o agente caiu, ele volta sozinho em 1 a 2 min.' });
   }
 
   // 3) Gasto do dia acima do normal.

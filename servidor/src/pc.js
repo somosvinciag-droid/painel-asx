@@ -1677,7 +1677,8 @@ export class ParteDoPC {
       if (a.tela === false || a.tela === 'false' || (!temTela && pasta === 'editor')) t.tela = false;
       // Ficha conferida antes de sair: login de tela que fica em OUTRO PC volta para a conversa confirmar com ele.
       if (this.usaTela(t) && a.pc_confirmado !== true && a.pc_confirmado !== 'true') {
-        const fora = conferirMapa(texto, pc, await this.pcs());
+        // 30AJ: o cliente entra no mapa (cliente Herbomel + "gerenciador de anúncios" sem o nome no texto passava no PC errado).
+        const fora = conferirMapa(texto + '\n' + (a.cliente ? String(a.cliente) : ''), pc, await this.pcs());
         if (fora) await this.anotarProblema('login_outro_pc', t);
         if (fora && !fora.pc_certo) return { erro: 'Não mandei: o mapa de logins ainda não sabe em qual PC fica o login de ' + fora.assunto + '. Pergunte ao Leonardo em qual PC rodar. Se ele confirmar este PC, mande de novo com pc_confirmado = true.' };
         if (fora) return { erro: 'Não mandei: pelo mapa de logins, ' + fora.assunto + ' fica no "' + fora.pc_certo + '", não no "' + this.rotulo(pc) + '". Pergunte ao Leonardo em qual PC rodar. Se ele confirmar este PC, mande de novo com pc_confirmado = true. Não troque de PC sozinho.' };
