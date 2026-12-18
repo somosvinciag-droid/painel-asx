@@ -450,6 +450,19 @@ export function textoEmpurrao(min) {
     'Se esperava algo carregar, faça outra parte da tarefa enquanto isso.';
 }
 // Empurrada e ainda sem passo novo desde o empurrão (rodando com o "pare" pendente, ou na fila com a continuação entregue).
+// 29AH (17/12: parou pelo limite, continuou sozinha uma vez e o agente não pegou a continuação; ficou parada até
+// alguém cobrar). Continuação entregue ao PC e que nunca começou (nenhum andamento): o agente pode seguir dizendo nos
+// ids que "tem" a tarefa (a rodada velha) e aí o servidor não manda de novo. Conta como "sem passo novo" desde a
+// entrega (o tempo esperando a vez na tela não conta) → aviso na hora + lista "esperando você". E o mesmo resultado
+// que chega 2 vezes (com o mesmo gasto: é o mesmo envio repetido) é ignorado, em vez de matar a continuação.
+// Para desligar: CONTINUACAO.ligado = false (objeto para os testes poderem trocar).
+export const CONTINUACAO = { ligado: true };
+export function continuacaoParada(t) {
+  return CONTINUACAO.ligado !== false && t.estado === 'fila' && !!t.entregue && !!t.item && t.item.tipo === 'continuar' &&
+    !t.aguardando && !semPassoDesdeEmpurrao(t);
+}
+// Desde quando a continuação está parada (a entrega, ou o último sinal da tarefa se for depois).
+export function continuacaoDesde(t) { return Math.max(t.entregue || 0, t.atualizado || 0); }
 export function semPassoDesdeEmpurrao(t) {
   return !!t.empurrouEm && (t.atualizado || 0) <= t.empurrouEm && ['rodando', 'fila'].includes(t.estado);
 }
@@ -651,9 +664,15 @@ export async function vigiar(P, agora = Date.now()) {
   const rodandoIds = new Set();
   for (const t of lista) {
     const esperaEmp = semPassoDesdeEmpurrao(t);
-    if ((t.estado !== 'rodando' && !esperaEmp) || t.aguardando) continue;
+    // 29AH: continuação entregue que não começou (PC fora do ar ou sem vaga têm aviso próprio).
+    let naoComecou = continuacaoParada(t);
+    if (naoComecou) {
+      const info = await s.get('pcInfo:' + (t.pc || 'pc1'));
+      if (agora - ((await s.get('pcVisto:' + (t.pc || 'pc1'))) || 0) >= VIGIA.OFFLINE_MS || pcCheio(info, agora)) naoComecou = false;
+    }
+    if ((t.estado !== 'rodando' && !esperaEmp && !naoComecou) || t.aguardando) continue;
     rodandoIds.add(t.id);
-    const ultimo = t.atualizado || t.criado || agora;
+    const ultimo = naoComecou ? continuacaoDesde(t) : (t.atualizado || t.criado || agora);
     const lim = limiteTravou(t);
     if (esperaEmp) {
       const marca = 'e' + t.empurrouEm;
@@ -679,13 +698,14 @@ export async function vigiar(P, agora = Date.now()) {
   if (travadas.length) {
     feito.travadas = travadas.map(t => t.id);
     if (P.anotarProblema) for (const t of travadas) await P.anotarProblema('travou', t);
-    const desde = t => t.empurrouEm && semPassoDesdeEmpurrao(t) ? (t.empurrouDe || t.empurrouEm) : (t.atualizado || t.criado);
+    const desde = t => t.empurrouEm && semPassoDesdeEmpurrao(t) ? (t.empurrouDe || t.empurrouEm) : continuacaoParada(t) ? continuacaoDesde(t) : (t.atualizado || t.criado);
     const tentou = travadas.some(semPassoDesdeEmpurrao);
     avisos.push({ titulo: travadas.length === 1 ? 'Tarefa sem passo novo' : travadas.length + ' tarefas sem passo novo', opcoes: umaSo(travadas),
       texto: travadas.map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', parada há ' + idade(agora - desde(t)) + ', id ' + t.id + ')' +
-        (semPassoDesdeEmpurrao(t) ? ' — pedi para mudar de caminho e não adiantou' : '')).join('\n') +
+        (semPassoDesdeEmpurrao(t) ? ' — pedi para mudar de caminho e não adiantou' : continuacaoParada(t) ? ' — a continuação chegou ao PC e não começou' : '')).join('\n') +
         (tentou ? '\nJá tentei destravar sozinho uma vez.' : '') +
-        '\nPode estar travada ou num comando longo. Se continuar assim, o tempo da tarefa acaba e ela para sozinha.' });
+        (travadas.every(continuacaoParada) ? '\nO PC recebeu e não começou. Confira o PC ou mande de novo.'
+          : '\nPode estar travada ou num comando longo. Se continuar assim, o tempo da tarefa acaba e ela para sozinha.') });
   }
 
   // 1c) 18/12: vez justa na tela (ver VIGIA.VEZ_JUSTA_MS).

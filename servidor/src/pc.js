@@ -59,7 +59,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -920,6 +920,18 @@ export class ParteDoPC {
     const t = lista.find(x => x.id === id && (x.pc || 'pc1') === pc.id);
     if (!t) return json({ erro: 'tarefa desconhecida' }, 404);
     const estado = ['feita', 'erro', 'pergunta', 'cancelada'].includes(c.estado) ? c.estado : 'feita';
+    // 29AH: o mesmo resultado chegando de novo (a resposta do 1º envio se perdeu e o agente mandou o fim guardado outra
+    // vez) não mata a continuação nem soma o gasto 2 vezes. Só com gasto de verdade (tokens): rodada nova nunca tem o
+    // mesmo gasto. Desligar: CONTINUACAO.ligado = false.
+    const gFim = this.limparGasto(c.gasto);
+    const chaveFim = CONTINUACAO.ligado !== false && gFim && gFim.tokens > 0
+      ? JSON.stringify([estado, String(c.resposta ?? '').slice(0, 2000), c.sessao || '', !!c.limite_tipo, gFim]) : null;
+    if (chaveFim && t.fimVisto === chaveFim) {
+      t.progresso = (t.progresso || []).concat('O PC mandou de novo o mesmo fim de antes: ignorei (a tarefa segue como estava).').slice(-PC_MAX_LINHAS);
+      await this.gravarTarefas(lista);
+      return json({ ok: true, ignorado: true });
+    }
+    if (chaveFim) t.fimVisto = chaveFim; else delete t.fimVisto;
     const antes = t.atualizado;   // 18/12 (empurrão): a parada do empurrão não conta como passo novo
     // Revisor 24P (bug 7): o "cancelada" do empurrão que chega DEPOIS do plano B (que já mandou a continuação) não
     // mata a continuação. Só vale uma vez e nunca para cancelamento do Leonardo, pausa ou ceder.
@@ -1479,9 +1491,12 @@ export class ParteDoPC {
         pedido: curto(t.texto, 90), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600)
       }));
     // 18/12 (empurrão): empurrada e ainda sem passo novo só entra depois de mais metade do limite.
+    // 29AH: continuação entregue que não começou conta desde a entrega.
     const travadas = lista.filter(t => !t.aguardando && (semPassoDesdeEmpurrao(t) ? agora - t.empurrouEm >= limiteTravou(t) / 2
+      : continuacaoParada(t) ? agora - continuacaoDesde(t) >= limiteTravou(t)
       : t.estado === 'rodando' && agora - (t.atualizado || t.criado) >= limiteTravou(t))).map(t => ({
-      id: t.id, pc: nomePc(t), de_onde: t.origem || null, pedido: curto(t.texto, 90), sem_passo_novo_ha: idade(agora - (t.atualizado || t.criado)),
+      id: t.id, pc: nomePc(t), de_onde: t.origem || null, pedido: curto(t.texto, 90), sem_passo_novo_ha: idade(agora - (continuacaoParada(t) ? continuacaoDesde(t) : (t.atualizado || t.criado))),
+      ...(continuacaoParada(t) ? { continuacao_nao_comecou: true } : {}),
       ultimo_passo: (t.progresso || []).slice(-1)[0] || null
     }));
     return { perguntas, travadas };

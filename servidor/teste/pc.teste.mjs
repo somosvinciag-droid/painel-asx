@@ -2645,5 +2645,123 @@ console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floo
   const { PC_INSTRUCOES } = await import('../src/pc.js');
   conf('29AE PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
+{ // 29AH (18/12) continuação que não chega: caso real de 17/12 (parou pelo limite, continuou sozinha uma vez e o agente
+  // não pegou; ficou parada até alguém cobrar). Caminho 1: o agente segue dizendo nos ids que "tem" a tarefa (o fim da
+  // rodada velha guardado) e nunca começa a continuação: hoje ninguém avisa e a tela fica presa. Caminho 2: o mesmo
+  // resultado chega 2 vezes (resposta do 1º POST perdida) e transforma a continuação em pergunta (e soma o gasto 2 vezes).
+  const E = await import('../src/esteira.js');
+  const base = off;
+  const novoAH = async () => {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo) => { av.push({ titulo, texto }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    return { P, av };
+  };
+  const S = 'sessao-cont-29ah-0001';
+  const GASTO = { custo_usd: 0.8, rodadas: 12, entrada: 900, saida: 300, modelo: 'sonnet' };
+  const limite = (P, id, extra = {}) => P.rota(req({ id, estado: 'pergunta', resposta: 'Parei pelo limite de 8 min do tipo.', sessao: S, limite_tipo: true, gasto: GASTO, ...extra }, K1), '/pc/resultado', U);
+  const naoComecou = av => av.filter(x => /não começou/.test(x.texto));
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  // 1) caminho 1: continuação entregue, o agente diz que "tem" e nunca começa
+  { const { P, av } = await novoAH();
+    const a = await T(P, { texto: 'Abra o painel do site e confira os pedidos do dia', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, a.id);
+    const x = await limite(P, a.id);
+    const b = await T(P, { texto: 'Abra a agenda no navegador e confira amanhã', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    const p = await poll(P, K1, { ids: [a.id], livres: 3 });   // continuação chega; o agente ainda lista a rodada velha
+    conf('29AH continuou sozinha e a continuação foi entregue', x.o.continuou && ids(p).includes('continuar:' + a.id) && !!b.esperando_tela, { x: x.o, p: ids(p) });
+    for (let m = 0; m < 7; m++) { off += 60e3; await poll(P, K1, { ids: [a.id], livres: 3 }); await P.vigiar(); }
+    conf('29AH 7 min sem começar: ainda não avisa (dentro do limite de sem passo novo)', naoComecou(av).length === 0, av.map(y => y.titulo));
+    for (let m = 0; m < 2; m++) { off += 60e3; await poll(P, K1, { ids: [a.id], livres: 3 }); await P.vigiar(); }
+    const n = naoComecou(av);
+    conf('29AH 9 min entregue e sem nenhum andamento: avisa na hora que a continuação não começou', n.length === 1 && n[0].texto.includes(a.id) && /Tarefa sem passo novo/.test(n[0].titulo), av);
+    const e = await F(P, 'perguntas_pc', {});
+    conf('29AH e entra na lista "esperando você" (sem passo novo)', e.travadas.some(y => y.id === a.id), e);
+    for (let m = 0; m < 5; m++) { off += 60e3; await poll(P, K1, { ids: [a.id], livres: 3 }); await P.vigiar(); }
+    conf('29AH não repete o aviso', naoComecou(av).length === 1, naoComecou(av).length);
+    await and(P, K1, a.id);
+    const e2 = await F(P, 'perguntas_pc', {});
+    conf('29AH começou (andamento): sai da lista', !e2.travadas.some(y => y.id === a.id) && (await ver(P, a.id)).estado === 'rodando', e2);
+    off = base;
+  }
+  // 2) controle: continuação que começa logo não avisa; PC fora do ar ou sem vaga não avisa por aqui (tem aviso próprio)
+  { const { P, av } = await novoAH();
+    const a = await T(P, { texto: 'Abra o painel do site e confira os pedidos do dia', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, a.id); await limite(P, a.id);
+    await poll(P, K1, { ids: [a.id], livres: 3 });
+    off += 60e3; await and(P, K1, a.id);
+    for (let m = 0; m < 5; m++) { off += 60e3; await poll(P, K1, { ids: [a.id], livres: 3 }); await and(P, K1, a.id); await P.vigiar(); }
+    conf('29AH continuação que começou: nenhum aviso de "não começou"', naoComecou(av).length === 0, av.map(y => y.titulo));
+    const c = await T(P, { texto: 'Copie as fotos da pasta A para a pasta B', pc: G, tela: false, cliente: 'nenhum' });
+    await poll(P, K2, { ids: [], livres: 3 }); await and(P, K2, c.id);
+    await P.rota(req({ id: c.id, estado: 'pergunta', resposta: 'Parei pelo limite de 2 min do tipo.', sessao: 'sessao-cont-29ah-0002', limite_tipo: true }, K2), '/pc/resultado', U);
+    await poll(P, K2, { ids: [c.id], livres: 3 });           // entregue e o PC caiu
+    for (let m = 0; m < 15; m++) { off += 60e3; await poll(P, K1, { ids: [a.id], livres: 3 }); await and(P, K1, a.id); await P.vigiar(); }
+    conf('29AH PC fora do ar depois da entrega: só o aviso de "parou de responder", não o de "não começou"', naoComecou(av).length === 0 && av.some(y => /parou de responder/.test(y.titulo)), av.map(y => y.titulo));
+    off = base;
+  }
+  // 3) caminho 1 depois de esperar a vez: o tempo esperando a tela não conta; conta da entrega
+  { const { P, av } = await novoAH();
+    const a = await T(P, { texto: 'Abra o painel do site e confira os pedidos do dia', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, a.id);
+    const u = await T(P, { texto: 'Pause a campanha de teste no gerenciador', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    const r = await and(P, K1, a.id);
+    await P.rota(req({ id: a.id, estado: 'cancelada', resposta: '', sessao: S }, K1), '/pc/resultado', U);
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, u.id);
+    for (let m = 0; m < 20; m++) { off += 60e3; await poll(P, K1, { ids: [u.id], livres: 3 }); await and(P, K1, u.id); await P.vigiar(); }
+    conf('29AH A deu a vez à urgente e esperou 20 min na fila: nenhum aviso de "não começou"', r.o.cancelar === true && naoComecou(av).length === 0 && (await ver(P, a.id)).esperando_tela, av.map(y => y.titulo));
+    await res(P, K1, u.id);
+    const p = await poll(P, K1, { ids: [], livres: 3 });
+    conf('29AH a urgente acabou: a continuação de A é entregue', ids(p).includes('continuar:' + a.id), ids(p));
+    for (let m = 0; m < 6; m++) { off += 60e3; await poll(P, K1, { ids: [a.id], livres: 3 }); await P.vigiar(); }
+    conf('29AH 6 min depois da entrega: ainda não avisa', naoComecou(av).length === 0, av.map(y => y.titulo));
+    for (let m = 0; m < 3; m++) { off += 60e3; await poll(P, K1, { ids: [a.id], livres: 3 }); await P.vigiar(); }
+    conf('29AH 9 min depois da entrega sem começar: avisa', naoComecou(av).length === 1, av.map(y => y.titulo));
+    off = base;
+  }
+  // 4) caminho 2: o mesmo resultado chega 2 vezes
+  { const { P, av } = await novoAH();
+    const a = await T(P, { texto: 'Abra o painel do site e confira os pedidos do dia', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, a.id);
+    const x1 = await limite(P, a.id);
+    await poll(P, K1, { ids: [a.id], livres: 3 });           // entregue enquanto o agente ainda guardava o fim
+    const x2 = await limite(P, a.id);                       // o agente manda o fim guardado de novo
+    const t2 = await tarefa(P, a.id);
+    conf('29AH resultado repetido é ignorado: a continuação segue (não vira pergunta, sem aviso de pergunta)', x1.o.continuou && x2.o.ignorado === true && t2.estado === 'fila' && t2.item && t2.item.tipo === 'continuar' && !av.some(y => /^Pergunta|^Dinheiro/.test(y.titulo)), { x2: x2.o, estado: t2.estado, av: av.map(y => y.titulo) });
+    const g = await F(P, 'gasto_pc', {});
+    conf('29AH e o gasto da rodada não conta 2 vezes', g.total && Math.abs(g.total.custo - 0.8) < 1e-6 && g.total.n === 1, g.total);
+    off += 100e3;
+    const p = await poll(P, K1, { ids: [], livres: 3 });
+    const it = p.o.tarefas.find(y => y.id === a.id);
+    conf('29AH agora o agente não lista mais: o servidor manda a continuação de novo, na mesma sessão', it && it.tipo === 'continuar' && it.sessao === S && it.limite_min === 45, ids(p));
+    await and(P, K1, a.id);
+    const x3 = await P.rota(req({ id: a.id, estado: 'feita', resposta: 'Conferi: 12 pedidos hoje.', sessao: S, gasto: { ...GASTO, custo_usd: 0.5 } }, K1), '/pc/resultado', U);
+    conf('29AH o fim de verdade da continuação entra normal', !x3.o.ignorado && (await ver(P, a.id)).estado === 'feita', x3.o);
+    // resultado igual SEM gasto (não dá para ter certeza que é repetido): segue como antes
+    const b = await T(P, { texto: 'Copie as fotos da pasta A para a pasta B', pc: L, tela: false, cliente: 'nenhum' });
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, b.id);
+    const sem = () => P.rota(req({ id: b.id, estado: 'pergunta', resposta: 'Parei pelo limite de 2 min do tipo.', sessao: 'sessao-cont-29ah-0003', limite_tipo: true }, K1), '/pc/resultado', U);
+    await sem(); const y2 = await sem();
+    conf('29AH igual sem gasto: não ignora (comportamento de antes)', !y2.o.ignorado && (await ver(P, b.id)).estado === 'pergunta', y2.o);
+    off = base;
+  }
+  // 5) desligar: CONTINUACAO.ligado = false volta ao comportamento de antes
+  { E.CONTINUACAO.ligado = false;
+    const { P, av } = await novoAH();
+    const a = await T(P, { texto: 'Abra o painel do site e confira os pedidos do dia', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, a.id);
+    await limite(P, a.id); await poll(P, K1, { ids: [a.id], livres: 3 });
+    const x2 = await limite(P, a.id);
+    conf('29AH desligado: resultado repetido vira pergunta como antes', !x2.o.ignorado && (await ver(P, a.id)).estado === 'pergunta', x2.o);
+    const b = await T(P, { texto: 'Abra a agenda no navegador e confira amanhã', pc: L, tela: true, revisar: false, cliente: 'nenhum' });
+    await poll(P, K1, { ids: [], livres: 3 }); await and(P, K1, b.id);
+    await P.rota(req({ id: b.id, estado: 'pergunta', resposta: 'Parei pelo limite.', sessao: 'sessao-cont-29ah-0004', limite_tipo: true, gasto: GASTO }, K1), '/pc/resultado', U);
+    await poll(P, K1, { ids: [b.id], livres: 3 });
+    for (let m = 0; m < 12; m++) { off += 60e3; await poll(P, K1, { ids: [b.id], livres: 3 }); await P.vigiar(); }
+    conf('29AH desligado: sem aviso de "não começou"', naoComecou(av).length === 0, av.map(y => y.titulo));
+    E.CONTINUACAO.ligado = true;
+    off = base;
+  }
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
