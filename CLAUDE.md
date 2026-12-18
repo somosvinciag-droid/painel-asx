@@ -689,7 +689,7 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   46. Painel ao vivo (de2a71c): `VIGIA.ENCERRA_ANTIGA` (24 h mesmo de madrugada), `VIGIA.GUARDA` (`naoEncerra`: dinheiro,
       campanha, publicação nunca fecham; 1 lembrete/dia), `CRONO.PERGUNTA_FORA`, `LIMITE_REAL.VIDEO`.
   47. "Não pergunte" (bf097c8): `SEM_PERGUNTAR` (`pedeSemPerguntar`, `soContinuar`, campo `sem_perguntar`) no teto AUTO.MAX.
-  48. Madrugada em silêncio (8907a48, 0307d08): `SILENCIO` 23–7 h, prioridade 2; `tocaDeNoite`; `RECENTE_SO_DELE`.
+  48. Madrugada em silêncio (8907a48, 0307d08): `SILENCIO` 23–7 h, prioridade 2; `tocaDeNoite`; `SILENCIO.RECENTE_SO_DELE`.
   49. Sem tela segue sozinha (983341c, 87b24d8): `SEM_PERGUNTAR.SEM_TELA` com andamento novo (`t.novos`, `soEspera`).
   50. Volta perdida (5b6bafa, 87b24d8): `VOLTA_PERDIDA` fecha feita com a entrega de antes; `CRONO.USO_FORA`.
   51. Pergunta guardada (4e2e898, 87b24d8): `VIGIA.GUARDA_SO_PERGUNTA` ignora "não ..." e "gastar crédito" no pedido.
@@ -704,3 +704,4 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   58. Interruptor sem publicar (deda4c6): `ajustar_pc { interruptor: "NOME.campo", valor }` (lista branca com faixas;
       `valor: null` ou `voltar: true` volta ao padrão), chave `pcInterruptores`, aplicado nas portas de entrada e no
       vigiar(); estado_pc/painel mostram só o que mudou. Desligar tudo: `INTERRUPTORES.ligado = false`.
+  Desfazer a noite (itens 41+ e 33BO-33BQ): tabela em `servidor/DESFAZER-NOITE-18-12.md` (teste 33BU confere os nomes).

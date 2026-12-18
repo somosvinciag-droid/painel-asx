@@ -1,0 +1,73 @@
+# Desfazer os consertos da noite de 18/12 (servidor do conector do PC)
+
+Itens 41 em diante de "Melhoria contínua, noite 18/12" no CLAUDE.md, do commit aef2fdd até 481d904 (o teto de voltas
+3b64757 em diante e os três itens logo antes dele). Constantes em `servidor/src/esteira.js` e `servidor/src/pc.js`.
+
+## Como voltar tudo
+
+- **Um conserto, sem publicar:** pelo chat, `ajustar_pc { interruptor: "NOME.campo", valor: false }` (vale na hora,
+  fica na chave `pcInterruptores`). Voltar ao padrão do código: `valor: null` ou `voltar: true`. Números aceitam só a
+  faixa de `INTERR_NUM` em pc.js (ex.: `AUTO.MAX` de 0 a 10).
+- **Todos os interruptores de uma vez:** `INTERRUPTORES.ligado = false` em pc.js e publicar (os valores guardados
+  passam a ser ignorados e tudo fica como está no código; o próprio `ajustar_pc { interruptor }` passa a dar erro).
+- **O código da noite:** `git revert --no-commit aef2fdd^..481d904` (ou um commit só, da tabela), rodar
+  `node servidor/teste/pc.teste.mjs` e publicar pelo workflow `conector.yml` (push no main em `servidor/**`).
+
+## Guardas que o interruptor NÃO desliga (fora da lista branca `INTERR_SIM`)
+
+| Guarda | Por quê |
+|---|---|
+| `VIGIA.GUARDA` | Desligada, pergunta com dinheiro, campanha ou publicação encerraria sozinha em 24 h. |
+| `VIGIA.GUARDA_ANUNCIO` | Desligada, pergunta de mudança em anúncio (orçamento, lance, criativo...) encerraria sozinha. |
+| `PC_DONO.ligado` | Desligado, o PC de outra pessoa vira "dele": toca o celular e entra no botão de mandar tarefa de cliente para lá. |
+| `INTERRUPTORES.ligado` | É a chave do próprio interruptor; só no código. |
+| `VIGIA.DINHEIRO_MAX` | Está na lista, mas nunca aceita 0 (faixa 1 a 20): o lembrete de dinheiro não some. |
+
+Essas só mudam no código, com revisão e publicação.
+
+## Consertos
+
+"Sim" = desliga sem publicar (`ajustar_pc { interruptor: "NOME.campo", valor: false }`). "Código" = mudar o código e publicar.
+
+| # | O que faz (1 linha) | Commit | Desliga com | Sem publicar? |
+|---|---|---|---|---|
+| 41 | A volta que cobra o print não apaga a entrega de verdade | aef2fdd | `PRINT_PROVA.ligado` | Sim |
+| 42 | Conta quando o PC espera alguém largar o mouse e põe no "o que melhorar" | 88cb62d | `ESPERA_USO.ligado` | Sim |
+| 43 | No máximo 2 avisos com botão "Mandar p/ outro PC" por PC por hora | 356c44f | `OUTRO_PC.MAX_POR_PC` = 0 | Sim (número) |
+| 44 | No máximo 3 voltas sozinhas por tarefa, depois entrega como está | 3b64757 | `AUTO.ligado` (`AUTO.MAX`, `AUTO.RESERVA`) | Sim |
+| 45 | Resposta dele zera o teto; print volta se a volta cai; espera pelo mouse fora das durações | 3ca125f | sem constante própria (vai com `AUTO` e `PRINT_PROVA`) | Código |
+| 46a | Pergunta antiga (regime velho) com mais de 24 h encerra já | de2a71c | `VIGIA.ENCERRA_ANTIGA` | Sim |
+| 46b | Pergunta com dinheiro, campanha ou publicação nunca encerra sozinha | de2a71c | `VIGIA.GUARDA` | Código (guarda) |
+| 46c | Tempo parado em pergunta não entra na espera da tela | de2a71c | `CRONO.PERGUNTA_FORA` | Sim |
+| 46d | Limite do editor/vídeo usa as medições de vídeo do PC | de2a71c | `LIMITE_REAL.VIDEO` | Sim |
+| 47 | "Não pergunte" continua sozinha no limite de tempo (dentro do teto) | bf097c8 | `SEM_PERGUNTAR.ligado` | Sim |
+| 48a | Das 23 h às 7 h o aviso comum não toca (fica na lista) | 8907a48 | `SILENCIO.ligado` (`SILENCIO.de`, `SILENCIO.ate`) | Sim |
+| 48b | "Mandou há pouco" só toca de noite se a tarefa veio dele | 0307d08 | `SILENCIO.RECENTE_SO_DELE` | Sim |
+| 49a | Tarefa sem tela com andamento novo continua sozinha | 983341c | `SEM_PERGUNTAR.SEM_TELA` | Sim |
+| 49b | Linha de "esperando" não conta como andamento novo | 87b24d8 | `SEM_PERGUNTAR.ESPERA_NAO_CONTA` | Sim |
+| 50a | Volta que não chega ao PC fecha com a entrega de antes | 5b6bafa | `VOLTA_PERDIDA.ligado` | Sim |
+| 50b | Espera pelo mouse não entra no tempo de trabalho | 5b6bafa | `CRONO.USO_FORA` | Sim |
+| 51 | "Não publicar" no pedido não segura a pergunta; só a pergunta decide | 4e2e898 | `VIGIA.GUARDA_SO_PERGUNTA` | Sim |
+| 52 | Lê o espaço livre do disco, avisa e põe linha na tarefa de vídeo | 7768d29 | `DISCO.ligado` (`DISCO.MIN_GB`) | Sim |
+| 53 | PC de outra pessoa não toca o celular nem entra no botão | dd93f63 | `PC_DONO.ligado` | Código (guarda) |
+| 54 | Pedido "só leitura": só a pergunta decide se segura | f8baaaa | `VIGIA.SO_LEITURA_PERGUNTA` | Sim |
+| 55 | Revisor BL: disco sem aviso falso, pausar/ativar segue guardada, cartão do PC com tarefa | 93a0109 | sem constante própria (vai com `DISCO`, `PC_DONO`, `VIGIA.GUARDA`) | Código |
+| 56 | Previsão e continuação usam o mesmo limite medido | b450f34 | `LIMITE_REAL.PREVISAO`, `LIMITE_REAL.CONTINUACAO` | Sim |
+| 57 | Linha "Sozinho de madrugada" no bom dia | 5d4c7fc | `BOM_DIA.MADRUGADA` | Código (`BOM_DIA.ligado` desliga o bom dia todo: Sim) |
+| 58 | Interruptor sem publicar (`ajustar_pc { interruptor }`) | deda4c6 | `INTERRUPTORES.ligado` | Código |
+| 58b | Revisor BR: guardas fora da lista, horas e lembrete em faixa segura | a934e02 | sem constante própria | Código |
+| 33BO | "Dormindo" só liga o seguir sem perguntar quando é ele | 681fc9d | `SEM_PERGUNTAR.SO_DELE_DORMINDO` | Sim |
+| 33BP | Número de GB só conta quando fala do disco do PC | ac7a3e9 | `DISCO.SO_COM_CONTEXTO` | Sim |
+| 33BQ | Pergunta de mudança em anúncio nunca encerra sozinha | 481d904 | `VIGIA.GUARDA_ANUNCIO` | Código (guarda) |
+| 33BS | Revisor da noite inteira: pergunta encerrada às 7 h vai dentro do bom dia | 004e549 | `BOM_DIA.JUNTA_ENC` | Código |
+| 33BS | Revisor da noite inteira: continuação herda a entrega de antes | 004e549 | `VOLTA_PERDIDA.HERDA` | Código |
+| 33BT | Aviso de pronta/erro no celular mostra só a conclusão, sem markdown | 6d70ca5 | `AVISO_LIMPO.ligado` | Sim |
+
+Também estão na lista branca (desligam sem publicar) os consertos de antes do item 41, da mesma noite:
+`VIGIA.EMPURRAO` (15), `NTFY_SEQ.ligado` (16), `RECEITAS.LIGADAS` (17), `VIGIA.PERG_ACORDADO` e `VIGIA.PC_CHEIO` (22),
+`VIGIA.MADRUGADA_QUIETA` (23), `NOVIDADES.ligado` (24), `CONFERIR_NEGATIVO.ligado` (26), `LENTAS.ligado` (27),
+`ABAS.ligado` (28), `OUTRO_PC.ligado` (29), `CONTINUACAO.ligado` (32), `PAINEL.ligado` (36), `LIMITE_REAL.ligado` (38),
+`DEIXAR.ligado` (40). Números de cada item no CLAUDE.md.
+
+O teste 33BU (pc.teste.mjs) confere que todo nome da lista branca e todo `NOME.campo` desta tabela e dos itens 41+
+do CLAUDE.md existem no código com o tipo certo.

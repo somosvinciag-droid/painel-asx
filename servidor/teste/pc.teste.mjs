@@ -5271,5 +5271,49 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BT interruptor na lista branca (padrão true)', M.INTERR_PADRAO['AVISO_LIMPO.ligado'] === true && M.valorInterruptorOk('AVISO_LIMPO.ligado', false) === null, M.INTERR_PADRAO['AVISO_LIMPO.ligado']);
   conf('33BT PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
 }
+{ // 33BU (18/12) conferência da lista branca do interruptor e dos nomes da documentação da noite: todo "OBJ.campo" de
+  // INTERR_SIM / INTERR_NUM existe de verdade (objeto exportado e campo próprio), com o tipo esperado (boolean; número
+  // dentro da faixa), e o interruptor mexe no MESMO objeto que o código usa. Os nomes citados nos itens 41+ do CLAUDE.md
+  // e em servidor/DESFAZER-NOITE-18-12.md também existem no código.
+  const E = await import('../src/esteira.js');
+  const M = await import('../src/pc.js');
+  const { readFileSync } = await import('node:fs');
+  const ler = r => readFileSync(new URL(r, import.meta.url), 'utf8');
+  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : undefined);
+  const existe = n => { const [o, c] = n.split('.'); const x = objDe(o); return !!x && typeof x === 'object' && Object.prototype.hasOwnProperty.call(x, c); };
+  const sim = M.INTERR_SIM, num = Object.keys(M.INTERR_NUM);
+  const simRuins = sim.filter(n => !existe(n) || typeof objDe(n.split('.')[0])[n.split('.')[1]] !== 'boolean' || M.INTERR_PADRAO[n] !== true);
+  conf('33BU todo nome de INTERR_SIM existe e é boolean (padrão true)', sim.length >= 30 && simRuins.length === 0, simRuins);
+  const numRuins = num.filter(n => { if (!existe(n)) return true; const [o, c] = n.split('.'); const v = objDe(o)[c]; const f = M.INTERR_NUM[n];
+    return typeof v !== 'number' || !Array.isArray(f) || f[0] > f[1] || M.valorInterruptorOk(n, v) !== null || M.valorInterruptorOk(n, f[0]) !== null || M.valorInterruptorOk(n, f[1]) !== null ||
+      M.valorInterruptorOk(n, f[1] + 1) === null || M.valorInterruptorOk(n, true) === null; });
+  conf('33BU todo nome de INTERR_NUM existe, é número e o padrão está dentro da faixa', num.length >= 20 && numRuins.length === 0, numRuins);
+  conf('33BU lista branca = INTERR_SIM + INTERR_NUM, sem repetido', Object.keys(M.INTERR_PADRAO).length === sim.length + num.length && new Set(sim).size === sim.length && !sim.some(n => n in M.INTERR_NUM));
+  // O interruptor mexe no objeto exportado (o mesmo que o código lê): vira cada boolean, confere, volta.
+  const salvo = Object.fromEntries(sim.map(n => [n, false]));
+  M.aplicarInterruptores(salvo);
+  const naoMudou = sim.filter(n => { const [o, c] = n.split('.'); return objDe(o)[c] !== false; });
+  M.aplicarInterruptores({});
+  const naoVoltou = sim.filter(n => { const [o, c] = n.split('.'); return objDe(o)[c] !== true; });
+  conf('33BU cada interruptor mexe no objeto que o código usa e volta ao padrão', naoMudou.length === 0 && naoVoltou.length === 0, { naoMudou, naoVoltou });
+  const guardas = ['VIGIA.GUARDA', 'VIGIA.GUARDA_ANUNCIO', 'PC_DONO.ligado', 'INTERRUPTORES.ligado'];
+  conf('33BU guardas fora da lista branca (e existem no código)', guardas.every(n => existe(n) && !(n in M.INTERR_PADRAO) && M.valorInterruptorOk(n, false) !== null), guardas.filter(n => !existe(n) || n in M.INTERR_PADRAO));
+  // Nomes citados na documentação: OBJ.campo existe no objeto; identificador solto existe no código.
+  const fonte = ler('../src/esteira.js') + '\n' + ler('../src/pc.js');
+  const nomesDoc = txt => { const out = new Set(); for (const m of txt.matchAll(/`([^`]+)`/g)) { const q = m[1];
+    for (const x of q.matchAll(/\b([A-Z][A-Z_]{2,})\.([A-Za-z_]+)\b/g)) out.add(x[1] + '.' + x[2]);
+    const id = q.match(/^(?:t\.)?([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?$/); if (id) out.add(id[1]); } return [...out]; };
+  const ruimDoc = nomes => nomes.filter(n => (n.includes('.') ? !existe(n) : !(/^[A-Z][A-Z_]+$/.test(n) ? objDe(n) !== undefined : new RegExp('\\b' + n + '\\b').test(fonte))));
+  const claude = ler('../../CLAUDE.md');
+  const ini = claude.indexOf('\n  41. '), fim = claude.indexOf('\n\n', ini);
+  const secao = ini > 0 ? claude.slice(ini, fim > ini ? fim : undefined) : '';
+  const nC = nomesDoc(secao).filter(n => n !== 'NOME.campo'), rC = ruimDoc(nC);
+  conf('33BU nomes dos itens 41+ do CLAUDE.md existem no código', nC.length >= 30 && rC.length === 0, { n: nC.length, rC });
+  const doc = ler('../DESFAZER-NOITE-18-12.md');
+  const nD = nomesDoc(doc).filter(n => !['NOME.campo', 'pcInterruptores', 'ajustar_pc', 'interruptor'].includes(n)), rD = ruimDoc(nD);
+  conf('33BU nomes do DESFAZER-NOITE-18-12.md existem no código', nD.length >= 30 && rD.length === 0, { n: nD.length, rD });
+  conf('33BU todo nome de INTERR_SIM está na tabela do DESFAZER', sim.every(n => doc.includes('`' + n + '`')), sim.filter(n => !doc.includes('`' + n + '`')));
+  conf('33BU PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
