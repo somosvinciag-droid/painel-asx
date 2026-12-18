@@ -517,6 +517,23 @@ export function naoEncerra(t) {
 // manhã e o gasto guardado (não saem mais à parte). Noite vazia e sem pergunta: nada sai. Prioridade normal (3), sem
 // botões (os botões seguem nos lembretes normais). Desligar: BOM_DIA.ligado = false (volta ao de antes).
 export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIORIDADE: 3, TITULO: 'Bom dia: o que rolou de noite' };
+// 32AZ (18/12): madrugada em silêncio. Das SILENCIO.de às SILENCIO.ate (Brasília) o aviso comum (pronta, erro comum,
+// pergunta sem dinheiro, sem passo novo, PC caiu) sai com prioridade 2 do ntfy: fica na lista do celular, não toca, e o
+// bom dia das 7 h junta tudo. Tocam normal: pergunta ou erro com dinheiro, tarefa urgente (pausar/desligar campanha ou
+// urgente = true), aviso com { urgente: true } e tarefa criada há menos de RECENTE_MIN (ele mandou e está esperando).
+// Desligar: SILENCIO.ligado = false (volta ao de antes).
+export const SILENCIO = { ligado: true, de: 23, ate: 7, PRIORIDADE: 2, RECENTE_MIN: 30 };
+export function deMadrugada(ms = Date.now()) {
+  const h = horaBRnum(ms);
+  return SILENCIO.de > SILENCIO.ate ? h >= SILENCIO.de || h < SILENCIO.ate : h >= SILENCIO.de && h < SILENCIO.ate;
+}
+// O aviso desta tarefa toca de madrugada? (urgente, criada há pouco, ou pergunta/erro com dinheiro)
+export function tocaDeNoite(t, agora = Date.now()) {
+  if (!t) return false;
+  if (t.urgente === true || ehUrgente(t, t.texto || '')) return true;
+  if (agora - (t.criado || 0) < SILENCIO.RECENTE_MIN * 60e3) return true;
+  return ['pergunta', 'erro'].includes(t.estado) && temDinheiro((t.texto || '') + '\n' + (t.resposta || ''));
+}
 
 // 32AU (teste de barulho de um dia real): 7 tarefas num PC com 2 vagas soltavam 5 avisos com botão no mesmo minuto.
 // Agora no máximo MAX_POR_PC avisos com botão por PC de origem a cada JANELA_MS; as outras que esperam entram no aviso

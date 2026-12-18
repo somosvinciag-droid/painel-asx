@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, SILENCIO, deMadrugada, tocaDeNoite } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -325,8 +325,21 @@ export class ParteDoPC {
       if (seq) extra.seq = seq;
     }
     if (o.prioridade) extra.prioridade = o.prioridade;
+    // 32AZ: de madrugada o aviso comum vai calado (prioridade 2); urgente, dinheiro e tarefa recém-mandada tocam (ver SILENCIO).
+    if (SILENCIO.ligado !== false && !o.urgente && (o.prioridade || 4) > SILENCIO.PRIORIDADE && deMadrugada(agora) &&
+      !(await this.tocaDeNoite(o, titulo, texto, agora))) extra.prioridade = SILENCIO.PRIORIDADE;
     if (Array.isArray(o.actions) && o.actions.length) extra.actions = o.actions;
     return Object.keys(extra).length ? this.c.avisarCelular(texto, titulo, extra) : this.c.avisarCelular(texto, titulo);
+  }
+
+  // 32AZ: aviso de tarefa → olha a tarefa; do PC (caiu) → alguma tarefa aberta dele; sem tarefa → o texto (dinheiro/urgente).
+  async tocaDeNoite(o, titulo, texto, agora) {
+    const lista = await this.tarefas();
+    const t = o.tarefa ? lista.find(x => x.id === o.tarefa) : null;
+    if (t) return tocaDeNoite(t, agora);
+    if (o.pc) return lista.some(x => (x.pc || 'pc1') === o.pc && ['fila', 'rodando', 'pergunta'].includes(x.estado) && tocaDeNoite(x, agora));
+    const tudo = String(titulo) + '\n' + String(texto);
+    return temDinheiro(tudo) || ehUrgente({}, tudo);
   }
 
   // Revisor 24P (bug 8): o lembrete da pergunta (15 min, 2 h) usa o mesmo seq do aviso dela e o substitui no celular.

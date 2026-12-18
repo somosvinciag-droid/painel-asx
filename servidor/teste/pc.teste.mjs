@@ -3487,6 +3487,16 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('32AU (b) de madrugada só sai terminou/erro/pergunta nova/sem passo novo/PC caiu ou voltou', noite.every(a => PODE_NOITE.test(a.titulo)), noite.map(a => hm(a.em) + ' ' + a.titulo));
   conf('32AU (b) de madrugada nada de lembrete, PC cheio, vez na tela, outro PC, gasto ou resumo',
     !noite.some(a => /esperando você|Último aviso|cheio|Vez na tela|Mudou|Gasto|Resumo|Bom dia/.test(a.titulo) || (a.extra && (a.extra.actions || []).some(x => x.label === E.OUTRO_PC.ROTULO))), noite.map(a => a.titulo));
+  // 32AZ: de madrugada só toca (prioridade ≥ 3; sem prioridade = 4) urgente/dinheiro/tarefa recém-mandada. Neste dia não
+  // há nenhum desses de madrugada: antes tocavam 2 (PC caiu e vídeo pronto), agora 0 (os dois ficam na lista, calados).
+  const toca = a => ((a.extra && a.extra.prioridade) || 4) >= 3;
+  E.SILENCIO.ligado = false;
+  const antesNoite = (await dia(4)).av.filter(a => faixa(a) === 'madrugada');
+  E.SILENCIO.ligado = true;
+  console.log('  32AZ de madrugada tocam: ' + noite.filter(toca).length + ' de ' + noite.length + ' (sem o silêncio: ' + antesNoite.filter(toca).length + ' de ' + antesNoite.length + ')');
+  conf('32AZ (no 32AU) de madrugada nada toca neste dia (antes: 2 — PC caiu e vídeo pronto); os mesmos avisos saem calados (prioridade ≤ 2)',
+    !noite.some(toca) && antesNoite.filter(toca).length === 2 && noite.length === antesNoite.length &&
+    noite.filter(a => /parou de responder$|^tarefa pronta/.test(a.titulo)).every(a => a.extra.prioridade === 2), noite.map(a => hm(a.em) + ' ' + a.titulo + ' ' + JSON.stringify(a.extra)));
   const voltou = noite.filter(a => /voltou$/.test(a.titulo)), caiu = noite.filter(a => /parou de responder$/.test(a.titulo));
   conf('32AU (b) PC caiu 20 min de madrugada: 1 "parou de responder" e o "voltou" calado (prioridade 1) troca o mesmo aviso',
     caiu.length === 1 && voltou.length === 1 && voltou[0].extra.prioridade === 1 && seqDe(voltou[0]) === seqDe(caiu[0]), noite.map(a => a.titulo + ' ' + JSON.stringify(a.extra)));
@@ -3516,6 +3526,8 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('32AU fila de 7: no minuto do botão saem 2 botões + 1 "PC cheio" (antes 5 botões)', m7.length === 3 && botoes(m7).length === 2 && cheio7 && hm(cheio7.em) === hm(b7[0].em) && /5 esperando/.test(cheio7.texto), m7.map(a => a.titulo));
   // Revisor AW: a hora fecha no relógio do vigiar; o "em" do aviso leva uns ms de relógio de verdade (folga de 5 s).
   conf('32AU fila de 7: no máximo 2 botões por hora do mesmo PC', b7.every(a => b7.filter(b => Math.abs(b.em - a.em) < 60 * MIN - 5000).length <= 2), b7.map(a => E.horaMin(a.em)));
+}
+  conf('32AU fila de 7: no máximo 2 botões por hora do mesmo PC', b7.every(a => b7.filter(b => Math.abs(Math.floor(b.em / MIN) - Math.floor(a.em / MIN)) < 60).length <= 2), b7.map(a => E.horaMin(a.em)));
   E.OUTRO_PC.MAX_POR_PC = 0;
   const r0 = await dia(7, 140);
   E.OUTRO_PC.MAX_POR_PC = 2;
@@ -3909,6 +3921,95 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     SEM_PERGUNTAR.ligado = true;
     conf('33AX desligado (SEM_PERGUNTAR.ligado = false): 2ª vira pergunta como antes', !r2.continuou && t.estado === 'pergunta' && !t.sem_perguntar, { r2, e: t.estado }); }
   conf('33AX PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+=======
+{ // 32AZ (18/12) madrugada em silêncio: das 23 h às 7 h o aviso comum sai com prioridade 2 (fica na lista, não toca).
+  // Tocam normal: pergunta/erro com dinheiro, tarefa urgente (pausar campanha), { urgente: true } e tarefa criada há menos
+  // de 30 min (critério: t.criado; ele mandou e está acordado esperando). Desligar: SILENCIO.ligado = false.
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const base = off;
+  const irPara = hm => { let d = Date.now() - Date.now() % 60e3 + 60e3; while (E.horaMin(d) !== hm) d += 60e3; off += d - Date.now(); };
+  const toca = a => ((a.extra && a.extra.prioridade) || 4) >= 3;
+  const S = 'sessao-az-000001';
+  const fim = (P, k, id, estado, resposta) => P.rota(req({ id, estado, resposta, sessao: S }, k), '/pc/resultado', U);
+  async function noite(silencio = true) {
+    E.SILENCIO.ligado = silencio;
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto: String(texto), titulo: String(titulo), extra: extra || null, em: Date.now() }); return { ok: true }; };
+    irPara('00:30');
+    const nv = (texto, pc = G, extra = {}) => T(P, { texto, pc, tela: false, revisar: false, sem_insistir: true, sem_retentar: true, ...extra });
+    const pronta = await nv('Renomear as fotos da pasta Eventos pela data');
+    const perg = await nv('Organizar as fotos de outubro em pastas');
+    const din = await nv('Subir a campanha nova no gerenciador com o orçamento combinado', L);
+    const urg = await nv('Pausar a campanha de teste no gerenciador', L);
+    const erro = await nv('Baixar o relatório da semana e salvar na pasta Relatórios');
+    await poll(P, K1); await poll(P, K2);
+    irPara('01:50');
+    const recente = await nv('Converter o vídeo da pasta Brutos para mp4', G, { origem: 'celular' });
+    await poll(P, K2);
+    irPara('02:00');
+    const r = {};
+    const um = async (nome, k, id, estado, resposta) => { const n = av.length; await fim(P, k, id, estado, resposta); r[nome] = av.slice(n).find(a => a.extra && a.extra.seq === 'pc-' + id) || null; };
+    await um('pronta', K2, pronta.id, 'feita', 'Pronto: 40 fotos renomeadas pela data.');
+    await um('perg', K2, perg.id, 'pergunta', 'Como nomeio as pastas? 1) Por data 2) Por evento');
+    await um('din', K1, din.id, 'pergunta', 'A campanha vai gastar R$ 30 por dia. Posso publicar? 1) Sim 2) Não, deixa em rascunho');
+    await um('urg', K1, urg.id, 'erro', 'Erro: o gerenciador não carregou a campanha.');
+    await um('erro', K2, erro.id, 'erro', 'Erro: o site da loja não carregou o relatório.');
+    await um('recente', K2, recente.id, 'feita', 'Pronto: vídeo convertido e salvo em Brutos/final.mp4.');
+    const n = av.length; await P.avisar('Teste de aviso marcado urgente', 'Aviso urgente', { urgente: true }); r.marcado = av[n] || null;
+    const noiteAv = av.slice();
+    irPara('07:00');
+    await P.vigiar();
+    const bd = av.find(a => a.titulo === E.BOM_DIA.TITULO) || null;
+    E.SILENCIO.ligado = true;
+    return { P, av, r, noiteAv, bd, perg };
+  }
+  const x = await noite();
+  const p = a => a ? ((a.extra && a.extra.prioridade) || 4) : null;
+  console.log('  32AZ às 02:00: ' + Object.entries(x.r).map(([k, a]) => k + ' = p' + p(a)).join(', ') + '; tocam ' + x.noiteAv.filter(toca).length + ' de ' + x.noiteAv.length);
+  conf('32AZ constante: ligado, das 23 às 7 h, prioridade 2, recente 30 min', E.SILENCIO.ligado === true && E.SILENCIO.de === 23 && E.SILENCIO.ate === 7 &&
+    E.SILENCIO.PRIORIDADE === 2 && E.SILENCIO.RECENTE_MIN === 30 && E.deMadrugada(Date.parse('2026-12-18T05:00:00Z')) && E.deMadrugada(Date.parse('2026-12-18T02:00:00Z')) &&
+    !E.deMadrugada(Date.parse('2026-12-18T10:00:00Z')) && !E.deMadrugada(Date.parse('2026-12-18T01:59:00Z')));
+  conf('32AZ tarefa pronta comum de madrugada: sai calada (prioridade 2), com o seq da tarefa', x.r.pronta && x.r.pronta.extra.prioridade === 2 && /tarefa pronta/.test(x.r.pronta.titulo), x.r.pronta);
+  conf('32AZ pergunta comum (sem dinheiro) de madrugada: calada', x.r.perg && x.r.perg.extra.prioridade === 2 && /^Pergunta do/.test(x.r.perg.titulo), x.r.perg);
+  conf('32AZ erro comum de madrugada: calado', x.r.erro && x.r.erro.extra.prioridade === 2 && /tarefa com erro/.test(x.r.erro.titulo), x.r.erro);
+  conf('32AZ pergunta com dinheiro de madrugada: toca (prioridade 4)', x.r.din && x.r.din.extra.prioridade === 4 && /^Dinheiro em jogo/.test(x.r.din.titulo), x.r.din);
+  conf('32AZ erro de tarefa urgente (pausar campanha) de madrugada: toca (prioridade 4)', x.r.urg && x.r.urg.extra.prioridade === 4 && /tarefa com erro/.test(x.r.urg.titulo), x.r.urg);
+  conf('32AZ tarefa mandada há 10 min (do celular) que acaba de madrugada: toca normal (prioridade 3)', x.r.recente && x.r.recente.extra.prioridade === 3, x.r.recente);
+  conf('32AZ aviso marcado { urgente: true } de madrugada: toca (sem baixar a prioridade)', x.r.marcado && toca(x.r.marcado), x.r.marcado);
+  conf('32AZ de madrugada tocam só os 4 (dinheiro, urgente, recente, marcado); os 3 comuns ficam na lista calados',
+    x.noiteAv.filter(toca).length === 4 && x.noiteAv.filter(a => !toca(a)).length === 3, x.noiteAv.map(a => a.titulo + ' p' + p(a)));
+  const pv = x.bd ? x.bd.texto : '';
+  conf('32AZ o bom dia das 7 h toca e traz a pronta, o erro e a pergunta calada (o lembrete dela não se perde)', x.bd && toca(x.bd) &&
+    /Prontas desde as 23 h: 2/.test(pv) && /Renomear as fotos/.test(pv) && /Com erro \(2\)/.test(pv) && /2 perguntas esperando você/.test(pv) && /Como nomeio as pastas\?/.test(pv), x.bd);
+  const v = await ver(x.P, x.perg.id);
+  conf('32AZ a pergunta calada segue aberta e na lista de perguntas_pc', v.estado === 'pergunta' && JSON.stringify(await F(x.P, 'perguntas_pc', {})).includes(x.perg.id), v.estado);
+  // Durante o dia nada muda.
+  { const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ titulo, extra }); return { ok: true }; };
+    irPara('10:00');
+    const a = await T(P, { texto: 'Renomear as fotos da pasta Eventos pela data', pc: G, tela: false, revisar: false });
+    await poll(P, K2); irPara('11:00');
+    await fim(P, K2, a.id, 'feita', 'Pronto: 40 fotos renomeadas pela data.');
+    conf('32AZ de dia a tarefa pronta toca como antes (prioridade 3)', av.length === 1 && av[0].extra.prioridade === 3, av); }
+  // PC que cai de madrugada: calado se nada urgente espera por ele; toca se tem tarefa urgente aberta.
+  async function caiu(texto) {
+    const P = await setup(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ titulo: String(titulo), extra: extra || null }); return { ok: true }; };
+    irPara('00:30');
+    await T(P, { texto, pc: G, tela: false, revisar: false }); await poll(P, K2);
+    irPara('02:00'); await P.vigiar();
+    return av.find(a => /parou de responder$/.test(a.titulo)) || null;
+  }
+  const c1 = await caiu('Comprimir as fotos da pasta Lote 1'), c2 = await caiu('Pausar a campanha de teste no gerenciador');
+  conf('32AZ PC caiu de madrugada: calado sem tarefa urgente; toca com tarefa urgente na fila dele', c1 && c1.extra.prioridade === 2 && c2 && toca(c2), { c1, c2 });
+  // Desligado = antes: tudo toca como era.
+  const d = await noite(false);
+  console.log('  32AZ desligado (SILENCIO.ligado = false): tocam ' + d.noiteAv.filter(toca).length + ' de ' + d.noiteAv.length);
+  conf('32AZ SILENCIO.ligado = false: volta ao de antes (os 7 avisos tocam; pronta 3, pergunta 4, erro 4)', d.noiteAv.length === 7 && d.noiteAv.every(toca) &&
+    p(d.r.pronta) === 3 && p(d.r.perg) === 4 && p(d.r.erro) === 4, d.noiteAv.map(a => a.titulo + ' p' + p(a)));
+  conf('32AZ PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  off = base;
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
