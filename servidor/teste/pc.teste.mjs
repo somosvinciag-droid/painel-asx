@@ -4912,5 +4912,66 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BN PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
   off = base;
 }
+{ // 33BR (18/12) revisor de 33BM/33BN: a guarda de pergunta com dinheiro e o PC de outra pessoa não se desligam pelo
+  // interruptor; horas e lembrete de dinheiro em faixa segura; guardado estranho não quebra; painel aplica antes de montar.
+  const E = await import('../src/esteira.js');
+  const M = await import('../src/pc.js');
+  const base = off;
+  const P = await setup();
+  const recusa = async (a, re) => { const x = await F(P, 'ajustar_pc', a); return !!x.erro && !x.ok && (!re || re.test(x.erro)); };
+  conf('33BR VIGIA.GUARDA fora da lista (pergunta de dinheiro nunca encerra sozinha)', await recusa({ interruptor: 'VIGIA.GUARDA', valor: false }, /lista/) && E.VIGIA.GUARDA === true);
+  conf('33BR PC_DONO.ligado fora da lista (PC de outra pessoa nunca vira dele)', await recusa({ interruptor: 'PC_DONO.ligado', valor: false }, /lista/) && E.PC_DONO.ligado === true);
+  // Guardado de antes do conserto (a versão anterior da lista deixava) é ignorado e não quebra nada.
+  await P.s.put('pcInterruptores', { 'VIGIA.GUARDA': false, 'PC_DONO.ligado': false, 'VIGIA.DINHEIRO_MAX': 0, 'BOM_DIA.DESDE_HORA': 0, 'VIGIA.PERG_MANHA': 23 });
+  let est = await F(P, 'estado_pc', {});
+  conf('33BR guardado antigo perigoso ignorado (guarda, dono, dinheiro 0, horas fora da faixa)', !est.erro && !('interruptores' in est) && E.VIGIA.GUARDA === true && E.PC_DONO.ligado === true &&
+    E.VIGIA.DINHEIRO_MAX === 8 && E.BOM_DIA.DESDE_HORA === 23 && E.VIGIA.PERG_MANHA === 7, est.interruptores);
+  await P.vigiar();
+  conf('33BR o vigiar() também ignora o guardado antigo', E.VIGIA.GUARDA === true && E.PC_DONO.ligado === true && E.VIGIA.DINHEIRO_MAX === 8);
+  // Lixo no armazenamento (texto, lista, nome de função do objeto) não quebra a requisição.
+  let quebrou = false;
+  for (const lixo of ['lixo', [1, 2], 42, { toString: 1, constructor: true, hasOwnProperty: 3, 'AUTO.MAX': 4 }]) {
+    await P.s.put('pcInterruptores', lixo);
+    const r = await F(P, 'estado_pc', {});
+    if (r.erro) quebrou = true;
+  }
+  conf('33BR lixo guardado não quebra; só o item válido vale', !quebrou && M.AUTO.MAX === 4 && M.valorInterruptorOk('toString', 1) !== null && M.valorInterruptorOk('constructor', true) !== null);
+  await P.s.delete('pcInterruptores'); await F(P, 'estado_pc', {});
+  conf('33BR sem guardado: tudo de volta ao padrão', M.AUTO.MAX === 3);
+  // Faixas novas.
+  conf('33BR lembrete de dinheiro nunca 0; 1 aceito', await recusa({ interruptor: 'VIGIA.DINHEIRO_MAX', valor: 0 }, /de 1 a 20/) &&
+    (await F(P, 'ajustar_pc', { interruptor: 'VIGIA.DINHEIRO_MAX', valor: 1 })).ok && E.VIGIA.DINHEIRO_MAX === 1 &&
+    (await F(P, 'ajustar_pc', { interruptor: 'VIGIA.DINHEIRO_MAX', valor: null })).ok && E.VIGIA.DINHEIRO_MAX === 8);
+  conf('33BR horas absurdas recusadas (manhã 23, noite 7, bom dia desde 0 h)', await recusa({ interruptor: 'VIGIA.PERG_MANHA', valor: 23 }) &&
+    await recusa({ interruptor: 'VIGIA.PERG_NOITE', valor: 7 }) && await recusa({ interruptor: 'BOM_DIA.DESDE_HORA', valor: 0 }) && await recusa({ interruptor: 'BOM_DIA.DESDE_HORA', valor: 7 }));
+  // Bom dia desde as 22 h: a noite das 22:30 é a do dia seguinte (fuso de Brasília), e conta.
+  const r22 = await F(P, 'ajustar_pc', { interruptor: 'BOM_DIA.DESDE_HORA', valor: 22 });
+  const hora = (h, m = 0) => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d + m * 60e3; };
+  const t2230 = hora(22, 30), t0300 = t2230 + 4.5 * 3600e3, t0800 = t2230 + 9.5 * 3600e3;
+  conf('33BR desde as 22 h: 22:30 e 3 h são a mesma noite (dia seguinte em BRT)', r22.ok && E.noiteDe(t2230) === E.diaBR(t0300) && E.noiteDe(t0300) === E.diaBR(t0300) &&
+    E.diaBR(t2230) !== E.diaBR(t0300), { a: E.noiteDe(t2230), b: E.diaBR(t0300) });
+  const P3 = novo();
+  const c22 = await E.contarMadrugada(P3.s, 'cont', 1, t2230), c3 = await E.contarMadrugada(P3.s, 'cont', 2, t0300), c8 = await E.contarMadrugada(P3.s, 'cont', 5, t0800);
+  const m3 = await P3.s.get('pcMadrugada');
+  conf('33BR conta às 22:30 e às 3 h na mesma noite; às 8 h não conta', c22 && c3 && !c8 && m3 && m3.cont === 3 && m3.noite === E.diaBR(t0300), m3);
+  await F(P, 'ajustar_pc', { interruptor: 'BOM_DIA.DESDE_HORA', voltar: true });
+  conf('33BR com o padrão (23 h) as 22:30 não contam', E.BOM_DIA.DESDE_HORA === 23 && !(await E.contarMadrugada(novo().s, 'cont', 1, t2230)));
+  // Painel: o interruptor vale ANTES de montar os dados (isolado novo começa com o padrão do código).
+  await P.s.put('pcInterruptores', { 'LENTAS.ligado': false });
+  E.LENTAS.ligado = true;   // como num isolado recém-ligado (constante no padrão)
+  let visto = null; const pcsOrig = P.pcs.bind(P);
+  P.pcs = async () => { if (visto === null) visto = E.LENTAS.ligado; return pcsOrig(); };
+  const html = await P.painel();
+  P.pcs = pcsOrig;
+  conf('33BR painel aplica o interruptor antes de montar os dados', visto === false && /Mudado sem publicar: LENTAS\.ligado = false/.test(html), visto);
+  await P.s.delete('pcInterruptores'); await F(P, 'estado_pc', {});
+  conf('33BR depois de apagar, LENTAS volta ao padrão', E.LENTAS.ligado === true);
+  // Linha da madrugada: nunca passa de 160, mesmo com apelido de PC enorme e números grandes.
+  const longa = E.linhaMadrugada({ cont: 99999, enc: 99999, volta: 99999, calado: 99999 }, [{ nome: 'PC ' + 'x'.repeat(40), gb: 0.1 }, { nome: 'PC ' + 'y'.repeat(40), gb: 0.2 }]);
+  const soDisco = E.linhaMadrugada({}, [{ nome: 'PC ' + 'z'.repeat(200), gb: 1 }]);
+  conf('33BR linha da madrugada nunca passa de 160 (nem com nome gigante)', longa.length <= 160 && /\.$/.test(longa) && soDisco.length <= 160, { n: longa.length, d: soDisco.length });
+  conf('33BR lista branca sem perigo e PC_INSTRUCOES igual', !('VIGIA.GUARDA' in M.INTERR_PADRAO) && !('PC_DONO.ligado' in M.INTERR_PADRAO) && M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

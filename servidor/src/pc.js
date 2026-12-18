@@ -158,15 +158,19 @@ export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
   ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS };
 const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA',
-  'AUTO.ligado', 'DISCO.ligado', 'PC_DONO.ligado', 'VIGIA.GUARDA', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
+  'AUTO.ligado', 'DISCO.ligado', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
   'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS'];
 // [mínimo, máximo, aceita fração]
+// Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
+// PC_DONO.ligado (desligado, o PC de outra pessoa vira "dele" e ganha o botão de mandar tarefa de cliente para lá).
+// DINHEIRO_MAX nunca 0 (lembrete de dinheiro some); manhã 5-10 h, noite e bom dia 18-23 h (com manhã >= noite ele
+// nunca fica "acordado" e o lembrete de dinheiro não sai; o bom dia e a noite da madrugada contam com noite > manhã).
 const INTERR_NUM = { 'AUTO.MAX': [0, 10], 'AUTO.RESERVA': [0, 5], 'OUTRO_PC.MAX_POR_PC': [0, 10], 'DISCO.MIN_GB': [0, 50], 'SILENCIO.de': [0, 23],
-  'SILENCIO.ate': [0, 23], 'SILENCIO.PRIORIDADE': [1, 5], 'SILENCIO.RECENTE_MIN': [0, 240], 'VIGIA.SEM_PASSO_NOVO': [10, 200], 'VIGIA.DINHEIRO_MAX': [0, 20],
-  'VIGIA.PERG_MANHA': [0, 23], 'VIGIA.PERG_NOITE': [0, 23], 'VIGIA.PERG_MAX': [0, 20], 'VIGIA.RESUMO_HORA': [0, 23], 'BOM_DIA.DESDE_HORA': [0, 23],
+  'SILENCIO.ate': [0, 23], 'SILENCIO.PRIORIDADE': [1, 5], 'SILENCIO.RECENTE_MIN': [0, 240], 'VIGIA.SEM_PASSO_NOVO': [10, 200], 'VIGIA.DINHEIRO_MAX': [1, 20],
+  'VIGIA.PERG_MANHA': [5, 10], 'VIGIA.PERG_NOITE': [18, 23], 'VIGIA.PERG_MAX': [0, 20], 'VIGIA.RESUMO_HORA': [0, 23], 'BOM_DIA.DESDE_HORA': [18, 23],
   'BOM_DIA.LINHAS': [1, 20], 'LIMITE_REAL.FATOR': [1, 3, true], 'LIMITE_REAL.TETO_MIN': [10, 60], 'PRINT_PROVA.LIMITE_MIN': [1, 30], 'ABAS.MAX': [1, 8],
   'LENTAS.META_MIN': [1, 120], 'LENTAS.META_VIDEO_MIN': [1, 240], 'PAINEL.PRONTAS_MAX': [1, 20], 'NOVIDADES.MAX': [0, 20] };
 const interrAlvo = n => { const [o, c] = n.split('.'); return [INTERR_OBJ[o], c]; };
@@ -174,7 +178,9 @@ const interrAlvo = n => { const [o, c] = n.split('.'); return [INTERR_OBJ[o], c]
 export const INTERR_PADRAO = Object.fromEntries([...INTERR_SIM, ...Object.keys(INTERR_NUM)].map(n => { const [o, c] = interrAlvo(n); return [n, o[c]]; }));
 const INTERR_APLICADO = new Map();   // nome -> { antes, valor } (o que este módulo mudou por último)
 export function nomeInterruptor(x) { const q = String(x || '').trim().toLowerCase(); return Object.keys(INTERR_PADRAO).find(n => n.toLowerCase() === q) || null; }
+const naLista = n => Object.prototype.hasOwnProperty.call(INTERR_PADRAO, n);   // Revisor BR: 'toString' guardado não passa
 export function valorInterruptorOk(nome, v) {
+  if (!naLista(nome)) return 'Esse nome não está na lista de interruptores.';
   if (typeof INTERR_PADRAO[nome] === 'boolean') return typeof v === 'boolean' ? null : nome + ' só aceita true ou false.';
   const f = INTERR_NUM[nome];
   if (typeof v !== 'number' || !Number.isFinite(v)) return nome + ' só aceita número.';
@@ -187,7 +193,7 @@ export function aplicarInterruptores(salvos) {
   if (!INTERRUPTORES.ligado || !salvos || typeof salvos !== 'object') return [];
   const mudados = [];
   for (const [n, v] of Object.entries(salvos)) {
-    if (!(n in INTERR_PADRAO) || valorInterruptorOk(n, v)) continue;   // item que saiu da lista ou valor inválido: ignora
+    if (!naLista(n) || valorInterruptorOk(n, v)) continue;   // item que saiu da lista ou valor inválido: ignora
     const [o, c] = interrAlvo(n);
     INTERR_APLICADO.set(n, { antes: o[c], valor: v });
     o[c] = v;
@@ -670,7 +676,7 @@ export class ParteDoPC {
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
   async vigiar(agora) { await this.interruptores(); return vigiar(this, agora); }   // 33BN: interruptores antes
-  async painel() { return painelHtml(await dadosPainel(this)); }
+  async painel() { await this.interruptores(); return painelHtml(await dadosPainel(this)); }   // Revisor BR: antes de montar os dados
 
   // Último sinal de que a tarefa existe no PC: andamento, sinal de vida (ids) ou entrega.
   sinal(t) { return Math.max(t.atualizado || 0, t.vivo || 0, t.entregue || 0, t.criado || 0); }
