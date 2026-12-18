@@ -701,23 +701,7 @@ export async function vigiar(P, agora = Date.now()) {
     if (mudouVez) await P.gravarTarefas(lista);
   }
 
-  // 1d) 25T: PC cheio com tarefa esperando vaga há mais de 15 min → um aviso por PC (no máximo 1 a cada 60 min).
-  // Só com ele acordado (7 h às 23 h de Brasília): PC cheio de madrugada não acorda ninguém.
-  v.cheio = v.cheio || {};
-  const hCheio = horaBRnum(agora);
-  for (const [id, c] of Object.entries(hCheio >= VIGIA.PERG_MANHA && hCheio < VIGIA.PERG_NOITE ? cheios : {})) {
-    const velha = Math.min(...c.fila.map(t => t.entregue));
-    if (agora - velha < VIGIA.PC_CHEIO_MS || agora - (v.cheio[id] || 0) < VIGIA.PC_CHEIO_REPETE_MS) continue;
-    v.cheio[id] = agora;
-    const rod = typeof c.info.rodando === 'number' ? c.info.rodando : lista.filter(t => (t.pc || 'pc1') === id && t.estado === 'rodando').length;
-    const outros = pcs.filter(p => p.id !== id && vagas[p.id]).map(p => nome(p.id) + ' tem ' + vagas[p.id] + (vagas[p.id] === 1 ? ' vaga' : ' vagas'));
-    feito.cheio = (feito.cheio || []).concat(id);
-    avisos.push({ titulo: nome(id) + ' cheio', opcoes: { seq: 'cheio-' + id },
-      texto: nome(id) + ' cheio: ' + rod + ' rodando, ' + c.fila.length + ' esperando (a mais velha há ' + idade(agora - velha) + ').' +
-        (outros.length ? '\n' + outros.join(' · ') + ' (só para saber: nenhuma tarefa muda de PC sozinha).' : '') });
-  }
-
-  // 1e) 28Y: botão "Mandar p/ outro PC" (um por tarefa; nunca muda de PC sem o toque dele).
+  // 1e) 28Y (antes do 1d, para o aviso de PC cheio saber quem já ganhou o botão): botão "Mandar p/ outro PC" (um por tarefa; nunca muda de PC sem o toque dele).
   v.outro = v.outro || {};
   if (OUTRO_PC.ligado !== false && P.podeMudarPc && P.botaoOutroPc) {
     const naFila = new Set(lista.filter(t => t.estado === 'fila').map(t => t.id));
@@ -728,6 +712,10 @@ export async function vigiar(P, agora = Date.now()) {
         let m = null;
         try { m = await P.podeMudarPc(t, lista, agora); } catch (e) { m = null; }
         if (!m) continue;
+        // Revisor AD: PC fora do ar → o botão troca no celular o "parou de responder" (mesmo seq do PC), se nenhuma
+        // outra tarefa desse PC já tem botão (senão apagaria o botão dela).
+        const de = t.pc || 'pc1';
+        if (m.motivo === 'fora' && !lista.some(x => x.id !== t.id && (x.pc || 'pc1') === de && v.outro[x.id])) m.absorver = true;
         let r = null;
         try { r = await P.botaoOutroPc(t, m, agora); } catch (e) { r = null; }
         if (!r) continue;
@@ -736,6 +724,24 @@ export async function vigiar(P, agora = Date.now()) {
       }
     }
     for (const id of Object.keys(v.outro)) if (!naFila.has(id)) delete v.outro[id];
+  }
+
+  // 1d) 25T: PC cheio com tarefa esperando vaga há mais de 15 min → um aviso por PC (no máximo 1 a cada 60 min).
+  // Só com ele acordado (7 h às 23 h de Brasília): PC cheio de madrugada não acorda ninguém.
+  v.cheio = v.cheio || {};
+  const hCheio = horaBRnum(agora);
+  for (const [id, c] of Object.entries(hCheio >= VIGIA.PERG_MANHA && hCheio < VIGIA.PERG_NOITE ? cheios : {})) {
+    const velha = Math.min(...c.fila.map(t => t.entregue));
+    if (agora - velha < VIGIA.PC_CHEIO_MS || agora - (v.cheio[id] || 0) < VIGIA.PC_CHEIO_REPETE_MS) continue;
+    v.cheio[id] = agora;
+    // Revisor AD: todas as que esperam vaga já têm o aviso com o botão (que diz "sem vaga"): sem o aviso repetido de PC cheio.
+    if (c.fila.every(t => v.outro[t.id])) { feito.cheioNoBotao = (feito.cheioNoBotao || []).concat(id); continue; }
+    const rod = typeof c.info.rodando === 'number' ? c.info.rodando : lista.filter(t => (t.pc || 'pc1') === id && t.estado === 'rodando').length;
+    const outros = pcs.filter(p => p.id !== id && vagas[p.id]).map(p => nome(p.id) + ' tem ' + vagas[p.id] + (vagas[p.id] === 1 ? ' vaga' : ' vagas'));
+    feito.cheio = (feito.cheio || []).concat(id);
+    avisos.push({ titulo: nome(id) + ' cheio', opcoes: { seq: 'cheio-' + id },
+      texto: nome(id) + ' cheio: ' + rod + ' rodando, ' + c.fila.length + ' esperando (a mais velha há ' + idade(agora - velha) + ').' +
+        (outros.length ? '\n' + outros.join(' · ') + ' (só para saber: nenhuma tarefa muda de PC sozinha).' : '') });
   }
 
   // 2) PC que caiu com tarefa esperando por ele.

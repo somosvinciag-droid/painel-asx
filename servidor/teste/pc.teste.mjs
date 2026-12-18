@@ -2301,7 +2301,8 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const pl = (P, k, body = {}) => P.rota({ ...req(body, k), url: ORIG + '/pc/pedidos', method: 'POST' }, '/pc/pedidos', U);
   const toque = (P, url) => P.rota({ url, method: 'POST', headers: { get: () => '' }, json: async () => ({}) }, '/pc/toque', U);
   const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
-  const botoes = (av, id) => av.filter(x => x.titulo === 'Mandar para o outro PC?' && x.opcoes && x.opcoes.seq === 'pc-' + id);
+  // Revisor AD: PC fora do ar → o botão sai com o seq do PC (troca o "parou de responder"); cada cenário aqui tem uma tarefa só.
+  const botoes = (av, id) => av.filter(x => x.titulo === 'Mandar para o outro PC?' && x.opcoes && (x.opcoes.seq === 'pc-' + id || /^pc-agente-/.test(x.opcoes.seq)));
   async function novoY() {
     const P = novo(); const av = [];
     P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
@@ -2439,4 +2440,112 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('28Y PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
+}
+{ // 29AD (18/12) revisor AD dos commits 1ec76e4 (conferir negativo), 67e56c9 (abas) e eb6dfdf (outro PC)
+  const { negativoSemProva } = await import('../src/pc.js');
+  const E = await import('../src/esteira.js');
+  const base = off;
+  // 1) resultado de rotina ("não tem pedidos novos", "nada pendente", "nenhum anúncio reprovado") não é negação a conferir
+  conf('29AD rotina não confere: pedidos novos, nada pendente, mensagem nova, anúncio reprovado negado',
+    !['Pronto. Não tem pedidos novos hoje.', 'Não tem nada pendente.', 'Não há pedidos novos.', 'Nenhuma mensagem nova no direct.', 'Não apareceu nenhum comentário novo.',
+      'Pronto, nenhum anúncio reprovado.', 'Não tem mais nada a fazer.', 'Não existe duplicidade.'].some(negativoSemProva));
+  conf('29AD negação de verdade continua conferindo (acesso, não encontrei, não existe, restrita)',
+    ['Não tem acesso aos novos anúncios.', 'Não encontrei a campanha do mel.', 'Não existe a campanha nova.', 'Não tem a campanha do mel no gerenciador.',
+      'Não tem pedidos novos, mas a conta está restrita.', 'Nenhuma campanha encontrada.'].every(negativoSemProva));
+  { const P = await setup();
+    const a = await T(P, { texto: 'Abra a Shopee no navegador e veja se há pedidos novos', pc: L, tela: true, revisar: false });
+    await poll(P, K1);
+    const r = await P.rota(req({ id: a.id, estado: 'feita', resposta: 'Pronto. Não tem pedidos novos hoje.', sessao: 'sessao-ad-00001' }, K1), '/pc/resultado', U);
+    conf('29AD "não tem pedidos novos" entrega direto (sem segunda volta)', !r.o.conferindo && (await ver(P, a.id)).estado === 'feita', r.o); }
+  // helpers do botão
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const pl = (P, k, body = {}) => P.rota({ ...req(body, k), url: ORIG + '/pc/pedidos', method: 'POST' }, '/pc/pedidos', U);
+  const toque = (P, url) => P.rota({ url, method: 'POST', headers: { get: () => '' }, json: async () => ({}) }, '/pc/toque', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const BT = 'Mandar para o outro PC?';
+  async function novoAD() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    const pcL = (await P.pcs()).find(p => p.apelido === L).id, pcG = (await P.pcs()).find(p => p.apelido === G).id;
+    return { P, av, pcL, pcG };
+  }
+  // 2a) PC cheio: o botão substitui o aviso de "PC cheio" (sem dois avisos na mesma hora) e leva quantas rodam
+  { const { P, av } = await novoAD();
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta Y', pc: L, tela: false });
+    await pl(P, K1, { ids: [], rodando: 10, livres: 0 });
+    for (let m = 0; m < 16; m++) { off += 60e3; await pl(P, K1, { ids: [a.id], rodando: 10, livres: 0 }); await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = av.filter(x => x.titulo === BT);
+    conf('29AD PC cheio com botão: só o aviso com o botão (sem "PC do Leonardo cheio" junto)', bt.length === 1 && !av.some(x => /cheio$/.test(x.titulo)), av.map(x => x.titulo));
+    conf('29AD o aviso com o botão diz quantas rodam (informação do aviso de PC cheio)', bt.length === 1 && /sem vaga \(10 rodando\)/.test(bt[0].texto), bt.map(x => x.texto));
+    off = base; }
+  { const { P, av } = await novoAD();   // editor não ganha botão → o aviso de PC cheio continua saindo
+    const e = await T(P, { texto: 'Corte o vídeo de teste', pc: L, onde: 'editor' });
+    await pl(P, K1, { ids: [], rodando: 10, livres: 0 });
+    for (let m = 0; m < 16; m++) { off += 60e3; await pl(P, K1, { ids: [e.id], rodando: 10, livres: 0 }); await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    conf('29AD PC cheio sem botão possível (editor): o aviso de PC cheio sai como antes', av.some(x => x.titulo === 'PC do Leonardo cheio') && !av.some(x => x.titulo === BT), av.map(x => x.titulo));
+    off = base; }
+  // 2b) PC fora do ar: o botão troca o "parou de responder" no celular (mesmo seq do PC) e leva o que ele dizia
+  { const { P, av, pcL } = await novoAD();
+    await pl(P, K1, { ids: [], livres: 5 }); await pl(P, K2, { ids: [], livres: 5 });
+    const a = await T(P, { texto: 'Renomeie os arquivos da pasta X', pc: L, tela: false });
+    for (let m = 0; m < 6; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const parou = av.find(x => /parou de responder/.test(x.titulo)), bt = av.filter(x => x.titulo === BT);
+    conf('29AD fora do ar: o botão sai com o mesmo seq do "parou de responder" (troca, não soma)', parou && bt.length === 1 && bt[0].opcoes.seq === parou.opcoes.seq && parou.opcoes.seq === 'pc-agente-' + pcL, av.map(x => [x.titulo, x.opcoes && x.opcoes.seq]));
+    conf('29AD o botão leva "sem sinal" e "confira se está ligado e com internet"', bt.length === 1 && /sem sinal há \d+ min; confira se está ligado e com internet/.test(bt[0].texto), bt.map(x => x.texto));
+    const b = await T(P, { texto: 'Renomeie os arquivos da pasta W', pc: L, tela: false });
+    for (let m = 0; m < 6; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt2 = av.filter(x => x.titulo === BT);
+    conf('29AD segunda tarefa do mesmo PC fora do ar: botão com o seq dela (não apaga o botão da primeira)', bt2.length === 2 && bt2[1].opcoes.seq === 'pc-' + b.id, bt2.map(x => x.opcoes.seq));
+    await pl(P, K1, { ids: [] }); await P.vigiar();
+    const volt = av.find(x => /voltou$/.test(x.titulo));
+    conf('29AD o PC voltou: o "voltou" troca o aviso do botão (mesmo seq)', volt && volt.opcoes.seq === 'pc-agente-' + pcL, av.map(x => x.titulo));
+    off = base; }
+  // 3) login de um PC só pelo cliente (sem o nome no texto): sem botão para o outro PC; Google (nos dois) continua com botão
+  async function esperaTela(cliente, texto, pcDe, kDe, kOutro) {
+    const { P, av } = await novoAD();
+    await F(P, 'ficha_cliente', { cliente, texto: 'Ficha de teste.' });
+    const a = await T(P, { texto: 'Abra o painel e confira os números do dia', pc: pcDe, tela: true, cliente: 'nenhum' });
+    await pl(P, kDe, { ids: [], livres: 3 }); await and(P, kDe, a.id);
+    const b = await T(P, { texto, pc: pcDe, tela: true, cliente });
+    for (let m = 0; m < 17; m++) { off += 60e3; await pl(P, kDe, { ids: [a.id], livres: 3 }); await and(P, kDe, a.id); await pl(P, kOutro, { ids: [], livres: 5 }); await P.vigiar(); }
+    off = base;
+    return { b, n: av.filter(x => x.titulo === BT).length };
+  }
+  { const h = await esperaTela('Herbomel', 'No Gerenciador de Anúncios, veja o resultado da campanha do mel de ontem', G, K2, K1);
+    conf('29AD Meta da Herbomel (cliente só no campo) esperando no PC Gabriela: sem botão para o PC do Leonardo', !h.b.erro && h.b.esperando_tela && h.n === 0, h);
+    const l = await esperaTela('Labevic', 'No Gerenciador de Anúncios, veja o resultado da campanha de ontem', L, K1, K2);
+    conf('29AD Meta da Labevic (cliente só no campo) esperando no PC do Leonardo: sem botão para o PC Gabriela', !l.b.erro && l.b.esperando_tela && l.n === 0, l);
+    const g = await esperaTela('Herbomel', 'No Google Ads, veja o resultado da campanha do mel de ontem', G, K2, K1);
+    conf('29AD Google Ads da Herbomel (login nos dois PCs): botão continua', !g.b.erro && g.n === 1, g); }
+  // 4) tarefa com vaga de aba mudada para um PC sem abas: perde a aba e segura a trava da tela de lá
+  { const { P, av, pcG } = await novoAD();
+    await pl(P, K1, { ids: [], abas: 2, livres: 5 }); await pl(P, K2, { ids: [], livres: 5 });
+    const a = await T(P, { texto: 'Abra o site exemplo.com.br no Chrome e confira o preço do kit', pc: L, tela: true });
+    for (let m = 0; m < 7; m++) { off += 60e3; await pl(P, K2, { ids: [], livres: 5 }); await P.vigiar(); }
+    const bt = av.filter(x => x.titulo === BT);
+    const temAba = !!(await tarefa(P, a.id)).aba;
+    if (bt.length) await toque(P, bt[0].opcoes.actions[0].url);
+    const t = await tarefa(P, a.id);
+    const it = ((await pl(P, K2, { ids: [], livres: 5 })).o.tarefas || []).find(x => x.id === a.id);
+    const c = await T(P, { texto: 'Use o mouse e organize a área de trabalho', pc: G, tela: true });
+    conf('29AD movida de PC com abas para PC sem abas: sai sem aba e sem "Grupo de abas"', temAba && bt.length === 1 && t.pc === pcG && !t.aba && it && !it.aba && !/Grupo de abas/.test(it.texto), { t, it });
+    conf('29AD e segura a tela do PC novo (a próxima de tela espera a vez)', !!c.esperando_tela, c);
+    off = base; }
+  // 4b) o agente parou de dizer abas com tarefas rodando em abas: elas voltam a segurar a tela (uma por vez)
+  { const P = await setup();
+    await poll(P, K1, { abas: 2 });
+    const a = await T(P, { texto: 'Abra a Shopee no navegador e confira os pedidos de hoje', pc: L, tela: true });
+    const b = await T(P, { texto: 'Abra o site exemplo.com.br no Chrome e confira o preço do kit', pc: L, tela: true });
+    await poll(P, K1, { abas: 2 }); await and(P, K1, a.id); await and(P, K1, b.id);
+    await poll(P, K1, { ids: [a.id, b.id] });   // sem o campo abas
+    const e = await F(P, 'estado_pc', {});
+    const c = await T(P, { texto: 'Abra o TikTok no navegador e confira os comentários', pc: L, tela: true });
+    conf('29AD agente sem abas com 2 rodando em abas: estado_pc diz tela ocupada e a nova espera', e.pcs.find(x => x.apelido === L).tela_ocupada === true && !!c.esperando_tela, [e.pcs, c]);
+    await res(P, K1, a.id); await res(P, K1, b.id);
+    conf('29AD acabaram as duas: a nova sai sozinha', ids(await poll(P, K1, { ids: [] })).includes('nova:' + c.id)); }
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  conf('29AD PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
+console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

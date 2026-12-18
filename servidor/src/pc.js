@@ -87,11 +87,14 @@ const TEXTO_INSISTIR_PERGUNTA = 'Antes de perguntar ao Leonardo, procure sozinho
 export const CONFERIR_NEGATIVO = { ligado: true, CABECA: 400 };
 const NEGATIVO = /\bnao (encontr\w*|achei|achou|achamos|localiz\w*|exist\w*|tem\b|ha\b|aparec\w*|consta\w*|esta (aparecendo|disponivel|la))|\bnenhum\w*|\binexistente|\b(restrit|bloquead|desativad|suspens|reprovad|banid|desabilitad)[ao]s?\b|\bsem (acesso|permiss)/;
 // "nenhum erro", "não encontrei nenhum problema", "sem falhas", "não há pendências" = negativo BOM (não confere).
-const NEGATIVO_BOM = /\b(nenhum|nenhuma|sem|nao (ha|tem|encontrei|achei|houve|teve|deu|apareceu|aparece|vi|existe|existem)( (nenhum|nenhuma|qualquer))?) (\w+ )?(erros?|problemas?|falhas?|pendencias?|bugs?|alertas?|avisos?|reclamac\w+|restric\w+|bloqueios?|divergenc\w+|inconsistenc\w+|conflitos?|duplicad\w+|mistura)\b/g;
+const NEGATIVO_BOM = /\b(nenhum|nenhuma|sem|nao (ha|tem|encontrei|achei|houve|teve|deu|apareceu|aparece|vi|existe|existem)( (nenhum|nenhuma|qualquer))?) (\w+ )?(erros?|problemas?|falhas?|pendencias?|bugs?|alertas?|avisos?|reclamac\w+|restric\w+|bloqueios?|divergenc\w+|inconsistenc\w+|conflitos?|duplicad\w+|duplicidades?|mistura)\b/g;
+// Revisor AD: resultado de rotina também é negativo BOM: "não tem pedidos novos", "nenhuma mensagem nova", "nada pendente",
+// "nenhum anúncio reprovado" (o alerta negado). "Não tem acesso", "não encontrei a campanha", "não existe" continuam conferindo.
+const NEGATIVO_ROTINA = /\b(nenhum\w*|nao (tem|ha|houve|teve|chegou|chegaram|apareceu|apareceram|entrou|entraram)( (nenhum\w*|mais))?) ((?!acesso\b|permiss)\w+ ){0,2}(nov[oa]s?|pendentes?|(reprovad|restrit|bloquead|suspens|desativad|banid|desabilitad)[ao]s?)\b|\b(nao (tem|ha|houve|ficou|existe) (mais )?)?nada (de |a |para )?(novo|pendente|errado|fazer|faltando)\b/g;
 const PROVA_CONFERIU = /\bprint|captura de tela|screenshot|\b(conferi|procurei|busquei|pesquisei|olhei|verifiquei|chequei|tentei) (tambem|de novo|novamente|em|no|na|nos|nas|pel[oa]s?|por|outr)|recarreguei|\bde (2|3|dois|tres|outros? \w+) (jeitos|caminhos|formas|maneiras)|\bem (2|3|dois|tres) (lugares|telas|abas)|\b1\)[^\n]{0,200}\b2\)/;
 export function negativoSemProva(resposta) {
   const r = semAcento(String(resposta || '').split(/\n\s*COMO FIZ:/i)[0]);
-  const cabeca = r.slice(0, CONFERIR_NEGATIVO.CABECA).replace(NEGATIVO_BOM, ' ');
+  const cabeca = r.slice(0, CONFERIR_NEGATIVO.CABECA).replace(NEGATIVO_BOM, ' ').replace(NEGATIVO_ROTINA, ' ');
   return NEGATIVO.test(cabeca) && !PROVA_CONFERIU.test(r);
 }
 const TEXTO_CONFERIR = 'Antes de concluir, confira de outros 2 jeitos (outra busca, outra tela, recarregar) e diga onde olhou; se confirmar, ' +
@@ -410,7 +413,8 @@ export class ParteDoPC {
       const info = await this.s.get('pcInfo:' + p.id);
       if (info && typeof info.livres === 'number' && info.livres <= 0) continue;
       if (this.usaTela(t) && ((await this.telaDe(p.id, lista)) || lista.some(x => (x.pc || 'pc1') === p.id && x.aguardando && x.estado === 'fila'))) continue;
-      if (conferirMapa(t.texto, p, pcs)) continue;   // o login fica no PC atual (ou o mapa não sabe)
+      // Revisor AD: o cliente entra na conferência (cliente Herbomel + "Gerenciador de Anúncios" sem o nome no texto).
+      if (conferirMapa(t.texto + '\n' + (t.cliente || ''), p, pcs)) continue;   // o login fica no PC atual (ou o mapa não sabe)
       const l = chave && logins[p.id + '|' + chave];
       if (l && l.estado === 'deslogado' && agora - l.quando < LOGINS_DESLOGADO_MS) continue;
       return { pc: p, motivo };
@@ -431,12 +435,17 @@ export class ParteDoPC {
     const pcs = await this.pcs();
     const nomeDe = (p => p ? p.apelido || p.nome : t.pc)(pcs.find(p => p.id === (t.pc || 'pc1')));
     const nomePara = m.pc.apelido || m.pc.nome;
-    const porque = m.motivo === 'fora' ? 'o ' + nomeDe + ' está fora do ar' : m.motivo === 'tela' ? 'esperando a vez na tela do ' + nomeDe : 'o ' + nomeDe + ' está sem vaga';
+    // Revisor AD: o aviso com o botão leva o que o "parou de responder" e o "PC cheio" diziam (ele substitui os dois).
+    const de = t.pc || 'pc1';
+    const visto = (await this.s.get('pcVisto:' + de)) || 0;
+    const info = m.motivo === 'vaga' ? await this.s.get('pcInfo:' + de) : null;
+    const porque = m.motivo === 'fora' ? 'o ' + nomeDe + ' está fora do ar (' + (visto ? 'sem sinal há ' + idade(agora - visto) + '; ' : '') + 'confira se está ligado e com internet)' :
+      m.motivo === 'tela' ? 'esperando a vez na tela do ' + nomeDe : 'o ' + nomeDe + ' está sem vaga' + (info && typeof info.rodando === 'number' ? ' (' + info.rodando + ' rodando)' : '');
     const texto = '"' + curto(t.texto, 60) + '" está na fila há ' + idade(agora - (t.criado || agora)) + ': ' + porque + '. O ' + nomePara + ' está livre.' +
       '\nToque em "' + OUTRO_PC.ROTULO + '" para rodar lá. Sem o toque, nada muda de PC.';
     let r = null;
     try {
-      r = await this.avisar(texto, titulo, { tarefa: t.id, actions: [{ action: 'http', label: OUTRO_PC.ROTULO, url: origem + '/pc/toque?t=' + token, method: 'POST', body: '', clear: true }] });
+      r = await this.avisar(texto, titulo, { ...(m.absorver ? { pc: de } : { tarefa: t.id }), actions: [{ action: 'http', label: OUTRO_PC.ROTULO, url: origem + '/pc/toque?t=' + token, method: 'POST', body: '', clear: true }] });
     } catch (e) { r = null; }
     if (!r || r.repetido) { const l = await this.toques(); delete l[h]; await this.s.put('pcToques', l); return null; }
     return r;
@@ -479,7 +488,8 @@ export class ParteDoPC {
     }
     t.progresso = (t.progresso || []).concat('O Leonardo mandou para o ' + (para.apelido || para.nome) + ' pelo botão do aviso.').slice(-PC_MAX_LINHAS);
     t.atualizado = agora;
-    const dono = this.usaTela(t) ? await this.telaDe(para.id, lista.filter(y => y !== t)) : null;
+    // Revisor AD: a vaga de aba era do PC antigo; no novo vale a trava da tela (ou uma aba de lá, se ele tiver).
+    const dono = this.marcarLugar(t, await this.lugarDe(t, para.id, lista.filter(y => y !== t)));
     if (dono) { t.aguardando = true; t.paradoDesde = agora; }
     await this.gravarTarefas(lista);
     if (!dono) await this.entregar(para.id, this.itemNova(t));
@@ -637,7 +647,9 @@ export class ParteDoPC {
   async telaDe(id, lista) {
     lista = lista || await this.tarefas();
     const agora = Date.now();
-    return lista.find(t => !t.aba && this.vivaNaTela(t, id, agora)) || null;
+    // Revisor AD: o agente parou de dizer abas → quem ainda roda numa aba volta a segurar a tela (uma por vez, como antes).
+    const comAbas = await this.abasDoPc(id) > 0;
+    return lista.find(t => (!comAbas || !t.aba) && this.vivaNaTela(t, id, agora)) || null;
   }
 
   // 28AA: quantas abas o agente deste PC disse que sabe usar (0 = só a trava da tela, como antes).
