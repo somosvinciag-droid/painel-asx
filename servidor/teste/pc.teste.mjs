@@ -5229,5 +5229,47 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BS constantes ligadas e PC_INSTRUCOES não cresceu', E.BOM_DIA.JUNTA_ENC === true && M.VOLTA_PERDIDA.HERDA === true && M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
   off = base;
 }
+{ // 33BT ("?" e "o que aconteceu?": aviso de pronta mostrava markdown cru e palavra cortada) — AVISO_LIMPO
+  const M = await import('../src/pc.js');
+  const md = '## Resumo\n\n**Pronto!**\n\n| Campanha | Gasto |\n|---|---|\n| Mel 800 g | 12,40 |\n\n- Pausei a campanha **Mel 800 g** no `Gerenciador`.\n\nCOMO FIZ: abri o Gerenciador e cliquei em pausar';
+  const l = M.limparAviso(md);
+  conf('33BT sem marcas de markdown, separador de tabela, "Resumo"/"Pronto!" e COMO FIZ', !/[#*`|]|---|Resumo|Pronto|COMO FIZ/.test(l) && /^Campanha · Gasto/.test(l) && /Pausei a campanha Mel 800 g no Gerenciador\./.test(l), l);
+  const longo = 'Exportei os pedidos da semana para a planilha da cliente e conferi linha por linha os valores, o frete de cada pedido, a forma de pagamento e o status de entrega de todos eles';
+  const c = M.limparAviso(longo);
+  const palavra = c.replace(/…$/, '').split(' ').pop();
+  conf('33BT cortado no fim de uma palavra (até 160, com "…")', c.length <= 160 && c.endsWith('…') && longo.split(' ').includes(palavra), c);
+  conf('33BT linhas sem ponto viram "a · b"; só "Pronto!" fica como está', M.limparAviso('Feito:\n- 3 vídeos renomeados\n- 2 pastas novas') === '3 vídeos renomeados · 2 pastas novas' &&
+    M.limparAviso('**Pronto!**') === 'Pronto!' && M.limparAviso('') === '', [M.limparAviso('Feito:\n- 3 vídeos renomeados\n- 2 pastas novas'), M.limparAviso('**Pronto!**')]);
+  conf('33BT link e *ênfase* viram texto; "Resultado: X" com conteúdo fica', M.limparAviso('Resultado: subi o [vídeo](https://exemplo.com/v) *novo*.') === 'Resultado: subi o vídeo novo.', M.limparAviso('Resultado: subi o [vídeo](https://exemplo.com/v) *novo*.'));
+  // Rota: o aviso de pronta e a novidade no chat saem limpos; a resposta guardada não muda.
+  { const P = await setup(); const av = [];
+    P.c.avisarCelular = async (t, ti, ex) => { av.push({ t, ti, ex }); return { ok: true }; };
+    const pedido = 'Renomear todos os arquivos de vídeo da pasta de brutos do cliente seguindo o padrão data-cliente-assunto e conferir';
+    const a = await T(P, { texto: pedido, tela: false, pc: L, revisar: false });
+    await poll(P, K1);
+    await P.rota(req({ id: a.id, estado: 'feita', resposta: '# Tarefa concluída\n\n**Renomeei 14 vídeos** no padrão pedido.\n\n| Antes | Depois |\n|---|---|\n| IMG_1.mp4 | 2026-12-18-x.mp4 |' }, K1), '/pc/resultado', U);
+    const x = av.find(v => /tarefa pronta/.test(v.ti));
+    const ped = x ? x.t.split(' — ')[0] : '';
+    conf('33BT aviso de pronta: "Renomeei 14 vídeos no padrão pedido." sem # nem ** e pedido sem palavra cortada', x && /— Renomeei 14 vídeos no padrão pedido\. Antes · Depois/.test(x.t) && !/[#*|]/.test(x.t) &&
+      ped.endsWith('…') && pedido.split(' ').includes(ped.replace(/…$/, '').split(' ').pop()), x);
+    const v = await F(P, 'ver_tarefa_pc', { id: a.id });
+    conf('33BT a resposta guardada (ver_tarefa_pc) continua inteira', /\*\*Renomeei 14 vídeos\*\*/.test(v.resposta || ''), v.resposta);
+    const b = await T(P, { texto: 'listar as fotos novas', tela: false, pc: L, revisar: false });
+    await poll(P, K1);
+    off += 2000;   // a novidade precisa ser mais nova que o "visto" da última ferramenta
+    await P.rota(req({ id: b.id, estado: 'feita', resposta: '## Resumo\n- **12 fotos** novas na pasta' }, K1), '/pc/resultado', U);
+    const r = await F(P, 'perguntas_pc', {});
+    conf('33BT novidade no chat também limpa', (r.novidades || []).some(n => n === b.id + ' PC do Leonardo: feita — 12 fotos novas na pasta'), r.novidades);
+    // Desligado: volta ao de antes (cru, cortado no caractere).
+    M.AVISO_LIMPO.ligado = false; av.length = 0;
+    const d = await T(P, { texto: 'listar as pastas', tela: false, pc: L, revisar: false });
+    await poll(P, K1);
+    await P.rota(req({ id: d.id, estado: 'feita', resposta: '## Resumo\n**3 pastas**' }, K1), '/pc/resultado', U);
+    const y = av.find(v => /tarefa pronta/.test(v.ti));
+    M.AVISO_LIMPO.ligado = true;
+    conf('33BT desligado (AVISO_LIMPO.ligado = false): aviso cru como antes', y && y.t.startsWith('listar as pastas — ## Resumo\n**3 pastas**'), y); }
+  conf('33BT interruptor na lista branca (padrão true)', M.INTERR_PADRAO['AVISO_LIMPO.ligado'] === true && M.valorInterruptorOk('AVISO_LIMPO.ligado', false) === null, M.INTERR_PADRAO['AVISO_LIMPO.ligado']);
+  conf('33BT PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

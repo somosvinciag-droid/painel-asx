@@ -153,6 +153,37 @@ function soltarPrint(t, nota = 'Não veio o print: ') {
 // continuação não chegasse ao PC, voltava o erro "Mande de novo" (risco de subir o anúncio 2 vezes). Agora a nova volta
 // herda a entrega guardada. Desligar: VOLTA_PERDIDA.HERDA = false.
 export const VOLTA_PERDIDA = { ligado: true, LINHA: 'A conferência automática não chegou ao PC; a entrega acima é a de antes.', HERDA: true };
+// 33BT ("?" e "o que aconteceu?"): o aviso de pronta/erro no celular mostrava os primeiros 160 caracteres crus da
+// resposta: "## Relatório | Campanha | Gasto |", "**Pronto!**", palavra cortada ao meio. Ele não entendia e ia cobrar
+// o chat. Agora o aviso (e as novidades do chat) mostram a conclusão limpa: sem marcas de markdown, sem linha de
+// tabela/separador, sem "Pronto!"/"Resumo:" sozinhos na frente, sem o COMO FIZ, cortada no fim de uma palavra.
+// Não muda a resposta guardada nem o que vai ao chat em ver_tarefa_pc. Desligar: AVISO_LIMPO.ligado = false.
+export const AVISO_LIMPO = { ligado: true, MAX: 160, PEDIDO: 80 };
+const ENCHIMENTO = /^(pronto|feito|ok|certo|tudo certo|tudo pronto|concluid[oa]|finalizad[oa]|perfeito|beleza|tarefa (concluida|feita|finalizada|pronta)|resumo|resultado|o que (eu )?fiz|segue( o resumo)?|aqui esta( o resumo)?)[\s.!:,;-]*$/;
+export function cortarPalavra(x, n) {
+  const s = String(x || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= n) return s;
+  let c = s.slice(0, n - 1);
+  const esp = c.lastIndexOf(' ');
+  if (esp >= n * 0.6) c = c.slice(0, esp);
+  return c.replace(/[\s·,;:—–-]+$/, '') + '…';
+}
+export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
+  const linhas = [];
+  for (let l of String(resposta || '').split(/\n\s*COMO FIZ:/i)[0].split('\n')) {
+    l = l.trim();
+    if (!l || /^```/.test(l) || /^\|?[\s:|-]*-{3,}[\s:|-]*$/.test(l) || /^[-=*_]{3,}$/.test(l)) continue;   // tabela/separador
+    if (/^\|.*\|$/.test(l)) l = l.slice(1, -1).split('|').map(c => c.trim()).filter(Boolean).join(' · ');   // linha de tabela
+    l = l.replace(/^#{1,6}\s+/, '').replace(/^>\s*/, '').replace(/^[-*•+]\s+/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*|__|`/g, '').replace(/(^|\s)\*(\S[^*]*\S|\S)\*(?=\s|[.,;:!?]|$)/g, '$1$2').trim();
+    if (l) linhas.push(l);
+  }
+  const uteis = linhas.filter(l => !ENCHIMENTO.test(semAcento(l)));
+  const usar = uteis.length ? uteis : linhas;
+  let s = '';
+  for (const l of usar) s += (s ? (/[.!?:;…]$/.test(s) ? ' ' : ' · ') : '') + l;
+  return cortarPalavra(s, n);
+}
 // 33BN (desligar um conserto exigia mudar o código e publicar de novo): ajustar_pc { interruptor: "NOME.campo", valor }
 // muda na hora um item da LISTA BRANCA abaixo (só liga/desliga e limites numéricos desta noite, com faixa segura; nada de
 // chave, URL, token ou texto). Fica numa chave só ('pcInterruptores') e é aplicado por cima das constantes no começo de
@@ -160,13 +191,13 @@ export const VOLTA_PERDIDA = { ligado: true, LINHA: 'A conferência automática 
 // entre DOs/testes). valor null ou voltar = true = volta ao padrão do código. Desligar tudo: INTERRUPTORES.ligado = false.
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
-  ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS };
+  ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO };
 const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS'];
+  'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
 // PC_DONO.ligado (desligado, o PC de outra pessoa vira "dele" e ganha o botão de mandar tarefa de cliente para lá).
@@ -1432,7 +1463,7 @@ export class ParteDoPC {
         const jaTentou = t.estado === 'erro' && t.retentou ? '\nJá tentei de novo sozinho uma vez (parecia erro passageiro) e falhou de novo.' : '';
         // 32AS: a nota do teto vai numa linha própria (no fim da resposta podia ser cortada).
         const resp = notaT && !volta ? String(t.resposta || '').replace('\n\n(' + notaT + ')', '') : String(t.resposta || '');
-        texto = t.texto.slice(0, 80) + ' — ' + resp.slice(0, 160) + nota + jaTentou + (notaT && !volta ? '\n' + notaT : '') + rodape;
+        texto = (AVISO_LIMPO.ligado ? cortarPalavra(t.texto, AVISO_LIMPO.PEDIDO) + ' — ' + limparAviso(resp) : t.texto.slice(0, 80) + ' — ' + resp.slice(0, 160)) + nota + jaTentou + (notaT && !volta ? '\n' + notaT : '') + rodape;
       }
       // 18/12: pergunta e erro com prioridade 4 (como antes); pronta com 3 (menos barulho).
       try { await this.avisar(texto, titulo, { tarefa: t.id, prioridade: t.estado === 'feita' ? 3 : 4 }); } catch (e) { /* sem aviso */ }
@@ -1893,7 +1924,7 @@ export class ParteDoPC {
     return (await this.tarefas()).filter(t => (['feita', 'erro'].includes(t.estado) || (t.estado === 'cancelada' && t.deixou)) && t.id !== menos && (t.atualizado || 0) > de)
       .sort((x, y) => y.atualizado - x.atualizado).slice(0, NOVIDADES.MAX)
       .map(t => { const p = pcs.find(x => x.id === (t.pc || 'pc1')); return t.id + ' ' + (p ? (p.apelido || p.nome) : (t.pc || 'pc1')) + ': ' +
-        (t.deixou ? 'encerrada por você — ' + curto(t.texto, 60) : t.estado + ' — ' + curto(t.resposta || t.texto, 60)); });
+        (t.deixou ? 'encerrada por você — ' + curto(t.texto, 60) : t.estado + ' — ' + (AVISO_LIMPO.ligado ? limparAviso(t.resposta || t.texto, 60) : curto(t.resposta || t.texto, 60))); });
   }
 
   async _ferramenta(nome, a, util) {
