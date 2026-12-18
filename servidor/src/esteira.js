@@ -137,7 +137,11 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   SEM_PASSO_NOVO: 40,
   // 18/12 (reclamação "não pode ficar parado esperando"): a tarefa que termina "aguardando" algo de fora é
   // conferida de novo sozinha, na mesma sessão. Uma volta por número da lista (minutos depois da entrega).
-  VOLTAR_MIN: [10, 20, 30] };
+  VOLTAR_MIN: [10, 20, 30],
+  // 18/12 (vez justa): tarefa comum que segura a tela do PC há mais de 25 min, com outra de tela esperando há mais de
+  // 5 min, dá a vez UMA vez (mesmo caminho do urgente) e continua sozinha depois. VEZ_JUSTA_MS = 0 desliga tudo;
+  // sem_ceder = true na tarefa desliga só para ela. Editor/vídeo, manutenção, urgente e revisão nunca cedem.
+  VEZ_JUSTA_MS: 25 * 60e3, VEZ_ESPERA_MS: 5 * 60e3 };
 
 // 18/12: a resposta diz que ficou esperando algo de fora (análise, upload, processamento, render, código por e-mail)?
 // "aguardando sua resposta" é pergunta ao Leonardo (estado pergunta), não espera de fora: sai antes de conferir.
@@ -282,6 +286,27 @@ export async function vigiar(P, agora = Date.now()) {
     avisos.push({ titulo: travadas.length === 1 ? 'Tarefa sem passo novo' : travadas.length + ' tarefas sem passo novo',
       texto: travadas.map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', parada há ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')').join('\n') +
         '\nPode estar travada ou num comando longo. Se continuar assim, o tempo da tarefa acaba e ela para sozinha.' });
+  }
+
+  // 1c) 18/12: vez justa na tela (ver VIGIA.VEZ_JUSTA_MS).
+  if (VIGIA.VEZ_JUSTA_MS > 0 && P.telaDe) {
+    let mudouVez = false;
+    for (const pc of pcs) {
+      const dono = await P.telaDe(pc.id, lista);
+      if (!dono || dono.estado !== 'rodando' || dono.urgente || dono.rev || dono.ceder || dono.pausada || dono.cedeu_vez || dono.sem_ceder ||
+        dono.pasta === 'editor' || dono.tipo === 'video' || dono.tipo === 'manutencao') continue;
+      const segura = agora - Math.max(dono.comecou || dono.criado || agora, dono.pegouTela || 0);
+      if (segura < VIGIA.VEZ_JUSTA_MS) continue;
+      const outra = lista.find(t => t.id !== dono.id && (t.pc || 'pc1') === pc.id && t.aguardando && t.estado === 'fila' && P.usaTela(t) &&
+        agora - (t.paradoDesde || t.criado || agora) >= VIGIA.VEZ_ESPERA_MS);
+      if (!outra) continue;
+      dono.ceder = agora; dono.cederVez = true; dono.cedeu_vez = true;
+      dono.progresso = (dono.progresso || []).concat('Vai dar a vez na tela à tarefa ' + outra.id + ' (esperava há ' + idade(agora - (outra.paradoDesde || outra.criado)) + ') e continua sozinha depois.').slice(-40);
+      mudouVez = true;
+      feito.vez = (feito.vez || []).concat({ cedeu: dono.id, para: outra.id });
+      avisos.push({ titulo: 'Vez na tela', texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
+    }
+    if (mudouVez) await P.gravarTarefas(lista);
   }
 
   // 2) PC que caiu com tarefa esperando por ele.

@@ -847,5 +847,70 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   x = await erro(K2, w.id, 'Network error.', 'sessao-ret-0008');
   conf('cancelada: não retenta', !x.o.retentou && (await ver(P, w.id)).estado === 'cancelada', x.o);
 }
+{ // 21F (18/12) vez justa na tela: comum com a tela há 25 min e outra esperando há 5 min dá a vez UMA vez e continua depois
+  const { VIGIA } = await import('../src/esteira.js');
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const S = 'sessao-vez-0001';
+  const a = await T(P, { texto: 'edita a planilha de preços no navegador', pc: L, tela: true, revisar: false });
+  await poll(P, K1); await and(P, K1, a.id);
+  off += 20 * 60e3; await and(P, K1, a.id);
+  const b = await T(P, { texto: 'confere o post do Instagram no perfil', pc: L, tela: true, revisar: false });
+  off += 3 * 60e3; await and(P, K1, a.id);
+  let g = await P.vigiar();
+  conf('A com a tela há 23 min e B esperando 3 min: ainda não cede', !(g.vez || []).length && !(await P.tarefas()).find(x => x.id === a.id).ceder, g);
+  off += 3 * 60e3; await and(P, K1, a.id);
+  g = await P.vigiar();
+  conf('A há 26 min e B esperando 6 min: A vai dar a vez a B (uma vez) e avisa "Vez na tela"', (g.vez || []).some(x => x.cedeu === a.id && x.para === b.id) && avisos.some(x => /^Vez na tela:/.test(x)), { g, avisos });
+  let r = await and(P, K1, a.id);
+  conf('A recebe o pedido de parar no próximo passo', r.o.cancelar === true, r.o);
+  await P.rota(req({ id: a.id, estado: 'cancelada', resposta: '', sessao: S }, K1), '/pc/resultado', U);
+  let p = await poll(P, K1);
+  conf('B pega a tela', p.o.tarefas.length === 1 && p.o.tarefas[0].id === b.id && p.o.tarefas[0].tipo === 'nova', ids(p));
+  const va = await ver(P, a.id);
+  conf('A volta para a fila (não vira pergunta)', va.estado === 'fila' && va.esperando_tela, va);
+  await and(P, K1, b.id); await res(P, K1, b.id);
+  p = await poll(P, K1);
+  const it = p.o.tarefas.find(x => x.id === a.id);
+  conf('depois de B, A continua na mesma sessão', p.o.tarefas.length === 1 && it && it.tipo === 'continuar' && it.sessao === S && /dar a vez/.test(it.texto), ids(p));
+  // segunda vez: não cede de novo
+  await and(P, K1, a.id);
+  const c = await T(P, { texto: 'confere o estoque na loja', pc: L, tela: true, revisar: false });
+  off += 15 * 60e3; await and(P, K1, a.id); off += 15 * 60e3; await and(P, K1, a.id);
+  g = await P.vigiar();
+  conf('segunda vez com fila: A não cede de novo', !(g.vez || []).length && !(await P.tarefas()).find(x => x.id === a.id).ceder, g);
+  await res(P, K1, a.id); p = await poll(P, K1);
+  conf('e C começa quando A termina', p.o.tarefas.length === 1 && p.o.tarefas[0].id === c.id, ids(p));
+  await res(P, K1, c.id); await poll(P, K1);
+  // sem fila não cede
+  const d = await T(P, { texto: 'arruma o layout do site no navegador', pc: G, tela: true, revisar: false, pc_confirmado: true });
+  await poll(P, K2); await and(P, K2, d.id);
+  off += 30 * 60e3; await and(P, K2, d.id);
+  g = await P.vigiar();
+  conf('sem ninguém esperando: não cede', !(g.vez || []).length, g);
+  // editor/vídeo não cede (tipo video com tela, gravado direto)
+  const lista = await P.tarefas(); lista.find(x => x.id === d.id).tipo = 'video'; await P.gravarTarefas(lista);
+  const e = await T(P, { texto: 'confere a agenda no navegador', pc: G, tela: true, revisar: false, pc_confirmado: true });
+  off += 6 * 60e3; await and(P, K2, d.id);
+  g = await P.vigiar();
+  conf('vídeo/editor segurando a tela: não cede', !(g.vez || []).length, g);
+  await res(P, K2, d.id); await poll(P, K2); await and(P, K2, e.id); await res(P, K2, e.id);
+  // sem_ceder e VEZ_JUSTA_MS = 0 desligam
+  const f = await T(P, { texto: 'arruma o banner do site no navegador', pc: G, tela: true, revisar: false, pc_confirmado: true, sem_ceder: true });
+  await poll(P, K2); await and(P, K2, f.id);
+  const h = await T(P, { texto: 'confere o carrinho da loja', pc: G, tela: true, revisar: false, pc_confirmado: true });
+  off += 30 * 60e3; await and(P, K2, f.id);
+  g = await P.vigiar();
+  conf('sem_ceder = true: não cede', !(g.vez || []).length, g);
+  const l2 = await P.tarefas(); delete l2.find(x => x.id === f.id).sem_ceder; await P.gravarTarefas(l2);
+  const antes = VIGIA.VEZ_JUSTA_MS; VIGIA.VEZ_JUSTA_MS = 0;
+  g = await P.vigiar();
+  conf('VEZ_JUSTA_MS = 0: desligado', !(g.vez || []).length, g);
+  VIGIA.VEZ_JUSTA_MS = antes;
+  g = await P.vigiar();
+  conf('religado: aí cede', (g.vez || []).some(x => x.cedeu === f.id && x.para === h.id), g);
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
