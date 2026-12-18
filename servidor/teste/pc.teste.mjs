@@ -3290,5 +3290,56 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('32AT manutenção com "~40 min": fica no tipo', E.limiteReal({ tipo: 'manutencao', limiteTipo: 5, texto: 'limpe o disco, leva ~40 min', lista: [], pc: 'x', chave: null }).limite_min === 5);
   conf('32AT limite real 45 numa de tela: aviso de travou continua o de tela', E.limiteTravou({ tipo: 'tela', limiteTipo: 15, limite_min: 45, texto: 'troque o lance' }) === E.VIGIA.TRAVOU_TELA_MS);
 }
+{ // 32AV (18/12) "larguei tem 30 minutos": a espera pelo uso humano é do PROGRAMA DO PC (detector local), não do servidor
+  // nem do Claude da tarefa. O servidor não tem como destravar: só conta "espera_uso" por PC no o que melhorar
+  // (linha de andamento ou "aviso" do /pc/pedidos), uma vez por tarefa, sem botão e sem mexer na tarefa.
+  const E = await import('../src/esteira.js');
+  const sim = ['Esperando o PC ficar ocioso: alguém usando o mouse', 'Aguardando o Leonardo largar o mouse', 'Mouse em uso, esperando liberar',
+    'Uso humano detectado: aguardando inatividade', 'esperando a trava de tela local liberar', 'Você está mexendo no PC agora'];
+  const nao = ['Usando mcp__claude-in-chrome__computer', 'Rodando: render', 'cliquei com o mouse no botão Salvar', 'abrindo a pasta', 'Aguardando o upload do vídeo'];
+  conf('32AV falaDeEsperaUso: frases de espera por uso humano sim; passos comuns (mouse do agente, upload) não',
+    sim.every(E.falaDeEsperaUso) && !nao.some(E.falaDeEsperaUso), { sim: sim.map(E.falaDeEsperaUso), nao: nao.map(E.falaDeEsperaUso) });
+  const P = await setup(); const av = [];
+  P.c.avisarCelular = async (texto, titulo, opcoes) => { av.push({ texto, titulo, opcoes }); return { ok: true }; };
+  const andL = (k, id, linha) => P.rota(req({ id, linha }, k), '/pc/andamento', U);
+  const probs = async tipo => (await P.problemas()).filter(x => x.tipo === tipo);
+  const a = await T(P, { texto: 'Abra o painel e confira os números do dia', pc: G, tela: true, cliente: 'nenhum' });
+  await poll(P, K2); await andL(K2, a.id, 'Abrindo o navegador');
+  await andL(K2, a.id, 'Esperando o PC ficar ocioso: alguém usando o mouse');
+  const r2 = await andL(K2, a.id, 'Mouse em uso, esperando liberar');
+  let pr = await probs('espera_uso');
+  const ta = (await P.tarefas()).find(x => x.id === a.id);
+  conf('32AV linha de espera por uso: anota UMA vez (por tarefa) com a chave do PC', pr.length === 1 && pr[0].chave === 'pc:PC Gabriela' && pr[0].id === a.id && !!ta.esperouUso, pr);
+  const fila = (await P.s.get('pcFila:' + ta.pc)) || [];
+  conf('32AV só conta: tarefa segue rodando, sem continuação, sem aviso e sem botão "Ninguém está usando"',
+    ta.estado === 'rodando' && r2.o.ok && !r2.o.cancelar && !fila.length && !ta.pcLivreConfirmado && av.length === 0, { estado: ta.estado, fila, av });
+  // outra tarefa no mesmo PC (pelo "aviso" do /pc/pedidos, para a dona da tela) e uma no PC do Leonardo
+  await res(P, K2, a.id);
+  const b = await T(P, { texto: 'Abra o site loja-teste.com.br e confira o carrinho', pc: G, tela: true, cliente: 'nenhum' });
+  await poll(P, K2); await andL(K2, b.id, 'Abrindo o site');
+  await poll(P, K2, { ids: [b.id], aviso: 'Aguardando inatividade do teclado e do mouse para usar a tela' });
+  await poll(P, K2, { ids: [b.id], aviso: 'Aguardando inatividade do teclado e do mouse para usar a tela' });
+  const c = await T(P, { texto: 'Abra o Canva e confira o post', pc: L, tela: true, cliente: 'nenhum' });
+  await poll(P, K1); await andL(K1, c.id, 'Aguardando o Leonardo largar o mouse');
+  pr = await probs('espera_uso');
+  conf('32AV "aviso" do /pc/pedidos conta para a tarefa dona da tela (uma vez); cada PC na sua chave',
+    pr.length === 3 && pr.filter(x => x.chave === 'pc:PC Gabriela').length === 2 && pr.some(x => x.id === b.id) && pr.some(x => x.id === c.id && x.chave === 'pc:PC do Leonardo'), pr);
+  const gp = await F(P, 'gasto_pc', {});
+  const mg = (gp.melhorar || []).find(x => x.tipo === 'espera_uso' && x.chave === 'pc:PC Gabriela');
+  conf('32AV o que melhorar: "no PC Gabriela ... (2x)" pede consertar o detector no programa do PC',
+    mg && mg.vezes === 2 && /^Tarefas no PC Gabriela /.test(mg.texto) && /\(2x\)/.test(mg.texto) && /detector de uso no programa do PC/.test(mg.texto), gp.melhorar);
+  // tarefa só de arquivos não conta; desligado não conta
+  const d = await T(P, { texto: 'organiza os arquivos da pasta Downloads', pc: L, tela: false, cliente: 'nenhum' });
+  await poll(P, K1, { ids: [c.id] }); await andL(K1, d.id, 'Alguém está usando o PC, esperando');
+  E.ESPERA_USO.ligado = false;
+  await res(P, K1, c.id);
+  const e = await T(P, { texto: 'Abra o painel do site loja-teste.com.br', pc: L, tela: true, cliente: 'nenhum' });
+  await poll(P, K1); await andL(K1, e.id, 'Alguém está usando o PC, esperando');
+  E.ESPERA_USO.ligado = true;
+  pr = await probs('espera_uso');
+  conf('32AV tarefa sem tela e ESPERA_USO.ligado = false: não contam', pr.length === 3 && !pr.some(x => [d.id, e.id].includes(x.id)), pr);
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  conf('32AV PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -563,14 +563,23 @@ export class ParteDoPC {
   // 18/12 (receitas): por PC + chave (lugar + cliente), as últimas RECEITAS.GUARDAR entradas { quando, pedido, como_fiz }.
   // 18/12 (melhoria contínua que se auto-pede): anota o que deu errado { quando, pc, tipo, chave, id } (7 dias, no
   // máximo 500; os velhos saem). É só anotação: nunca lança erro. Desligar: PROBLEMAS = false em esteira.js.
-  async anotarProblema(tipo, t) {
+  async anotarProblema(tipo, t, chave) {
     try {
       if (!PROBLEMAS || !t) return;
       const agora = Date.now();
       const l = ((await this.s.get('pcProblemas')) || []).filter(x => x && agora - x.quando < PROBLEMAS_DIAS * 86400e3);
-      l.push({ quando: agora, pc: t.pc || 'pc1', tipo: String(tipo), chave: chaveProblema(t), id: String(t.id || '') });
+      l.push({ quando: agora, pc: t.pc || 'pc1', tipo: String(tipo), chave: chave || chaveProblema(t), id: String(t.id || '') });
       await this.s.put('pcProblemas', l.slice(-PROBLEMAS_MAX));
     } catch (e) { /* só anotação */ }
+  }
+  // 32AV: a tarefa de tela que o PC segurou esperando o uso humano (detector do programa do PC) conta uma vez, por PC.
+  // O servidor não decide nem destrava essa espera: só anota para a thread de instalação consertar o detector.
+  async anotarEsperaUso(t, pcId) {
+    if (!ESPERA_USO.ligado || !t || t.esperouUso || !this.usaTela(t)) return false;
+    t.esperouUso = Date.now();
+    const pc = (await this.pcs()).find(p => p.id === (pcId || t.pc || 'pc1'));
+    await this.anotarProblema('espera_uso', t, 'pc:' + String(pc ? pc.apelido || pc.nome : pcId || t.pc || 'pc1').slice(0, 40));
+    return true;
   }
   async problemas() { try { return (await this.s.get('pcProblemas')) || []; } catch (e) { return []; } }
 
@@ -776,6 +785,13 @@ export class ParteDoPC {
     // 28AA: o agente que sabe trabalhar em abas separadas diz quantas (0 a 4). Sem o campo: só a trava da tela.
     if (Number.isInteger(c.abas) && c.abas >= 0) info.abas = Math.min(ABAS.MAX, c.abas);
     await this.s.put({ ['pcVisto:' + pc.id]: Date.now(), ['pcInfo:' + pc.id]: { ...info, recebido: Date.now() } });
+    // 32AV: o agente pode dizer no "aviso" que está esperando o uso humano; conta para a tarefa dona da tela.
+    if (typeof info.aviso === 'string' && falaDeEsperaUso(info.aviso)) {
+      const lista = await this.tarefas();
+      const dono = await this.telaDe(pc.id, lista);
+      const t = dono && lista.find(x => x.id === dono.id);
+      if (t && (t.estado === 'rodando' || (t.estado === 'fila' && t.entregue)) && await this.anotarEsperaUso(t, pc.id)) await this.gravarTarefas(lista);
+    }
     if (Array.isArray(c.ids)) await this.conferirIds(pc.id, c.ids.slice(0, 200).map(String));
     await this.liberarTela(pc.id);  // solta a tela de tarefa morta e começa a próxima que esperava
     const prontos = await this.tirarDaFila(pc.id);
@@ -928,6 +944,7 @@ export class ParteDoPC {
     }
     const linha = String(c.linha || '').slice(0, 300);
     t.progresso = (t.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
+    if (falaDeEsperaUso(linha)) await this.anotarEsperaUso(t, pc.id);   // 32AV: só conta (grava junto, abaixo)
     if (!t.comecou) t.comecou = Date.now();   // 18/12: cronômetro (espera x trabalho)
     // 18/12 (conserto 4): passo repetido conta; 40 seguidos sem nada novo → pausa sozinha (vira pergunta, nada se perde).
     if (!t.sem_pausa) {

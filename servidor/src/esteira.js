@@ -260,6 +260,7 @@ export function ondeProblema(chave) {
   const p = String(chave || '').split(':');
   let base, cli;
   if (p[0] === 'site') { base = 'em site ' + (p[1] || ''); cli = p.slice(2).join(':'); }
+  else if (p[0] === 'pc') { const n = p.slice(1).join(':') || '?'; return 'no ' + (/^pc\b/i.test(n) ? n : 'PC ' + n); }   // 32AV: espera_uso
   else { base = NOMES_TIPO[p[0]] || 'em ' + (NOMES_LUGAR[p[0]] || p[0]); cli = p.slice(1).join(':'); }
   return base + (cli ? ' (' + cli + ')' : '');
 }
@@ -277,8 +278,31 @@ export const SUGESTOES = {
   cedeu_vez: ['seguram a tela tempo demais', 'dividir em tarefas menores'],
   pausou_repeticao: ['giram em falso e pausam sozinhas', 'revisar receita/caminho'],
   voltou: ['terminam esperando algo de fora', 'pedir só depois que estiver pronto ou esperar menos'],
-  lenta: ['passam da meta de tempo', 'achar o passo lento (login, caminho, receita) e encurtar']
+  lenta: ['passam da meta de tempo', 'achar o passo lento (login, caminho, receita) e encurtar'],
+  espera_uso: ['ficam esperando o PC achar que ninguém está mexendo no mouse/teclado', 'consertar o detector de uso no programa do PC (thread de instalação)']
 };
+
+// 32AV (reclamação "larguei tem 30 minutos, tá zoando?"; 3 tarefas paradas no PC Gabriela): quem decide esperar o uso
+// humano é o PROGRAMA DO PC (detector/trava local), não o servidor nem o Claude da tarefa: nada no /pc/pedidos ou no
+// /pc/andamento diz isso e uma continuação não destrava o detector. Então o servidor só CONTA: linha de andamento (ou o
+// campo livre "aviso" do /pc/pedidos, para a tarefa dona da tela) que fala em esperar alguém largar o mouse/teclado →
+// "espera_uso" no o que melhorar, por PC (uma vez por tarefa). Nenhum botão, nada muda na tarefa.
+// Desligar: ESPERA_USO.ligado = false.
+export const ESPERA_USO = { ligado: true };
+const USO_HUMANO = new RegExp([
+  /\balguem (esta |estava |ainda )?(usando|mexendo|operando|no (pc|computador|mouse|teclado))/,
+  /\b(uso|atividade|presenca) (humana?|do usuario|de usuario|de alguem)/,
+  /\busuario (esta |ainda )?(ativo|usando|mexendo|presente)/,
+  /\b(mouse|teclado)( e o (mouse|teclado))? (em uso|ativo|sendo usado|se mexendo|mexendo|mexeu)/,
+  /\b(esper|aguard)\w* (o |a |ele |voce |alguem |o leonardo |o usuario |a pessoa )?(largar|soltar|parar de mexer|parar de usar|sair do (pc|computador|mouse))/,
+  /\b(esper|aguard)\w* (o pc |o computador |a tela )?(ficar |estar )?(livre de uso|ocios|parad[oa] de uso|sem uso|sem ninguem)/,
+  /\b(esper|aguard)\w* (a |de )?(inatividade|ociosidade)/,
+  /\b(esper|aguard)\w*[^.\n]{0,30}\btrava (local|de uso|da tela|de tela)/,
+  /\bdetect\w* (uso|movimento|atividade) (do |no |de )?(mouse|teclado|humano|usuario|pc)/,
+  /\b(o leonardo|voce|a pessoa|o usuario|ele) (esta |ainda esta )?(usando|mexendo)( no| em)? (o )?(pc|computador|mouse|teclado)/,
+  /\bidle\b/
+].map(r => r.source).join('|'));
+export function falaDeEsperaUso(linha) { return ESPERA_USO.ligado !== false && USO_HUMANO.test(semAcento(linha)); }
 // Os 5 mais frequentes dos últimos 7 dias (tipo + chave), do mais frequente para o menos.
 export function resumoProblemas(lista, agora = Date.now(), max = 5) {
   if (!PROBLEMAS) return [];
