@@ -581,3 +581,9 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      sessão uma revisão com as regras dele no peso `leve` (o agente não deixa pedir o Haiku). APROVADO → entrega com a
      nota; MELHORAR → 1 correção no peso da tarefa e revisão 2; depois de 2 revisões entrega com o que falta anotado;
      revisão que não roda → entrega como veio. Só avisa no celular no fim. Desfazer: git revert.
+  4. Gasto por cliente + pausa: `somarGasto` soma também `cli:<cliente>` (o da tarefa, ou o único citado; senão "sem
+     cliente"/"vários clientes") e segundos (`seg`) → `gasto_pc.por_cliente` (tarefas, US$, minutos; conta a partir de
+     18/12) e "Por cliente hoje" no painel. `andamento()`: linha repetida soma `t.semNovo` (linha genérica "Usando X" do
+     navegador soma 0,5, porque o agente não diz qual clique foi); `VIGIA.SEM_PASSO_NOVO` 40 → `t.pausada` e responde
+     `cancelar`; o resultado "cancelada" dessa pausa (não do Leonardo: `t.cancelou`) vira pergunta "Continuo de onde
+     parei?" com a sessão guardada; responder zera. `sem_pausa = true` desliga. Desfazer: git revert.

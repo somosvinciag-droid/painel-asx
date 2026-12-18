@@ -97,7 +97,10 @@ export function idade(ms) {
 }
 
 // 18/12: TRAVOU_MS = tarefa rodando sem nenhum passo novo há tanto tempo (vídeo/editor tem folga maior) → aviso na hora.
-export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22 };
+export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22,
+  // 18/12 (conserto 4): pausa sozinha a tarefa que gira em falso: 40 passos seguidos repetidos (linha genérica do
+  // navegador, só "Usando ferramenta", conta meio passo, porque o agente não diz qual clique foi).
+  SEM_PASSO_NOVO: 40 };
 
 // Roda a cada 1 min (15/12: antes 10 min; PC caído avisa em ~3 min). P = ParteDoPC. Devolve o que fez (para os testes e o registro).
 // Quanto tempo sem passo novo conta como "travada" (vídeo, editor e manutenção rodam comandos longos calados).
@@ -260,8 +263,12 @@ export async function dadosPainel(P, agora = Date.now()) {
     });
   }
   const total = (gasto[hoje] && gasto[hoje].total) || { n: 0, custo: 0 };
+  // 18/12 (conserto 4): gasto e minutos por cliente hoje.
+  const clientes = Object.entries(gasto[hoje] || {}).filter(([k]) => k.startsWith('cli:'))
+    .map(([k, v]) => ({ cliente: k.slice(4), tarefas: v.n, custo: v.custo, minutos: Math.round((v.seg || 0) / 60) }))
+    .sort((a, b) => b.custo - a.custo);
   const esperando = await P.esperandoVoce(lista, agora);
-  return { pcs: out, esperando, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+  return { pcs: out, esperando, clientes, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
 }
 
 export function painelHtml(d) {
@@ -286,6 +293,11 @@ export function painelHtml(d) {
     ${e.perguntas.length ? '<ul>' + e.perguntas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.esperando_ha) + '</span><br><span class="perg">' + esc(String(x.pergunta).slice(0, 220)) + '</span></li>').join('') + '</ul>' : ''}
     ${e.travadas.length ? '<h3 class="alerta">Sem passo novo</h3><ul>' + e.travadas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.sem_passo_novo_ha) + '</span></li>').join('') + '</ul>' : ''}
   </section>` : '';
+  const cli = (d.clientes || []).length ? `
+  <section class="pc">
+    <h2>Por cliente hoje</h2>
+    <ul>${d.clientes.map(c => '<li>' + esc(c.cliente) + ' <span class="q">' + c.tarefas + ' tarefas · ' + c.minutos + ' min · US$ ' + c.custo.toFixed(2) + '</span></li>').join('')}</ul>
+  </section>` : '';
   const pct = d.media7 > 0 ? ' (' + Math.round(d.hoje.custo / d.media7 * 100) + '% da média)' : '';
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
@@ -303,6 +315,7 @@ ul{margin:0;padding-left:0;list-style:none}li{padding:6px 0;border-top:1px solid
 </style></head><body>
 <header><h1>PCs agora</h1><p>Hoje: ${d.hoje.tarefas} tarefas · US$ ${Number(d.hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p></header>
 ${caixa}
+${cli}
 ${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
 </body></html>`;
 }
