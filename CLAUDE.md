@@ -587,3 +587,20 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      navegador soma 0,5, porque o agente não diz qual clique foi); `VIGIA.SEM_PASSO_NOVO` 40 → `t.pausada` e responde
      `cancelar`; o resultado "cancelada" dessa pausa (não do Leonardo: `t.cancelou`) vira pergunta "Continuo de onde
      parei?" com a sessão guardada; responder zera. `sem_pausa = true` desliga. Desfazer: git revert.
+- Upgrade 18/12, rodada 2 (pelas 128 reclamações; só servidor, nada instalado):
+  5. Mapa de logins (reclamação 55): Google Ads saiu do mapa (rodou nos dois PCs); "anúncio/campanha" só conta como
+     Meta sem a palavra Google (`falaDeMeta`); Evo só para Meta/Instagram/Google Meu Negócio; a regra "Meta da
+     Mineirita/Labevic → PC do Leonardo" saiu (não se sabe o PC certo; voltar só quando o Leonardo confirmar).
+     Regra da Atlas/Helix NÃO mudou (mudança ligada à Atlas = perguntar a ele). Desfazer: git revert 428189c.
+  6. Urgente na fila da tela (reclamação 19): `ehUrgente` = `urgente` true ou pedido para pausar/desligar campanha,
+     anúncio, conjunto, gasto ou verba ("não pause" não conta). `liberarTela` começa a urgente primeiro. Se a tela está
+     com tarefa comum `rodando` (sem revisão), ela ganha `t.ceder` → `andamento()` responde `cancelar` no próximo passo;
+     o resultado "cancelada" dela volta para a fila (`aguardando` + `continuar`, mesma sessão) e continua sozinha depois
+     da urgente; sem sessão vira pergunta "Recomeço?". Desfazer: git revert 09c7fe5.
+  7. Cronômetro (reclamações 10 a 12): `t.comecou` no 1º andamento; `paradoMs` (esperando a tela depois de começar) e
+     `pergMs` (parada numa pergunta). No fim (`feita`/`erro`) `anotarTempo` grava `t.tempo` e `pcTempos` (últimas 400).
+     `resumoTempos` = mediana de trabalho e espera por tipo + % com até 10 min de trabalho → `gasto_pc.tempos` e
+     "Tempo (últimos 7 dias)" no painel. Desfazer: git revert 90f53ff.
+  8. Pergunta com dinheiro em jogo: `temDinheiro` (R$, gasto, verba, orçamento, cobrança, pagamento, campanha
+     ativa/ligada) → depois do aviso dos 15 min, lembra a cada 30 min (`VIGIA.DINHEIRO_MS`), só das 7 h às 23 h, no
+     máximo 8 vezes (`DINHEIRO_MAX`). Desfazer: git revert do commit "Vigia: pergunta com dinheiro em jogo".
