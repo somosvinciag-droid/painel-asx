@@ -641,3 +641,10 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
      último aviso 1 h antes de encerrar. PC cheio (`VIGIA.PC_CHEIO`): aviso 1/h por PC só de dia, posição na fila,
      empurrão na metade do limite com fila. "Não achei" em pergunta insiste uma vez; responder_tarefa_pc com dado de
      outro cliente é barrado (cliente_confirmado). Desfazer: git revert d0c478b / b68ff42 / 509c3c5 / 0e00fc0.
+  23. Revisor V (6fa983e): pergunta de licença/Sim-Não/urgente nunca insiste sozinha; vídeo/render usa limite de 25 min
+     e não é empurrado; de madrugada "PC voltou", "Vez na tela" e gasto alto ficam para as 7 h
+     (`VIGIA.MADRUGADA_QUIETA`). Desfazer: git revert 6fa983e.
+  24. Saúde dos logins (9b87807): tarefa de tela que acaba pedindo login anota `pcLogins` (PC + lugar); a próxima
+     igual em 24 h volta com `aviso_login` e o pedido leva a linha "estava deslogado" (não é barrada). `novidades`
+     (até 5) nas respostas das ferramentas do PC. Desligar: `LOGINS = false` (esteira.js),
+     `NOVIDADES.ligado = false` (pc.js).
