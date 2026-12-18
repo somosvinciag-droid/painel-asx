@@ -3341,5 +3341,192 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { PC_INSTRUCOES } = await import('../src/pc.js');
   conf('32AV PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
 }
+{ // 32AU (18/12) teste de barulho de ponta a ponta: um dia real (17 h às 8 h do dia seguinte), 2 PCs, 13 tarefas, vigia a
+  // cada minuto. Conta os avisos ao celular (avisarCelular) e os VISÍVEIS (o mesmo seq troca o anterior) e afirma o
+  // orçamento: (a) toda tarefa que acabou ou deu erro avisou na hora; (b) de madrugada (23 h às 7 h) só saem terminou,
+  // erro, pergunta nova, parada sem passo novo e PC que caiu/voltou (este calado, prioridade 1) — nada de lembrete, PC
+  // cheio, vez na tela, botão de outro PC ou resumo; (c) às 7 h sai 1 bom dia, sem rajada; (d) nenhuma tarefa passa de 4
+  // avisos; (e) nenhum aviso igual (título + texto) repetido em menos de 5 min. Achou 1 rajada (fila de 7 num PC de 2 vagas:
+  // 5 botões "Mandar p/ outro PC" no mesmo minuto) → OUTRO_PC.MAX_POR_PC. AVISOS=1 no ambiente lista cada aviso.
+  const E = await import('../src/esteira.js');
+  const base = off;
+  const sto = globalThis.setTimeout;
+  globalThis.setTimeout = (f, ms) => rst(f, 0);   // a espera longa do /pc/pedidos volta na hora (900 minutos simulados)
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const hm = ms => E.horaMin(ms);
+  async function dia(lotes, ate = Infinity) {
+    const P = novo(); const av = [];
+    const ORIG = 'https://painel-teste.exemplo.workers.dev';
+    P.c.avisarCelular = async function (texto, titulo, extra) { av.push({ em: Date.now(), texto: String(texto), titulo: String(titulo), extra: extra || null }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    await F(P, 'ficha_cliente', { cliente: 'Cliente Um', sinais: ['Rua Um, 1'], texto: 'Cliente de teste.' });
+    await F(P, 'ficha_cliente', { cliente: 'Cliente Dois', sinais: ['Rua Dois, 2'], texto: 'Cliente de teste.' });
+    const ini = hora(17), MIN = 60e3, FIM = 15 * 60;   // 17:00 → 08:00 do dia seguinte
+    const ir = ms => { off += ms - Date.now(); };
+    // Agente falso de cada PC: vagas, fila local, passos (andamento), fim (resultado), "pare" (empurrão), queda de internet.
+    const PCS = { [K1]: { cap: 2, ativos: [], espera: [], fora: false }, [K2]: { cap: 3, ativos: [], espera: [], fora: false } };
+    const roteiro = {};   // id → rodadas [{ min, passo, fim: { estado, resposta, limite_tipo } }]
+    const sess = id => 'sess-' + String(id).replace(/[^A-Za-z0-9-]/g, '').padEnd(8, '0');
+    const tarefas = [];   // { id, nome, k }
+    async function mandar(nome, k, a, rodadas) {
+      const r = await T(P, { pc: k === K1 ? L : G, ...a });
+      if (!r.id) throw new Error('tarefa não criada: ' + nome + ' ' + JSON.stringify(r));
+      roteiro[r.id] = rodadas; tarefas.push({ id: r.id, nome, k });
+      return r.id;
+    }
+    const PADRAO = { min: 2, passo: 1, fim: { estado: 'feita', resposta: 'Pronto. Print salvo em C:\\prints\\ok.png.' } };
+    function rodadaPara(item) {
+      if (item.tipo === 'continuar' && /^REVIS/.test(item.texto || '')) return { min: 1, passo: 0, fim: { estado: 'feita', resposta: 'APROVADO' } };
+      const l = roteiro[item.id] || [];
+      return l.length ? l.shift() : PADRAO;
+    }
+    async function agente(k, m) {
+      const A = PCS[k];
+      if (A.fora) return;
+      const ids = A.ativos.map(x => x.id).concat(A.espera.map(x => x.id));
+      const corpo = { ids, livres: Math.max(0, A.cap - A.ativos.length), rodando: A.ativos.length };
+      const r = await P.rota({ ...req(corpo, k), url: ORIG + '/pc/pedidos', method: 'POST' }, '/pc/pedidos', U);   // com a origem: botões no aviso valem
+      for (const it of (r.o && r.o.tarefas) || []) {
+        if (it.tipo === 'cancelar') {
+          const j = A.ativos.find(x => x.id === it.id);
+          if (j) { j.fimEm = m; j.fim = { estado: 'cancelada', resposta: 'Parei.' }; j.parar = true; }
+          A.espera = A.espera.filter(x => x.id !== it.id);
+          continue;
+        }
+        A.ativos = A.ativos.filter(x => x.id !== it.id); A.espera = A.espera.filter(x => x.id !== it.id);
+        A.espera.push({ id: it.id, item: it });
+      }
+      while (A.ativos.length < A.cap && A.espera.length) {
+        const j = A.espera.shift(); const rd = rodadaPara(j.item);
+        A.ativos.push({ id: j.id, ini: m, fimEm: m + rd.min, passo: rd.passo, fim: rd.fim, n: 0 });
+      }
+      for (const j of [...A.ativos]) {
+        if (m >= j.fimEm) {
+          A.ativos = A.ativos.filter(x => x !== j);
+          await P.rota(req({ id: j.id, sessao: sess(j.id), ...j.fim }, k), '/pc/resultado', U);
+        } else if (j.passo && (m - j.ini) % j.passo === 0) {
+          const a = await P.rota(req({ id: j.id, linha: 'passo ' + (++j.n) + ' da rodada ' + j.ini, sessao: sess(j.id) }, k), '/pc/andamento', U);
+          if (a.o && a.o.cancelar && !j.parar) { j.parar = true; j.fimEm = m + 1; j.fim = { estado: 'cancelada', resposta: 'Parei.' }; }
+        }
+      }
+    }
+    const agenda = {   // minuto desde as 17:00 → o que acontece
+      5: () => mandar('capa do cliente (tela, cliente)', K1, { texto: 'Trocar a foto de capa da página do Cliente Um pela foto nova da pasta Capas', tela: true, cliente: 'Cliente Um' },
+        [{ min: 6, passo: 1, fim: { estado: 'feita', resposta: 'Troquei a foto de capa. Print salvo em C:\\prints\\capa.png.' } }]),
+      10: () => mandar('renomear fotos (arquivo)', K2, { texto: 'Renomear as fotos da pasta Eventos pela data', tela: false },
+        [{ min: 1, passo: 1, fim: { estado: 'feita', resposta: 'Pronto: 40 fotos renomeadas pela data.' } }]),
+      30: () => mandar('ler mensagens (tela, leitura, cliente)', K2, { texto: 'Ver quantas mensagens novas tem no Instagram do Cliente Dois', tela: true, cliente: 'Cliente Dois' },
+        [{ min: 3, passo: 1, fim: { estado: 'feita', resposta: 'Tem 5 mensagens novas no Instagram do Cliente Dois.' } }]),
+      60: async () => { for (let n = 1; n <= lotes; n++) await mandar('comprimir fotos ' + n + ' (PC cheio)', K1, { texto: 'Comprimir as fotos da pasta Lote ' + n + ' sem perder qualidade', tela: false, peso: 'forte' },
+        [{ min: 25, passo: 2, fim: { estado: 'feita', resposta: 'Pronto: fotos do Lote ' + n + ' comprimidas.' } }]); },
+      120: () => mandar('pergunta simples', K2, { texto: 'Organizar as fotos de outubro em pastas', tela: false },
+        [{ min: 2, passo: 1, fim: { estado: 'pergunta', resposta: 'Como nomeio as pastas? 1) Por data 2) Por evento' } },
+         { min: 3, passo: 1, fim: { estado: 'feita', resposta: 'Pronto: fotos de outubro em pastas por data.' } }]),
+      150: async () => {
+        const t = tarefas.find(x => x.nome === 'pergunta simples');
+        await F(P, 'responder_tarefa_pc', { id: t.id, texto: '1) Por data' });
+        await mandar('erro de rede passageiro', K2, { texto: 'Baixar o relatório de vendas da semana no site da loja e salvar na pasta Relatórios', tela: true },
+          [{ min: 3, passo: 1, fim: { estado: 'erro', resposta: 'Erro: network error (ECONNRESET) ao baixar o relatório.' } },
+           { min: 3, passo: 1, fim: { estado: 'feita', resposta: 'Baixei o relatório e salvei em Relatórios. Print salvo em C:\\prints\\relatorio.png.' } }]);
+      },
+      180: () => mandar('não encontrei', K1, { texto: 'Achar a nota fiscal de novembro na pasta Financeiro', tela: false },
+        [{ min: 1, passo: 1, fim: { estado: 'feita', resposta: 'Não encontrei a nota fiscal de novembro.' } },
+         { min: 2, passo: 1, fim: { estado: 'feita', resposta: 'Achei: a nota estava na subpasta Financeiro/2026/Notas, com o nome nf-nov.pdf.' } }]),
+      240: () => mandar('trava sem passo (tela, cliente)', K2, { texto: 'Atualizar o horário de funcionamento no perfil do Cliente Um', tela: true, cliente: 'Cliente Um' },
+        [{ min: 15, passo: 0, fim: { estado: 'pergunta', resposta: 'Bati o limite do tipo.', limite_tipo: true } },   // 1 passo e trava (o empurrão para antes)
+         { min: 16, passo: 0, fim: { estado: 'erro', resposta: 'Não consegui: a página do perfil não abriu.' } },
+         { min: 3, passo: 1, fim: { estado: 'erro', resposta: 'Não consegui de novo: a página do perfil segue sem abrir (testei outro navegador e o link direto). Print salvo em C:\\prints\\erro.png.' } }]),
+      330: () => mandar('pergunta com dinheiro (tela, cliente)', K1, { texto: 'Subir a campanha nova do Cliente Dois no gerenciador com o orçamento combinado', tela: true, cliente: 'Cliente Dois' },
+        [{ min: 4, passo: 1, fim: { estado: 'pergunta', resposta: 'A campanha vai gastar R$ 30 por dia. Posso publicar? 1) Sim 2) Não, deixa em rascunho' } },
+         { min: 3, passo: 1, fim: { estado: 'feita', resposta: 'Deixei em rascunho, não publiquei nada. Print salvo em C:\\prints\\rascunho.png.' } }]),
+      510: () => mandar('vídeo longo (editor)', K2, { texto: 'Renderizar o vídeo longo do evento no Editor Toledo', onde: 'editor' },
+        [{ min: 30, passo: 5, fim: { estado: 'pergunta', resposta: 'Bati o limite do tipo; o render segue.', limite_tipo: true } },
+         { min: 40, passo: 5, fim: { estado: 'feita', resposta: 'Vídeo renderizado e salvo em Videos/evento-final.mp4.' } }]),
+      550: () => { PCS[K2].fora = true; },    // 02:10: a internet do PC Gabriela cai (o render segue no PC)
+      570: () => { PCS[K2].fora = false; },   // 02:30: volta
+      865: async () => { const t = tarefas.find(x => x.nome === 'pergunta com dinheiro (tela, cliente)'); await F(P, 'responder_tarefa_pc', { id: t.id, texto: '2) Não, deixa em rascunho' }); }   // 07:25
+    };
+    // A tarefa travada manda 1 passo e fica calada: o agente falso só manda passo quando a rodada tem passo, então o 1º
+    // passo vai à mão no minuto seguinte à entrega.
+    for (let m = 0; m <= Math.min(FIM, ate); m++) {
+      ir(ini + m * MIN);
+      if (agenda[m]) await agenda[m]();
+      for (const k of [K1, K2]) await agente(k, m);
+      const trav = tarefas.find(x => x.nome === 'trava sem passo (tela, cliente)');
+      if (trav) { const j = PCS[K2].ativos.find(x => x.id === trav.id && x.passo === 0 && x.fimEm - x.ini === 15); if (j && m === j.ini + 1) await P.rota(req({ id: trav.id, linha: 'abrindo o perfil', sessao: sess(trav.id) }, K2), '/pc/andamento', U); }
+      await P.vigiar();
+    }
+    off = base;
+    return { P, av, tarefas, ini, MIN, FIM };
+  }
+  const { P, av, tarefas, ini, MIN } = await dia(4);
+  // ---------------------------------------------------------------- medidas
+  const hBR = ms => E.horaBRnum(ms);
+  const faixa = a => { const h = hBR(a.em); return h >= 23 || h < 7 ? 'madrugada' : h < 17 ? 'manha' : 'tarde'; };
+  const seqDe = a => (a.extra && a.extra.seq) || null;
+  const porFaixa = { tarde: 0, madrugada: 0, manha: 0 };
+  av.forEach(a => porFaixa[faixa(a)]++);
+  const seqs = new Set(av.map(seqDe).filter(Boolean));
+  const visiveis = seqs.size + av.filter(a => !seqDe(a)).length;
+  const lista = await P.tarefas();
+  const est = Object.fromEntries(lista.map(t => [t.id, t]));
+  const daTarefa = t => av.filter(a => seqDe(a) === 'pc-' + t.id || (!seqDe(a) && a.texto.includes('id ' + t.id)));
+  const porTarefa = tarefas.map(t => ({ nome: t.nome, estado: est[t.id].estado, avisos: daTarefa(t).length, titulos: daTarefa(t).map(a => hm(a.em) + ' ' + a.titulo) }));
+  console.log('  32AU medido: ' + av.length + ' avisos ao celular, ' + visiveis + ' visíveis no fim (seq distintos + sem seq); por faixa: 17-23 h ' + porFaixa.tarde +
+    ', 23-7 h ' + porFaixa.madrugada + ', 7-8 h ' + porFaixa.manha);
+  if (process.env.AVISOS) for (const a of av) console.log('    ' + hm(a.em) + ' [' + (seqDe(a) || 'sem seq') + (a.extra && a.extra.prioridade ? ', p' + a.extra.prioridade : '') + '] ' + a.titulo);
+  console.log('  32AU por tarefa: ' + porTarefa.map(x => x.nome + ' = ' + x.avisos + ' (' + x.estado + ')').join('; '));
+  // (a) acabou/erro → aviso na hora, com o seq da tarefa
+  const acabaram = tarefas.filter(t => ['feita', 'erro'].includes(est[t.id].estado));
+  const semAviso = acabaram.filter(t => !av.some(a => seqDe(a) === 'pc-' + t.id && /tarefa pronta|tarefa com erro/.test(a.titulo) && a.em >= est[t.id].atualizado && a.em - est[t.id].atualizado < MIN));
+  conf('32AU todas as 13 tarefas terminaram (feita ou erro) até as 8 h', acabaram.length === 13, porTarefa.filter(x => !['feita', 'erro'].includes(x.estado)));
+  conf('32AU (a) toda tarefa que acabou ou deu erro avisou na hora (mesmo minuto, seq da tarefa)', !semAviso.length, semAviso.map(t => t.nome));
+  // (b) madrugada: só o que não espera
+  const noite = av.filter(a => faixa(a) === 'madrugada');
+  const PODE_NOITE = /^(tarefa pronta|tarefa com erro|esperando algo de fora)|^Pergunta do|^Dinheiro em jogo|^Tarefa sem passo novo|\d+ tarefas sem passo novo|parou de responder$|voltou$/;
+  conf('32AU (b) de madrugada só sai terminou/erro/pergunta nova/sem passo novo/PC caiu ou voltou', noite.every(a => PODE_NOITE.test(a.titulo)), noite.map(a => hm(a.em) + ' ' + a.titulo));
+  conf('32AU (b) de madrugada nada de lembrete, PC cheio, vez na tela, outro PC, gasto ou resumo',
+    !noite.some(a => /esperando você|Último aviso|cheio|Vez na tela|Mudou|Gasto|Resumo|Bom dia/.test(a.titulo) || (a.extra && (a.extra.actions || []).some(x => x.label === E.OUTRO_PC.ROTULO))), noite.map(a => a.titulo));
+  const voltou = noite.filter(a => /voltou$/.test(a.titulo)), caiu = noite.filter(a => /parou de responder$/.test(a.titulo));
+  conf('32AU (b) PC caiu 20 min de madrugada: 1 "parou de responder" e o "voltou" calado (prioridade 1) troca o mesmo aviso',
+    caiu.length === 1 && voltou.length === 1 && voltou[0].extra.prioridade === 1 && seqDe(voltou[0]) === seqDe(caiu[0]), noite.map(a => a.titulo + ' ' + JSON.stringify(a.extra)));
+  // (c) 7 h: um bom dia, sem rajada
+  const sete = av.filter(a => hBR(a.em) === 7 && E.horaMin(a.em) < '07:05');
+  conf('32AU (c) às 7 h sai 1 bom dia e nada mais junto (sem rajada)', sete.length === 1 && /^Bom dia: o que rolou de noite$/.test(sete[0].titulo), sete.map(a => hm(a.em) + ' ' + a.titulo));
+  const bd = sete[0] || { texto: '' };
+  conf('32AU (c) o bom dia traz o vídeo da madrugada e a pergunta com dinheiro (prioridade 4)', /Prontas desde as 23 h: 1/.test(bd.texto) && /vídeo longo/.test(bd.texto) &&
+    /1 pergunta esperando você/.test(bd.texto) && bd.extra && bd.extra.prioridade === 4, bd);
+  // (d) por tarefa
+  const muitos = porTarefa.filter(x => x.avisos > 4);
+  conf('32AU (d) nenhuma tarefa passa de 4 avisos', !muitos.length, muitos);
+  // (e) duplicado
+  const dup = av.filter((a, i) => av.some((b, j) => j < i && b.titulo === a.titulo && b.texto === a.texto && a.em - b.em < 5 * MIN));
+  conf('32AU (e) nenhum aviso igual (título + texto) em menos de 5 min', !dup.length, dup.map(a => hm(a.em) + ' ' + a.titulo));
+  // orçamento do dia todo
+  conf('32AU orçamento: até 40 avisos no dia (13 tarefas), até 6 de madrugada, até 4 das 7 às 8 h', av.length <= 40 && porFaixa.madrugada <= 6 && porFaixa.manha <= 4, porFaixa);
+  const porMin = l => Math.max(...Object.values(l.reduce((o, a) => (o[Math.floor(a.em / MIN)] = (o[Math.floor(a.em / MIN)] || 0) + 1, o), {})));
+  conf('32AU sem rajada: no máximo 3 avisos no mesmo minuto o dia todo', porMin(av) <= 3, porMin(av));
+  // Rajada achada por este teste: 7 tarefas num PC com 2 vagas soltavam 5 "Mandar para o outro PC?" no mesmo minuto.
+  // Agora no máximo OUTRO_PC.MAX_POR_PC (2) por PC por hora; as outras vão no aviso de "PC cheio" (que diz quantas esperam).
+  const botoes = l => l.filter(a => a.titulo === 'Mandar para o outro PC?');
+  const r7 = await dia(7, 140);   // até 19:20
+  const b7 = botoes(r7.av), m7 = r7.av.filter(a => E.horaMin(a.em) === E.horaMin(b7[0] ? b7[0].em : 0));
+  const cheio7 = r7.av.find(a => /cheio$/.test(a.titulo));
+  console.log('  32AU fila de 7 num PC de 2 vagas: ' + m7.length + ' avisos no minuto do botão (' + m7.map(a => a.titulo).join(' | ') + '); botões até 19:20: ' + b7.length);
+  conf('32AU fila de 7: no minuto do botão saem 2 botões + 1 "PC cheio" (antes 5 botões)', m7.length === 3 && botoes(m7).length === 2 && cheio7 && hm(cheio7.em) === hm(b7[0].em) && /5 esperando/.test(cheio7.texto), m7.map(a => a.titulo));
+  conf('32AU fila de 7: no máximo 2 botões por hora do mesmo PC', b7.every(a => b7.filter(b => Math.abs(b.em - a.em) < 60 * MIN).length <= 2), b7.map(a => E.horaMin(a.em)));
+  E.OUTRO_PC.MAX_POR_PC = 0;
+  const r0 = await dia(7, 140);
+  E.OUTRO_PC.MAX_POR_PC = 2;
+  const b0 = botoes(r0.av);
+  console.log('  32AU desligado (MAX_POR_PC = 0): ' + b0.filter(a => hm(a.em) === hm(b0[0].em)).length + ' botões no mesmo minuto, ' + r0.av.length + ' avisos até 19:20 (com o limite: ' + r7.av.length + ')');
+  conf('32AU OUTRO_PC.MAX_POR_PC = 0 volta ao de antes (5 botões juntos, sem o "PC cheio")', b0.filter(a => hm(a.em) === hm(b0[0].em)).length === 5 && !r0.av.some(a => /cheio$/.test(a.titulo)), b0.map(a => E.horaMin(a.em)));
+  conf('32AU com o limite não sai mais aviso que antes até 19:20', r7.av.length <= r0.av.length, [r7.av.length, r0.av.length]);
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  conf('32AU PC_INSTRUCOES não cresceu', PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  globalThis.setTimeout = sto;
+
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

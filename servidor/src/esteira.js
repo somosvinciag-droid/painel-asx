@@ -492,7 +492,10 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
 // botões (os botões seguem nos lembretes normais). Desligar: BOM_DIA.ligado = false (volta ao de antes).
 export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIORIDADE: 3, TITULO: 'Bom dia: o que rolou de noite' };
 
-export const OUTRO_PC = { ligado: true, FORA_MS: 5 * 60e3, ESPERA_MS: 15 * 60e3, ROTULO: 'Mandar p/ outro PC' };
+// 32AU (teste de barulho de um dia real): 7 tarefas num PC com 2 vagas soltavam 5 avisos com botão no mesmo minuto.
+// Agora no máximo MAX_POR_PC avisos com botão por PC de origem a cada JANELA_MS; as outras que esperam entram no aviso
+// de "PC cheio" (que diz quantas esperam e sai quando nem todas têm botão). MAX_POR_PC = 0 volta ao de antes.
+export const OUTRO_PC = { ligado: true, FORA_MS: 5 * 60e3, ESPERA_MS: 15 * 60e3, ROTULO: 'Mandar p/ outro PC', MAX_POR_PC: 2, JANELA_MS: 60 * 60e3 };
 
 // 25T: entregue ao PC e ainda não começou (esperando vaga no agente). Fila da tela (aguardando) não entra.
 export function esperandoVaga(t) { return t.estado === 'fila' && !!t.entregue && !t.comecou && !t.aguardando; }
@@ -807,8 +810,12 @@ export async function vigiar(P, agora = Date.now()) {
     const naFila = new Set(lista.filter(t => t.estado === 'fila').map(t => t.id));
     const hO = horaBRnum(agora);
     if (hO >= VIGIA.PERG_MANHA && hO < VIGIA.PERG_NOITE) {
+      v.outroJan = v.outroJan || {};   // 32AU: { pc: { desde, n } } botões que saíram na janela
+      for (const [pc, j] of Object.entries(v.outroJan)) if (agora - j.desde >= OUTRO_PC.JANELA_MS) delete v.outroJan[pc];
       for (const t of lista) {
         if (!naFila.has(t.id) || v.outro[t.id]) continue;
+        const jan = v.outroJan[t.pc || 'pc1'];
+        if (OUTRO_PC.MAX_POR_PC > 0 && jan && jan.n >= OUTRO_PC.MAX_POR_PC) continue;
         let m = null;
         try { m = await P.podeMudarPc(t, lista, agora); } catch (e) { m = null; }
         if (!m) continue;
@@ -820,6 +827,7 @@ export async function vigiar(P, agora = Date.now()) {
         try { r = await P.botaoOutroPc(t, m, agora); } catch (e) { r = null; }
         if (!r) continue;
         v.outro[t.id] = agora;
+        v.outroJan[de] = v.outroJan[de] ? { ...v.outroJan[de], n: v.outroJan[de].n + 1 } : { desde: agora, n: 1 };
         if (m.absorver) absorveu.add(de);
         feito.outroPc = (feito.outroPc || []).concat(t.id);
       }
