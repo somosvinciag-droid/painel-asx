@@ -63,7 +63,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -358,7 +358,7 @@ export class ParteDoPC {
     if (o.prioridade) extra.prioridade = o.prioridade;
     // 32AZ: de madrugada o aviso comum vai calado (prioridade 2); urgente, dinheiro e tarefa recém-mandada tocam (ver SILENCIO).
     if (SILENCIO.ligado !== false && !o.urgente && (o.prioridade || 4) > SILENCIO.PRIORIDADE && deMadrugada(agora) &&
-      !(await this.tocaDeNoite(o, titulo, texto, agora))) extra.prioridade = SILENCIO.PRIORIDADE;
+      !(await this.tocaDeNoite(o, titulo, texto, agora))) { extra.prioridade = SILENCIO.PRIORIDADE; await contarMadrugada(this.s, 'calado', 1, agora); }   // 33BM
     if (Array.isArray(o.actions) && o.actions.length) extra.actions = o.actions;
     return Object.keys(extra).length ? this.c.avisarCelular(texto, titulo, extra) : this.c.avisarCelular(texto, titulo);
   }
@@ -965,6 +965,7 @@ export class ParteDoPC {
         } else {
           t.estado = 'erro'; delete t.voltar;
           if (!fecharComAntes(t)) { t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.'; soltarPrint(t); }
+          else await contarMadrugada(this.s, 'volta', 1, agora);   // 33BM
           t.atualizado = agora;
           perdidas.push(t);
         }
@@ -1022,6 +1023,7 @@ export class ParteDoPC {
       if (t && t.estado === 'fila' && x.tipo !== 'cancelar') {
         t.estado = 'erro'; delete t.voltar;
         if (!fecharComAntes(t)) { t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.'; soltarPrint(t); }
+        else await contarMadrugada(this.s, 'volta', 1, agora);   // 33BM
         t.atualizado = agora;
         mudou = true;
       }
@@ -1132,7 +1134,7 @@ export class ParteDoPC {
     // Revisor BH: pausa sozinha (girando em falso) no meio de uma volta de conferir/insistir/aguardando fecha feita com a
     // entrega de antes (como o print no AW); cancelada por ele segue cancelada, com a entrega de antes junto.
     const pausaVolta = VOLTA_PERDIDA.ligado && t.antesVolta !== undefined && t.antesPrint === undefined && estado === 'cancelada' && !!t.pausada && !t.cancelou && !t.ceder && !t.empurrar && !t.rev;
-    if (pausaVolta) { soltarAntes(t); t.estado = 'feita'; delete t.pausada; }
+    if (pausaVolta) { soltarAntes(t); t.estado = 'feita'; delete t.pausada; await contarMadrugada(this.s, 'volta'); }   // 33BM
     else if (t.cancelou && t.estado === 'cancelada' && t.antesPrint === undefined) soltarAntes(t);
     delete t.antesVolta; fecharUso(t, Date.now());   // 33BB: a volta chegou e voltou; a espera por uso acabou
     // Revisor AT: a volta do print cobrado (31AP) só traz "print salvo em…": a entrega de verdade é a de antes (vai junto
@@ -1288,6 +1290,7 @@ export class ParteDoPC {
         t.progresso = (t.progresso || []).concat('Bateu o limite de novo e o pedido diz para não perguntar: continuou sozinha (volta ' + t.voltasAuto + ' de ' + AUTO.MAX + ').').slice(-PC_MAX_LINHAS);
       } else t.progresso = (t.progresso || []).concat('Bateu o limite de ' + t.limite_min + ' min' + (t.limiteMotivo ? '' : ' do tipo') + ': continuou sozinha (uma vez, até ' + LIMITE_MAX_MIN + ' min).').slice(-PC_MAX_LINHAS);
       continuou = true;
+      await contarMadrugada(this.s, 'cont');   // 33BM: conta para a linha do bom dia
       // 33BK: o PC recebe LIMITE_MAX_MIN nesta continuação; a tarefa passa a mostrar esse mesmo número (a pergunta
       // "Acabou o tempo da tarefa (45 min)" e o estado_pc diziam números diferentes). limiteTipo guarda o do tipo.
       if (LIMITE_REAL.CONTINUACAO && t.limite_min && t.limite_min !== LIMITE_MAX_MIN) {

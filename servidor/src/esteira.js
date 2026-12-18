@@ -598,7 +598,43 @@ export function naoEncerra(t) {
 // por PC, o gasto alto guardado da madrugada e as perguntas esperando (P1, P2...). Junta nele o aviso das perguntas da
 // manhã e o gasto guardado (não saem mais à parte). Noite vazia e sem pergunta: nada sai. Prioridade normal (3), sem
 // botões (os botões seguem nos lembretes normais). Desligar: BOM_DIA.ligado = false (volta ao de antes).
-export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIORIDADE: 3, TITULO: 'Bom dia: o que rolou de noite' };
+export const BOM_DIA = { ligado: true, DESDE_HORA: 23, LINHAS: 5, ERROS: 3, PRIORIDADE: 3, TITULO: 'Bom dia: o que rolou de noite', MADRUGADA: true, MAX_LINHA: 160, PAINEL_ATE: 12 };
+// 33BM (o que o servidor fez sozinho de madrugada, sem ele perguntar e sem aviso novo): contadores simples por noite em
+// pcMadrugada ({ noite, cont, enc, volta, calado }), somados das 23 h às 7 h onde a coisa já acontece (continuação sozinha
+// pelo limite, pergunta velha encerrada, volta perdida fechada com a entrega de antes, aviso calado). O disco vem do
+// pcDisco (visto baixo desde as 23 h, PC dele). O bom dia que já ia sair ganha UMA linha ("Sozinho de madrugada: ...",
+// até MAX_LINHA caracteres, sem cliente nem texto de tarefa); o painel mostra a mesma linha ("Madrugada: ...") até o
+// meio-dia. Os contadores zeram quando o bom dia roda. Desligar: BOM_DIA.MADRUGADA = false (nem conta).
+const MADRUGADA_CHAVE = 'pcMadrugada';
+export function noiteDe(ms = Date.now()) { return diaBR(ms + (24 - BOM_DIA.DESDE_HORA) * 3600e3); }
+export async function contarMadrugada(s, tipo, n = 1, agora = Date.now()) {
+  if (BOM_DIA.MADRUGADA === false || BOM_DIA.ligado === false || !s || !n) return false;
+  const h = horaBRnum(agora);
+  if (!(h >= BOM_DIA.DESDE_HORA || h <= VIGIA.PERG_MANHA)) return false;   // de dia não conta (nem grava)
+  try {
+    const noite = noiteDe(agora);
+    let m = (await s.get(MADRUGADA_CHAVE)) || {};
+    if (m.noite !== noite) m = { noite };
+    m[tipo] = (m[tipo] || 0) + n;
+    await s.put(MADRUGADA_CHAVE, m);
+    return true;
+  } catch (e) { return false; }
+}
+export function linhaMadrugada(m, discos = []) {
+  const pl = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+  const partes = [];
+  if (m && m.cont) partes.push(m.cont + ' continuei sem perguntar');
+  if (m && m.enc) partes.push(pl(m.enc, 'pergunta velha encerrada', 'perguntas velhas encerradas'));
+  if (m && m.volta) partes.push(pl(m.volta, 'volta perdida (mantive a entrega)', 'voltas perdidas (mantive as entregas)'));
+  for (const d of discos) partes.push('disco quase cheio no ' + d.nome + ' (' + gbTexto(d.gb) + ' GB)');
+  if (m && m.calado) partes.push(pl(m.calado, 'aviso calado', 'avisos calados'));
+  let linha = '';
+  for (const p of partes) {
+    const t = (linha ? linha.slice(0, -1) + ', ' : 'Sozinho de madrugada: ') + p + '.';
+    if (t.length <= (BOM_DIA.MAX_LINHA || 160)) linha = t;
+  }
+  return linha;
+}
 // 32AZ (18/12): madrugada em silêncio. Das SILENCIO.de às SILENCIO.ate (Brasília) o aviso comum (pronta, erro comum,
 // pergunta sem dinheiro, sem passo novo, PC caiu) sai com prioridade 2 do ntfy: fica na lista do celular, não toca, e o
 // bom dia das 7 h junta tudo. Tocam normal: pergunta ou erro com dinheiro, tarefa urgente (pausar/desligar campanha ou
@@ -865,6 +901,7 @@ export async function vigiar(P, agora = Date.now()) {
     } else if (desdeUlt >= VIGIA.PERG_CADA_MS && (x.n || 0) < VIGIA.PERG_MAX) { x.ult = agora; x.n = (x.n || 0) + 1; novas2h.push(t); }
   }
   for (const id of Object.keys(v.perg)) if (!vivas.has(id)) delete v.perg[id];
+  if (feito.encerradas.length && !acordado) await contarMadrugada(s, 'enc', feito.encerradas.length, agora);   // 33BM
   // 18/12: o lembrete mostra o número da pergunta (P2), o mesmo do primeiro aviso e do perguntas_pc.
   // Revisor R2: o lembrete troca no celular o aviso da pergunta (mesmo seq), então repete a pergunta e as opções.
   const perguntaDe = (t, n = 160) => {
@@ -1133,7 +1170,25 @@ export async function vigiar(P, agora = Date.now()) {
         (novo ? linhasManha : perg.map(t => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + '\n  ' + curto(t.texto)).join('\n')) +
         '\nResponda pelo Claude (é só dizer o número, ex.: P1).');
     }
-    feito.bomDia = { prontas: prontas.length, erros: erros.length, gasto: gastoNoite.length, perguntas: perg.length, encerradas: encNoite.length, saiu: partes.length > 0 };
+    // 33BM: a linha do que o servidor fez sozinho (só se o bom dia já ia sair; vai antes das perguntas).
+    let madr = '';
+    if (BOM_DIA.MADRUGADA !== false) {
+      const m = (await s.get(MADRUGADA_CHAVE)) || {};
+      const discos = [];
+      for (const pc of pcs) {
+        if (!pcDele(pc) || !P.discoDe) continue;
+        const d = await P.discoDe(pc.id);
+        const nm = String(pc.apelido || pc.nome || 'PC').slice(0, 40);
+        if (d && typeof d.gb === 'number' && d.gb < DISCO.MIN_GB && (d.em || 0) >= ini) discos.push({ nome: /^pc\b/i.test(nm) ? nm : 'PC ' + nm, gb: d.gb });
+      }
+      madr = linhaMadrugada(m.noite === hoje ? m : {}, discos);
+      await s.delete(MADRUGADA_CHAVE);
+      if (madr && partes.length) {
+        partes.splice(perg.length ? partes.length - 1 : partes.length, 0, madr);
+        v.madrugada = { dia: hoje, linha: madr.replace(/^Sozinho de madrugada: /, 'Madrugada: ') };
+      } else delete v.madrugada;
+    }
+    feito.bomDia = { prontas: prontas.length, erros: erros.length, gasto: gastoNoite.length, perguntas: perg.length, encerradas: encNoite.length, saiu: partes.length > 0, ...(madr && partes.length ? { madrugada: madr } : {}) };
     // Revisor AI: pergunta com dinheiro em jogo não perde o destaque (prioridade 4, como o aviso das 7 h de antes).
     // Revisor BC: a pergunta que só ele fecha (VIGIA.GUARDA: campanha, anúncio, publicação) também leva prioridade alta.
     const prio = perg.some(t => temDinheiro(t.texto + '\n' + (t.resposta || '')) || naoEncerra(t)) ? Math.max(4, BOM_DIA.PRIORIDADE) : BOM_DIA.PRIORIDADE;
@@ -1239,7 +1294,10 @@ export async function dadosPainel(P, agora = Date.now()) {
   // 18/12 (27X): saúde dos logins (deslogado primeiro).
   const logins = LOGINS && P.listaLogins ? await P.listaLogins(agora) : [];
   const lentas = LENTAS.ligado && P.maisLentas ? await P.maisLentas(agora) : [];
-  return { pcs: out, esperando, clientes, tempos, melhorar, logins, lentas, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+  // 33BM: a linha "Madrugada: ..." do bom dia de hoje, até o meio-dia.
+  const vg = BOM_DIA.MADRUGADA !== false ? (await P.s.get('pcVigia')) || {} : {};
+  const madrugada = vg.madrugada && vg.madrugada.dia === hoje && horaBRnum(agora) < BOM_DIA.PAINEL_ATE ? vg.madrugada.linha : '';
+  return { pcs: out, esperando, clientes, tempos, melhorar, logins, lentas, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora, ...(madrugada ? { madrugada } : {}) };
 }
 
 export function painelHtml(d) {
@@ -1355,7 +1413,7 @@ ul{margin:0;padding-left:0;list-style:none}li{padding:7px 0;border-top:1px solid
 table{width:100%;border-collapse:collapse;font-size:16px}th{text-align:left;font-size:13px;color:var(--mu);font-weight:600;text-transform:uppercase;letter-spacing:.03em;padding:4px 6px 4px 0}
 td{padding:7px 6px 7px 0;border-top:1px solid var(--li)}td+td,th+th{text-align:right}
 </style></head><body>
-<header><h1>PCs agora</h1><p>Hoje: ${hoje.tarefas} tarefas · US$ ${Number(hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p></header>
+<header><h1>PCs agora</h1><p>Hoje: ${hoje.tarefas} tarefas · US$ ${Number(hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p>${d.madrugada ? '<p class="madr">' + esc(d.madrugada) + '</p>' : ''}</header>
 ${corpo}
 </body></html>`;
 }

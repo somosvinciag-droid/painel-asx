@@ -4751,5 +4751,101 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BK constantes ligadas (LIMITE_REAL.PREVISAO e CONTINUACAO) e PC_INSTRUCOES não cresceu', E.LIMITE_REAL.PREVISAO === true && E.LIMITE_REAL.CONTINUACAO === true && PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
   off = base;
 }
+{ // 33BM (18/12) o bom dia das 7 h ganha UMA linha com o que o servidor fez sozinho de madrugada (sem aviso novo)
+  const E = await import('../src/esteira.js');
+  const { PC_INSTRUCOES } = await import('../src/pc.js');
+  const base = off;
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  const ir = ms => { off += ms - Date.now(); };
+  const MADR = /^Sozinho de madrugada: .*\.$/m;
+  async function cena() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto: String(texto), titulo: String(titulo), extra: extra || null, h: E.horaBRnum(Date.now()) }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    return { P, av };
+  }
+  // Noite real: pergunta velha (regime antigo) encerrada às 23:58, 2 continuações sozinhas pelo limite à 1 h, disco do
+  // PC do Leonardo com 1,6 GB; às 7 h o bom dia (que já sai pelas prontas e pela encerrada) traz a linha.
+  async function noite(ligado = true) {
+    E.BOM_DIA.MADRUGADA = ligado;
+    const { P, av } = await cena();
+    ir(hora(23) + 50 * 60e3);
+    const a = await T(P, { texto: 'Ver como exportar os dados da Loja Teste', pc: L, tela: false, revisar: false });
+    await poll(P, K1); off += 7 * 60e3;
+    await P.rota(req({ id: a.id, estado: 'pergunta', resposta: 'Como exporto? 1) CSV 2) Excel', sessao: 'sessao-bm-000001' }, K1), '/pc/resultado', U);
+    const t0 = Date.now();
+    E.VIGIA.PERG_ACORDADO = false;
+    for (const m of [16, 121]) { off += t0 + m * 60e3 - Date.now(); await E.vigiar(P, Date.now()); }
+    E.VIGIA.PERG_ACORDADO = true;
+    off += t0 + 24 * 3600e3 + 60e3 - Date.now();   // 23:58 do dia seguinte: encerra de madrugada
+    await E.vigiar(P, Date.now());
+    ir(hora(1));
+    const ts = [];
+    for (const [i, texto] of ['Renomear os vídeos da Loja Teste', 'Comprimir as fotos da Loja Teste'].entries()) {
+      const t = await T(P, { texto, pc: L, tela: false, revisar: false }); ts.push(t);
+      await poll(P, K1);
+      await P.rota(req({ id: t.id, linha: 'passo 1', disco_gb: 1.6 }, K1), '/pc/andamento', U);
+      await P.rota(req({ id: t.id, estado: 'pergunta', resposta: 'Parei pelo limite de 2 min do tipo.', sessao: 'sessao-bm-00001' + i, limite_tipo: true }, K1), '/pc/resultado', U);
+      await poll(P, K1);
+      await P.rota(req({ id: t.id, estado: 'feita', resposta: 'Pronto.', sessao: 'sessao-bm-00001' + i }, K1), '/pc/resultado', U);
+    }
+    const guardado = await P.s.get('pcMadrugada');
+    ir(hora(7) + 5 * 60e3); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    const r = await P.vigiar();
+    const de7 = av.slice();
+    const depois = await P.s.get('pcMadrugada');
+    ir(hora(9)); await poll(P, K1); await poll(P, K2);
+    const d9 = await E.dadosPainel(P, Date.now()), html9 = E.painelHtml(d9);
+    ir(hora(13)); await poll(P, K1); await poll(P, K2);
+    const d13 = await E.dadosPainel(P, Date.now());
+    E.BOM_DIA.MADRUGADA = true;
+    return { P, de7, r, guardado, depois, d9, html9, d13, ts, a: (await P.tarefas()).find(y => y.id === a.id) };
+  }
+  let x = await noite(true);
+  const bd = x.de7.filter(y => y.titulo === E.BOM_DIA.TITULO), b = bd[0] || { texto: '' };
+  const linha = (b.texto.match(MADR) || [''])[0];
+  console.log('  33BM linha: ' + linha);
+  conf('33BM noite com 2 continuações + 1 encerrada + disco baixo: às 7 h sai UM aviso só, o bom dia', x.de7.length === 1 && bd.length === 1 && x.a.estado === 'cancelada' &&
+    x.ts.length === 2 && x.guardado && x.guardado.cont === 2 && x.guardado.enc === 1, { av: x.de7.map(y => y.titulo), g: x.guardado });
+  conf('33BM a linha certa: continuações, encerrada e disco do PC do Leonardo', /^Sozinho de madrugada: 2 continuei sem perguntar, 1 pergunta velha encerrada, disco quase cheio no PC do Leonardo \(1,6 GB\)/.test(linha) &&
+    (b.texto.match(/Sozinho de madrugada/g) || []).length === 1, b.texto);
+  conf('33BM a linha tem até 160 caracteres, sem cliente nem texto de tarefa', linha.length > 0 && linha.length <= 160 && !/Loja Teste|Renomear|Comprimir|exportar/.test(linha), linha);
+  conf('33BM o bom dia segue com o resto (prontas, encerrada) e a mesma prioridade (3)', /Prontas desde as 23 h: 2/.test(b.texto) && /Encerradas \(24 h sem resposta\)/.test(b.texto) && b.extra && b.extra.prioridade === 3, b);
+  conf('33BM o vigia conta a linha', x.r.bomDia && x.r.bomDia.madrugada === linha, x.r.bomDia);
+  conf('33BM contadores zeram depois do bom dia', x.depois === undefined, x.depois);
+  conf('33BM painel mostra "Madrugada: ..." às 9 h e some ao meio-dia', x.d9.madrugada === linha.replace('Sozinho de madrugada: ', 'Madrugada: ') && x.html9.includes('Madrugada: 2 continuei sem perguntar') && !x.d13.madrugada, { d9: x.d9.madrugada, d13: x.d13.madrugada });
+  // Desligado: nem conta, nem linha (o bom dia sai como antes).
+  x = await noite(false);
+  const bo = x.de7.find(y => y.titulo === E.BOM_DIA.TITULO) || { texto: '' };
+  conf('33BM desligado (BOM_DIA.MADRUGADA = false): bom dia sem a linha, nada guardado, painel sem a linha', x.de7.length === 1 && !MADR.test(bo.texto) && /Prontas desde as 23 h: 2/.test(bo.texto) &&
+    x.guardado === undefined && !x.d9.madrugada && !(x.r.bomDia || {}).madrugada, { t: bo.texto, g: x.guardado });
+  { // Noite sem nada feito sozinho (pergunta aberta desde as 20 h; contador velho de outra noite): bom dia sem a linha
+    const { P, av } = await cena();
+    ir(hora(20));
+    const q = await T(P, { texto: 'Organizar as fotos de outubro', pc: L, tela: false, revisar: false });
+    await poll(P, K1);
+    await P.rota(req({ id: q.id, estado: 'pergunta', resposta: 'Qual pasta uso? 1) Fotos 2) Imagens' }, K1), '/pc/resultado', U);
+    await P.s.put('pcMadrugada', { noite: '2000-01-01', cont: 5, enc: 2 });
+    ir(hora(3)); await poll(P, K1); await poll(P, K2); await P.vigiar();
+    ir(hora(7) + 5 * 60e3); av.length = 0;
+    await poll(P, K1); await poll(P, K2);
+    const r = await P.vigiar();
+    const bv = av.find(y => y.titulo === E.BOM_DIA.TITULO) || { texto: '' };
+    conf('33BM noite sem nada: o bom dia (pergunta) sai sem a linha, e o contador velho some', av.length === 1 && /1 pergunta esperando você/.test(bv.texto) && !/madrugada/i.test(bv.texto) &&
+      !(r.bomDia || {}).madrugada && (await P.s.get('pcMadrugada')) === undefined && !(await E.dadosPainel(P, Date.now())).madrugada, { t: bv.texto, r: r.bomDia });
+  }
+  { // De dia não conta; linha longa corta nas partes (nunca passa de 160)
+    const P = novo();
+    ir(hora(15));
+    const contou = await E.contarMadrugada(P.s, 'cont');
+    const longa = E.linhaMadrugada({ cont: 123, enc: 45, volta: 67, calado: 89 }, [{ nome: 'PC do Leonardo', gb: 1.6 }, { nome: 'PC Gabriela', gb: 0.4 }, { nome: 'PC Escritório', gb: 2.2 }]);
+    conf('33BM de dia não conta; linha longa ≤ 160, inteira (termina com ponto); vazia sem nada', !contou && (await P.s.get('pcMadrugada')) === undefined &&
+      longa.length <= 160 && /^Sozinho de madrugada: 123 continuei sem perguntar, 45 perguntas velhas encerradas, 67 voltas perdidas/.test(longa) && /\.$/.test(longa) && !/, \./.test(longa) &&
+      E.linhaMadrugada({}, []) === '' && E.linhaMadrugada({ calado: 1 }) === 'Sozinho de madrugada: 1 aviso calado.', { longa, n: longa.length });
+  }
+  conf('33BM constante ligada e PC_INSTRUCOES não cresceu', E.BOM_DIA.MADRUGADA === true && PC_INSTRUCOES.length === 2554, PC_INSTRUCOES.length);
+  off = base;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
