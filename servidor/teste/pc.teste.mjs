@@ -793,5 +793,59 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('voltou e terminou: entrega final sem volta marcada', vf.estado === 'feita' && !vf.volta_em && vf.voltas === 1, vf);
   off = 0;
 }
+{ // 21E (18/12) erro passageiro (rede, timeout, 429, 5xx): tenta de novo UMA vez sozinho, sem avisar
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const erro = (k, id, resposta, sessao) => P.rota(req({ id, estado: 'erro', resposta, ...(sessao ? { sessao } : {}) }, k), '/pc/resultado', U);
+  const S = 'sessao-ret-0001';
+  const a = await T(P, { texto: 'confere o frete na loja', pc: L, tela: true, revisar: false });
+  await poll(P, K1); await and(P, K1, a.id);
+  let x = await erro(K1, a.id, 'API Error: 529 Overloaded. Tente novamente.', S);
+  let q = (await poll(P, K1)).o.tarefas.find(i => i.id === a.id);
+  let v = await ver(P, a.id);
+  conf('erro passageiro com sessão: volta à fila e continua na mesma sessão, sem aviso', x.o.retentou && q && q.tipo === 'continuar' && q.sessao === S &&
+    /^Deu um erro passageiro \(API Error: 529/.test(q.texto) && /Tente de novo de onde parou/.test(q.texto) && v.estado !== 'erro' && avisos.length === 0, { x: x.o, q, v, avisos });
+  const b = await T(P, { texto: 'confere o estoque na loja', pc: L, tela: true, revisar: false });
+  conf('enquanto retenta, segura a vez da tela', (await P.tarefas()).find(t => t.id === b.id).aguardando === true, b);
+  conf('ver_tarefa_pc mostra a retentativa', /erro passageiro/.test(v.retentou || '') && /tentei de novo sozinho/.test((v.andamento || []).join(' ')), v);
+  x = await erro(K1, a.id, 'Timeout de novo ao abrir a loja.', S);
+  v = await ver(P, a.id);
+  conf('2ª falha: vira erro e avisa normal (dizendo que já tentou de novo)', !x.o.retentou && v.estado === 'erro' && /erro passageiro/.test(v.retentou || '') &&
+    avisos.some(m => /tarefa com erro/.test(m) && /Já tentei de novo sozinho/.test(m)) && (await poll(P, K1)).o.tarefas[0]?.id === b.id, { x: x.o, v, avisos });
+  const c = await T(P, { texto: 'baixa a planilha z', pc: G, tela: false }); await poll(P, K2);
+  x = await erro(K2, c.id, 'fetch failed: ECONNRESET');
+  q = (await poll(P, K2)).o.tarefas.find(i => i.id === c.id);
+  conf('sem sessão: reenvia como nova', x.o.retentou && q && q.tipo === 'nova' && q.texto.startsWith('baixa a planilha z'), { x: x.o, q });
+  const casos = [['login', 'Erro 503 ao abrir; depois pediu login de novo.'], ['saldo', 'Rate limit: saldo insuficiente na conta.'], ['cartão', 'Timeout no pagamento: cartão recusado.'], ['permissão', '403: sem permissão. Tente novamente.']];
+  for (const [nome, resp] of casos) {
+    avisos.length = 0;
+    const d = await T(P, { texto: 'baixa o relatorio ' + nome, pc: G, tela: false }); await poll(P, K2);
+    x = await erro(K2, d.id, resp, 'sessao-ret-0002');
+    conf('erro de ' + nome + ': erro direto e avisa', !x.o.retentou && (await ver(P, d.id)).estado === 'erro' && avisos.some(m => /tarefa com erro/.test(m)), { x: x.o, avisos });
+  }
+  const e = await T(P, { texto: 'baixa a planilha w', pc: G, tela: false, sem_retentar: true }); await poll(P, K2);
+  x = await erro(K2, e.id, 'Connection reset by peer.', 'sessao-ret-0003');
+  conf('sem_retentar = true: erro direto', !x.o.retentou && (await ver(P, e.id)).estado === 'erro', x.o);
+  const f = await T(P, { texto: 'baixa a planilha v (sem_retentar)', pc: G, tela: false }); await poll(P, K2);
+  x = await erro(K2, f.id, 'Connection reset by peer.', 'sessao-ret-0004');
+  conf('"sem_retentar" no texto do pedido também desliga', !x.o.retentou && (await ver(P, f.id)).estado === 'erro', x.o);
+  const g = await T(P, { texto: 'baixa a planilha u', pc: G, tela: false }); await poll(P, K2);
+  x = await erro(K2, g.id, 'Não foi possível conectar: timeout.', 'sessao-ret-0005');
+  conf('erro passageiro que também parece desistência: retenta (não insiste)', x.o.retentou && !x.o.insistiu, x.o);
+  const h = await T(P, { texto: 'baixa a planilha t', pc: G, tela: false }); await poll(P, K2);
+  x = await erro(K2, h.id, 'Não encontrei a planilha na pasta.', 'sessao-ret-0006');
+  conf('erro comum (não passageiro): não retenta', !x.o.retentou, x.o);
+  const u = await T(P, { texto: 'pausa a campanha da loja agora', pc: L, tela: true, revisar: false, urgente: true });
+  await poll(P, K1); await and(P, K1, u.id);
+  off += ((await P.tarefas()).find(t => t.id === u.id).limite_min + 1) * 60e3;
+  x = await erro(K1, u.id, 'Gateway timeout ao salvar.', 'sessao-ret-0007');
+  conf('urgente que já passou do limite: erro direto', !x.o.retentou && (await ver(P, u.id)).estado === 'erro', x.o);
+  off = 0;
+  const w = await T(P, { texto: 'baixa a planilha s', pc: G, tela: false }); await poll(P, K2);
+  await F(P, 'cancelar_tarefa_pc', { id: w.id });
+  x = await erro(K2, w.id, 'Network error.', 'sessao-ret-0008');
+  conf('cancelada: não retenta', !x.o.retentou && (await ver(P, w.id)).estado === 'cancelada', x.o);
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);
