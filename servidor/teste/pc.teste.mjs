@@ -323,7 +323,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('gasto pequeno (< US$5): não avisa mesmo acima da média', !v.gasto, v);
   const { vigiar: vg, horaBRnum } = await import('../src/esteira.js');
   let noite = Date.now(); while (horaBRnum(noite) !== 22) noite += 3600e3;
-  v = await vg(P, noite);
+  await P.s.put('pcVigia', {}); v = await vg(P, noite);   // zera: às 22 h o vigiar de cima já mandou o resumo
   conf('22 h: resumo da noite', v.resumo && avisos.includes('Resumo dos PCs hoje'), v);
   v = await vg(P, noite + 600e3);
   conf('resumo só uma vez por dia', !v.resumo, v);
