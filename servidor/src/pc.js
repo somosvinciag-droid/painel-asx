@@ -8,7 +8,7 @@
 //  - /pc/andamento   o agente manda o que está fazendo (uma linha por vez).
 //  - /pc/resultado   o agente manda o fim da tarefa (resposta, pergunta ou erro).
 //  - ferramentas MCP (no mesmo link do conector do Claude): ligar_pc, estado_pc, ajustar_pc, tarefa_no_pc,
-//    ver_tarefa_pc, responder_tarefa_pc, cancelar_tarefa_pc, listar_tarefas_pc.
+//    ver_tarefa_pc, responder_tarefa_pc, cancelar_tarefa_pc, listar_tarefas_pc, perguntas_pc, gasto_pc.
 //
 // Segurança:
 //  - O PC só passa a valer depois que o código de 6 dígitos é conferido pelo próprio conector (ligar_pc).
@@ -36,7 +36,7 @@ const PC_ESPERA_VER_MS = 45 * 1000;        // ver_tarefa_pc segura até 45 s esp
 const PC_REAPROVEITAR_MS = 12 * 60 * 60 * 1000;
 const PESOS = ['leve', 'normal', 'forte'];
 
-import { classificar, conferirMapa, vigiar, dadosPainel, painelHtml, LIMITE_MAX_MIN } from './esteira.js';
+import { classificar, conferirMapa, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, LIMITE_MAX_MIN } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -364,7 +364,10 @@ export class ParteDoPC {
     if (t.estado === 'feita' || t.estado === 'pergunta' || t.estado === 'erro') {
       const quem = pc.apelido || pc.nome;
       const titulo = (t.estado === 'feita' ? 'tarefa pronta' : t.estado === 'pergunta' ? 'o Claude tem uma pergunta' : 'tarefa com erro') + ' — ' + quem;
-      try { await this.c.avisarCelular(t.texto.slice(0, 80) + ' — ' + String(t.resposta || '').slice(0, 160), titulo); } catch (e) { /* sem aviso */ }
+      // 18/12: o aviso já diz quantas outras esperam por ele (a lista única fica em perguntas_pc e no painel).
+      const outras = lista.filter(x => x.estado === 'pergunta' && x.id !== t.id).length;
+      const rodape = outras ? '\n(' + (outras + (t.estado === 'pergunta' ? 1 : 0)) + ' tarefa(s) esperando você no total)' : '';
+      try { await this.c.avisarCelular(t.texto.slice(0, 80) + ' — ' + String(t.resposta || '').slice(0, 160) + rodape, titulo); } catch (e) { /* sem aviso */ }
     }
     return json({ ok: true });
   }
@@ -496,8 +499,49 @@ export class ParteDoPC {
     return { erro: frase, tarefas: out };
   }
 
+  // 18/12: lista única do que espera o Leonardo, de todos os PCs e de todas as conversas: perguntas paradas e
+  // tarefas rodando sem passo novo (parecem travadas).
+  async esperandoVoce(lista, agora = Date.now()) {
+    lista = lista || await this.tarefas();
+    const pcs = await this.pcs();
+    const nomePc = t => { const p = pcs.find(x => x.id === (t.pc || 'pc1')); return p ? (p.apelido || p.nome) : (t.pc || 'pc1'); };
+    const perguntas = lista.filter(t => t.estado === 'pergunta').map(t => ({
+      id: t.id, pc: nomePc(t), de_onde: t.origem || null, ...(t.cliente ? { cliente: t.cliente } : {}),
+      pedido: curto(t.texto, 90), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600)
+    }));
+    const travadas = lista.filter(t => t.estado === 'rodando' && !t.aguardando && agora - (t.atualizado || t.criado) >= limiteTravou(t)).map(t => ({
+      id: t.id, pc: nomePc(t), de_onde: t.origem || null, pedido: curto(t.texto, 90), sem_passo_novo_ha: idade(agora - (t.atualizado || t.criado)),
+      ultimo_passo: (t.progresso || []).slice(-1)[0] || null
+    }));
+    return { perguntas, travadas };
+  }
+
   async ferramenta(nome, a, util) {
+    const r = await this._ferramenta(nome, a, util);
+    // 18/12: toda resposta das ferramentas do PC lembra, numa linha, o que está esperando o Leonardo (lista única).
+    if (r && typeof r === 'object' && !['ligar_pc', 'perguntas_pc'].includes(nome)) {
+      const e = await this.esperandoVoce();
+      if (e.perguntas.length || e.travadas.length) {
+        r.esperando_voce = (e.perguntas.length ? e.perguntas.length + ' pergunta(s): ' + e.perguntas.map(x => x.id + ' (' + x.pc + ', há ' + x.esperando_ha + ')').join(', ') : '') +
+          (e.travadas.length ? (e.perguntas.length ? '; ' : '') + e.travadas.length + ' sem passo novo: ' + e.travadas.map(x => x.id).join(', ') : '') +
+          '. Detalhes: perguntas_pc.';
+      }
+    }
+    return r;
+  }
+
+  async _ferramenta(nome, a, util) {
     const { sha256, iguais } = util;
+    if (nome === 'perguntas_pc') {
+      const e = await this.esperandoVoce();
+      return {
+        ...e,
+        total: e.perguntas.length + e.travadas.length,
+        dica: e.perguntas.length || e.travadas.length
+          ? 'Lista única de todos os PCs e conversas. Responda (responder_tarefa_pc) só a pergunta da SUA conversa ou a que o Leonardo mandou responder; as outras, leia para ele. Não cancele tarefa de outra conversa.'
+          : 'Nada esperando o Leonardo agora.'
+      };
+    }
     if (nome === 'ligar_pc') {
       const codigo = String(a.codigo || '').replace(/\D/g, '');
       const agora = Date.now();
@@ -763,7 +807,10 @@ export const PC_INSTRUCOES =
   'vídeo 30, manutenção do PC 5 e nunca o modelo mais caro) e põe peso leve no que só lê ou mexe em arquivo (mande ' +
   'peso para mudar); se parar só pelo limite, continua sozinha uma vez. Junte pedidos pequenos do mesmo PC numa tarefa ' +
   'só. Se o login pedido fica em outro PC, a tarefa volta com erro: pergunte a ele e, se confirmar, mande pc_confirmado. ' +
-  'Pergunta parada: aviso no celular em 15 min e 2 h; com 24 h ela é encerrada (o feito fica). estado_pc traz o link do painel. ' +
+  'AVISOS: chega aviso no celular na hora em que a tarefa acaba, dá erro, para com pergunta ou fica sem passo novo (12 min; ' +
+  'vídeo/editor 25 min); pergunta parada lembra de novo em 15 min e 2 h; com 24 h ela é encerrada (o feito fica). ' +
+  'perguntas_pc = lista única de tudo que espera o Leonardo (todos os PCs e conversas); toda resposta traz esperando_voce ' +
+  'quando há algo. estado_pc traz o link do painel. ' +
   'EDITOR TOLEDO: mudança no editor = tarefa (onde = "editor") só no ramo previa de %USERPROFILE%\\Editor Toledo\\repo ' +
   '(VERSAO, NOVIDADES.md, testes, push previa); com 100% dos testes a mesma tarefa libera (push previa:principal, ' +
   'py.bat --atualizar, seguranca.py integridade criar + conferir); falhou = não libera e conta. "volta" = py.bat --voltar. ' +
@@ -780,5 +827,6 @@ export const PC_FERRAMENTAS = [
   { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, texto: { type: 'string' } }, required: ['id', 'texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'cancelar_tarefa_pc', description: 'Para a tarefa do id dado (só a que o Leonardo pediu para parar).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'listar_tarefas_pc', description: 'Últimas tarefas dos PCs (ou de um), com estado.', inputSchema: { type: 'object', properties: { quantas: { type: 'number' }, pc: campoPc }, additionalProperties: true }, annotations: { readOnlyHint: true } },
+  { name: 'perguntas_pc', description: 'Lista única do que espera o Leonardo em todos os PCs: perguntas paradas (com o texto) e tarefas sem passo novo.', inputSchema: sem, annotations: { readOnlyHint: true } },
   { name: 'gasto_pc', description: 'Quanto as tarefas dos PCs gastaram: por dia, por PC, por tipo e as mais caras.', inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'padrão 7, máx. 31' } }, additionalProperties: true }, annotations: { readOnlyHint: true } }
 ];

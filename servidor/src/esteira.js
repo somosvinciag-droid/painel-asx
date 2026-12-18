@@ -87,15 +87,21 @@ export function conferirMapa(texto, pc, pcs) {
 export function diaBR(ms = Date.now()) { return new Date(ms - 3 * 3600e3).toISOString().slice(0, 10); }
 export function horaBRnum(ms = Date.now()) { return new Date(ms - 3 * 3600e3).getUTCHours(); }
 
-function curto(x, n = 50) { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; }
-function idade(ms) {
+export function curto(x, n = 50) { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; }
+export function idade(ms) {
   const m = Math.round(ms / 60000);
   return m < 60 ? m + ' min' : m < 48 * 60 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' dias';
 }
 
-export const VIGIA = { PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22 };
+// 18/12: TRAVOU_MS = tarefa rodando sem nenhum passo novo há tanto tempo (vídeo/editor tem folga maior) → aviso na hora.
+export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_VIDEO_MS: 25 * 60e3, PERGUNTA_1_MS: 15 * 60e3, PERGUNTA_2_MS: 2 * 3600e3, ENCERRAR_MS: 24 * 3600e3, OFFLINE_MS: 150e3, GASTO_X: 1.5, GASTO_MIN_USD: 5, RESUMO_HORA: 22 };
 
 // Roda a cada 1 min (15/12: antes 10 min; PC caído avisa em ~3 min). P = ParteDoPC. Devolve o que fez (para os testes e o registro).
+// Quanto tempo sem passo novo conta como "travada" (vídeo, editor e manutenção rodam comandos longos calados).
+export function limiteTravou(t) {
+  return (t.pasta === 'editor' || t.tipo === 'video') ? VIGIA.TRAVOU_VIDEO_MS : VIGIA.TRAVOU_MS;
+}
+
 export async function vigiar(P, agora = Date.now()) {
   const s = P.s;
   const v = (await s.get('pcVigia')) || { perg: {}, offline: {} };
@@ -146,6 +152,26 @@ export async function vigiar(P, agora = Date.now()) {
       texto: lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')').join('\n') + '\nO que já foi feito continua feito.' });
   }
   if (mudouLista) await P.gravarTarefas(lista);
+
+  // 1b) 18/12: tarefa rodando sem passo novo (travada ou num comando que não acaba) → aviso na hora, uma vez por parada.
+  v.trav = v.trav || {};
+  const travadas = [];
+  const rodandoIds = new Set();
+  for (const t of lista) {
+    if (t.estado !== 'rodando' || t.aguardando) continue;
+    rodandoIds.add(t.id);
+    const ultimo = t.atualizado || t.criado || agora;
+    if (agora - ultimo < limiteTravou(t) || v.trav[t.id] === ultimo) continue;
+    v.trav[t.id] = ultimo;
+    travadas.push(t);
+  }
+  for (const id of Object.keys(v.trav)) if (!rodandoIds.has(id)) delete v.trav[id];
+  if (travadas.length) {
+    feito.travadas = travadas.map(t => t.id);
+    avisos.push({ titulo: travadas.length === 1 ? 'Tarefa sem passo novo' : travadas.length + ' tarefas sem passo novo',
+      texto: travadas.map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ', parada há ' + idade(agora - (t.atualizado || t.criado)) + ', id ' + t.id + ')').join('\n') +
+        '\nPode estar travada ou num comando longo. Se continuar assim, o tempo da tarefa acaba e ela para sozinha.' });
+  }
 
   // 2) PC que caiu com tarefa esperando por ele.
   for (const pc of pcs) {
@@ -231,7 +257,8 @@ export async function dadosPainel(P, agora = Date.now()) {
     });
   }
   const total = (gasto[hoje] && gasto[hoje].total) || { n: 0, custo: 0 };
-  return { pcs: out, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
+  const esperando = await P.esperandoVoce(lista, agora);
+  return { pcs: out, esperando, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora };
 }
 
 export function painelHtml(d) {
@@ -248,6 +275,14 @@ export function painelHtml(d) {
     <h3>Arquivos (rodam juntos)</h3>${itens(p.arquivos, 'nada rodando')}
     ${p.perguntas.length ? '<h3 class="alerta">Esperando você</h3>' + itens(p.perguntas, '') : ''}
   </section>`).join('');
+  // 18/12: lista única no topo: tudo que espera o Leonardo, de todos os PCs.
+  const e = d.esperando || { perguntas: [], travadas: [] };
+  const caixa = (e.perguntas.length || e.travadas.length) ? `
+  <section class="pc caixa">
+    <h2>Esperando você (${e.perguntas.length + e.travadas.length})</h2>
+    ${e.perguntas.length ? '<ul>' + e.perguntas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.esperando_ha) + '</span><br><span class="perg">' + esc(String(x.pergunta).slice(0, 220)) + '</span></li>').join('') + '</ul>' : ''}
+    ${e.travadas.length ? '<h3 class="alerta">Sem passo novo</h3><ul>' + e.travadas.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pc) + ' · ' + esc(x.pedido) + ' <span class="q">há ' + esc(x.sem_passo_novo_ha) + '</span></li>').join('') + '</ul>' : ''}
+  </section>` : '';
   const pct = d.media7 > 0 ? ' (' + Math.round(d.hoje.custo / d.media7 * 100) + '% da média)' : '';
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>
@@ -261,9 +296,10 @@ h2{font-size:19px;margin:0;display:flex;align-items:center;gap:8px}.sub{color:va
 h3{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mu);margin:12px 0 4px}h3.alerta{color:var(--al)}
 ul{margin:0;padding-left:0;list-style:none}li{padding:6px 0;border-top:1px solid var(--li);font-size:15px}li:first-child{border-top:0}
 .id{font-family:ui-monospace,monospace;font-size:13px;color:var(--mu)}.q{color:var(--mu);font-size:13px;white-space:nowrap}
-.vazio{margin:0;color:var(--mu);font-size:15px}.bola{width:10px;height:10px;border-radius:50%;display:inline-block}.on{background:var(--on)}.off{background:var(--off)}
+.caixa{border-color:var(--al)}.perg{color:var(--mu);font-size:14px}.vazio{margin:0;color:var(--mu);font-size:15px}.bola{width:10px;height:10px;border-radius:50%;display:inline-block}.on{background:var(--on)}.off{background:var(--off)}
 </style></head><body>
 <header><h1>PCs agora</h1><p>Hoje: ${d.hoje.tarefas} tarefas · US$ ${Number(d.hoje.custo || 0).toFixed(2)}${pct} · atualiza a cada 30 s</p></header>
+${caixa}
 ${cartoes || '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>'}
 </body></html>`;
 }

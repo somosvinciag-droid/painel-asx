@@ -343,5 +343,43 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const html2 = await P.painel();
   conf('painel escapa o texto das tarefas', !html2.includes('<img src=x') && html2.includes('&lt;img'), '');
 }
+{ // 16 (18/12) aviso na hora + lista única do que espera o Leonardo
+  const P = novo(); const avisos = [];
+  P.c.avisarCelular = async (texto, titulo) => { if (!/^Resumo/.test(titulo)) avisos.push(titulo + ': ' + texto); };
+  await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+  const a = await T(P, { texto: 'confere o frete', pc: L, tela: true, origem: 'celular' });
+  const b = await T(P, { texto: 'lista pedidos', pc: G, tela: false });
+  await poll(P, K1); await poll(P, K2);
+  await res(P, K1, a.id, 'pergunta');
+  conf('pergunta: aviso na hora', avisos.some(x => /pergunta/.test(x)), avisos);
+  await res(P, K2, b.id, 'pergunta');
+  conf('segunda pergunta: aviso diz o total esperando', /2 tarefa\(s\) esperando você no total/.test(avisos[avisos.length - 1]), avisos);
+  let r = await F(P, 'perguntas_pc', {});
+  conf('perguntas_pc: lista única dos dois PCs, com a pergunta', r.perguntas.length === 2 && r.perguntas.every(x => x.pergunta === 'ok') && new Set(r.perguntas.map(x => x.pc)).size === 2, r);
+  r = await F(P, 'estado_pc', {});
+  conf('outras ferramentas trazem esperando_voce', /2 pergunta/.test(r.esperando_voce || '') && r.esperando_voce.includes(a.id), r.esperando_voce);
+  // tarefa rodando sem passo novo
+  avisos.length = 0;
+  const c = await T(P, { texto: 'sobe as fotos no site', pc: L, tela: false });
+  await poll(P, K1); await and(P, K1, c.id);
+  let v = await P.vigiar();
+  conf('rodando com passo recente: sem aviso', !(v.travadas || []).length, v);
+  off += 13 * 60e3; await poll(P, K1); await poll(P, K2);
+  v = await P.vigiar();
+  conf('13 min sem passo novo: aviso na hora', (v.travadas || []).includes(c.id) && avisos.some(x => /sem passo novo/.test(x)), { v, avisos });
+  v = await P.vigiar();
+  conf('não repete o aviso de sem passo novo', !(v.travadas || []).length, v);
+  r = await F(P, 'perguntas_pc', {});
+  conf('perguntas_pc mostra a travada', r.travadas.some(x => x.id === c.id), r);
+  const html = await P.painel();
+  conf('painel: caixa "Esperando você" no topo', /Esperando você \(3\)/.test(html) && /Sem passo novo/.test(html), '');
+  await and(P, K1, c.id);
+  r = await F(P, 'perguntas_pc', {});
+  conf('passo novo: sai da lista de travadas', !r.travadas.length, r);
+  const e = novo(); await ligar(e, K1, 'Leonardo', L);
+  r = await F(e, 'estado_pc', {});
+  conf('nada esperando: sem campo esperando_voce', !('esperando_voce' in r), r);
+  off = 0;
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

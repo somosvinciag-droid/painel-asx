@@ -564,3 +564,8 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   (31 dias; por PC, de onde e tipo) → ferramenta `gasto_pc`. `ver_tarefa_pc` espera até 45 s; tarefa rodando volta magra
   com `previsao` (mediana das 10 últimas parecidas). `reaproveitar = true` devolve o mesmo pedido feito no mesmo PC nas
   últimas 12 h. Instruções e descrições das ferramentas encurtadas (~5,7 mil letras em vez de ~8 mil).
+- Upgrade 18/12 (4 consertos sem instalar nada nos PCs; tudo no servidor):
+  1. Aviso na hora + lista única: `/pc/resultado` já avisava feita/pergunta/erro; agora o aviso diz quantas esperam no
+     total. `vigiar()` avisa tarefa `rodando` sem passo novo (`VIGIA.TRAVOU_MS` 12 min; vídeo/editor 25 min; `pcVigia.trav`).
+     `esperandoVoce()` = perguntas + travadas de todos os PCs → ferramenta `perguntas_pc`, campo `esperando_voce` em toda
+     resposta das ferramentas do PC (`ferramenta()` embrulha `_ferramenta()`) e caixa "Esperando você" no topo do painel.
