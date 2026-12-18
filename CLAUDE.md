@@ -591,6 +591,7 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   5. Mapa de logins (reclamação 55): Google Ads saiu do mapa (rodou nos dois PCs); "anúncio/campanha" só conta como
      Meta sem a palavra Google (`falaDeMeta`); Evo só para Meta/Instagram/Google Meu Negócio; a regra "Meta da
      Mineirita/Labevic → PC do Leonardo" saiu (não se sabe o PC certo; voltar só quando o Leonardo confirmar).
+     Meta da Labevic (pc: null) pede confirmação de PC em qualquer PC até ele confirmar o login.
      Regra da Atlas/Helix NÃO mudou (mudança ligada à Atlas = perguntar a ele). Desfazer: git revert 428189c.
   6. Urgente na fila da tela (reclamação 19): `ehUrgente` = `urgente` true ou pedido para pausar/desligar campanha,
      anúncio, conjunto, gasto ou verba ("não pause" não conta). `liberarTela` começa a urgente primeiro. Se a tela está

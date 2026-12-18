@@ -258,6 +258,10 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('site da Evo no PC do Leonardo: passa', !!r.id, r);
   r = await T(P, { texto: 'posta no Instagram da Evo', pc: L, tela: true });
   conf('Instagram da Evo no PC do Leonardo: pede confirmação', r.erro && /PC Gabriela/.test(r.erro), r);
+  r = await T(P, { texto: 'confere a campanha da Labevic no Facebook', pc: G, tela: true });
+  conf('Meta da Labevic (PC incerto): pede confirmação em qualquer PC', r.erro && /ainda não sabe/.test(r.erro), r);
+  r = await T(P, { texto: 'confere a campanha da Labevic no Facebook', pc: G, tela: true, pc_confirmado: true });
+  conf('Labevic com pc_confirmado: manda', !!r.id, r);
 }
 { // 13 vigia
   const P = novo(); const avisos = [];

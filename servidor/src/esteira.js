@@ -77,6 +77,8 @@ export const MAPA_LOGINS = [
   { assunto: 'Meta do Contemporâneo', pc: 'gabriela', se: t => /(contemporaneo|salgadinho)/.test(t) && falaDeMeta(t) },
   { assunto: 'Shopee e TikTok Seller', pc: 'leonardo', se: t => /shopee|tiktok (seller|shop)|seller center/.test(t) },
   { assunto: 'anúncios da Atlas/Helix', pc: 'leonardo', se: t => /\b(atlas|helix)\b/.test(t) && /(meta|facebook|business|gerenciador|anunci|campanha|discord)/.test(t) },
+  // 18/12: login do Meta da Labevic não confirmado → sempre pergunta o PC (pc: null).
+  { assunto: 'Meta da Labevic', pc: null, se: t => /labevic/.test(t) && falaDeMeta(t) },
   { assunto: 'Cloudflare, Clarity e Canva', pc: 'leonardo', se: t => /cloudflare|clarity|\bcanva\b/.test(t) }
 ];
 
@@ -86,7 +88,9 @@ export function conferirMapa(texto, pc, pcs) {
   const achados = MAPA_LOGINS.filter(r => r.se(t));
   if (!achados.length) return null;
   const meu = semAcento(pc.apelido || pc.nome);
-  if (achados.some(r => meu.includes(r.pc))) return null;     // pelo menos um login é deste PC: passa
+  if (achados.some(r => r.pc && meu.includes(r.pc))) return null;     // pelo menos um login é deste PC: passa
+  const incerto = achados.find(r => !r.pc);
+  if (incerto) return { assunto: incerto.assunto, pc_certo: null };
   const r = achados[0];
   const certo = pcs.find(p => semAcento(p.apelido || p.nome).includes(r.pc));
   if (!certo) return null;

@@ -803,6 +803,7 @@ export class ParteDoPC {
       // Ficha conferida antes de sair: login de tela que fica em OUTRO PC volta para a conversa confirmar com ele.
       if (this.usaTela(t) && a.pc_confirmado !== true && a.pc_confirmado !== 'true') {
         const fora = conferirMapa(texto, pc, await this.pcs());
+        if (fora && !fora.pc_certo) return { erro: 'Não mandei: o mapa de logins ainda não sabe em qual PC fica o login de ' + fora.assunto + '. Pergunte ao Leonardo em qual PC rodar. Se ele confirmar este PC, mande de novo com pc_confirmado = true.' };
         if (fora) return { erro: 'Não mandei: pelo mapa de logins, ' + fora.assunto + ' fica no "' + fora.pc_certo + '", não no "' + this.rotulo(pc) + '". Pergunte ao Leonardo em qual PC rodar. Se ele confirmar este PC, mande de novo com pc_confirmado = true. Não troque de PC sozinho.' };
       }
       // Esteira: tipo da tarefa → limite de tempo e peso (sem IA, por palavras do pedido).
