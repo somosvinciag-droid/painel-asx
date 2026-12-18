@@ -288,7 +288,11 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // 25T (fila sem vaga invisível): PC sem vaga (o agente diz livres = 0) com tarefa entregue esperando vaga há mais de
   // 15 min → UM aviso por PC (no máximo 1 a cada 60 min), as que ocupam vaga sem passo novo são empurradas com metade
   // do limite, e na entrega as continuações e urgentes vão na frente. Nunca muda tarefa de PC. Desligar: PC_CHEIO = false.
-  PC_CHEIO: true, PC_CHEIO_MS: 15 * 60e3, PC_CHEIO_REPETE_MS: 60 * 60e3 };
+  PC_CHEIO: true, PC_CHEIO_MS: 15 * 60e3, PC_CHEIO_REPETE_MS: 60 * 60e3,
+  // Revisor V (V3): de madrugada (fora de PERG_MANHA às PERG_NOITE) "PC voltou" e "Vez na tela" não saem (de manhã
+  // perdem valor) e "Gasto dos PCs alto" fica guardado e sai às 7 h. Parou de responder, terminou, erro e travou saem
+  // a qualquer hora. MADRUGADA_QUIETA = false volta ao de antes.
+  MADRUGADA_QUIETA: true };
 
 // 25T: entregue ao PC e ainda não começou (esperando vaga no agente). Fila da tela (aguardando) não entra.
 export function esperandoVaga(t) { return t.estado === 'fila' && !!t.entregue && !t.comecou && !t.aguardando; }
@@ -335,8 +339,14 @@ export function textoVoltar(oque) {
 // Quanto tempo sem passo novo conta como "travada" (vídeo, editor e manutenção rodam comandos longos calados).
 // 18/12 (reclamações 7 e 9, "tá parado tem minutos"): tarefa de tela, leitura ou arquivo avisa em 8 min;
 // manutenção (comandos longos calados) segue em 12; vídeo e editor em 25.
+// Revisor V (V2): render de vídeo feito fora do editor (texto fala de vídeo/render/ffmpeg/mp4, ou limite de vídeo)
+// também conta como vídeo: limite de 25 min e nunca é empurrado (o empurrão cortava o render no meio).
+const VIDEO_TEXTO = /\bvideos?\b|\brender|\bffmpeg\b|\bexport\w* (o |os |um |uns )?videos?\b|\.?\bmp4\b/;
+export function ehVideo(t) {
+  return t.pasta === 'editor' || t.tipo === 'video' || (t.limite_min || 0) >= LIMITES_MIN.video || VIDEO_TEXTO.test(semAcento(t.texto));
+}
 export function limiteTravou(t) {
-  if (t.pasta === 'editor' || t.tipo === 'video') return VIGIA.TRAVOU_VIDEO_MS;
+  if (ehVideo(t)) return VIGIA.TRAVOU_VIDEO_MS;
   return t.tipo === 'manutencao' ? VIGIA.TRAVOU_MS : VIGIA.TRAVOU_TELA_MS;
 }
 
@@ -393,6 +403,7 @@ export async function vigiar(P, agora = Date.now()) {
   const hAgora = horaBRnum(agora);
   const acordado = hAgora >= VIGIA.PERG_MANHA && hAgora < VIGIA.PERG_NOITE;
   const novo = VIGIA.PERG_ACORDADO !== false;
+  const quieto = VIGIA.MADRUGADA_QUIETA !== false && !acordado;   // V3: só o que não é urgente fica quieto
   // Aviso da manhã: uma vez por dia, na primeira volta das 7 h (fora disso não sai, nem no dia em que liga).
   const fazManha = novo && hAgora === VIGIA.PERG_MANHA && v.manhaDia !== diaBR(agora);
   if (fazManha) v.manhaDia = diaBR(agora);
@@ -551,7 +562,7 @@ export async function vigiar(P, agora = Date.now()) {
       mudouVez = true;
       feito.vez = (feito.vez || []).concat({ cedeu: dono.id, para: outra.id });
       if (P.anotarProblema) await P.anotarProblema('cedeu_vez', dono);
-      avisos.push({ titulo: 'Vez na tela', opcoes: { tarefa: dono.id }, texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
+      if (!quieto) avisos.push({ titulo: 'Vez na tela', opcoes: { tarefa: dono.id }, texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
     }
     if (mudouVez) await P.gravarTarefas(lista);
   }
@@ -579,7 +590,7 @@ export async function vigiar(P, agora = Date.now()) {
     if (agora - visto < VIGIA.OFFLINE_MS) {
       if (v.offline[pc.id]) {        // 15/12: avisa também quando o PC volta
         feito.voltou = (feito.voltou || []).concat(pc.id);
-        avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', opcoes: { pc: pc.id }, texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
+        if (!quieto) avisos.push({ titulo: (pc.apelido || pc.nome) + ' voltou', opcoes: { pc: pc.id }, texto: 'O agente voltou a responder' + (abertas ? ' e vai pegar as ' + abertas + ' tarefa(s) da fila.' : '.') });
       }
       delete v.offline[pc.id]; continue;
     }
@@ -603,10 +614,17 @@ export async function vigiar(P, agora = Date.now()) {
       v.gastoDia = hoje; v.gastoNivel = nivel;
       const caras = lista.filter(t => t.gasto && diaBR(t.criado) === hoje).sort((a, b) => b.gasto.custo_usd - a.gasto.custo_usd).slice(0, 3);
       feito.gasto = { hoje: custoHoje, media: Math.round(media * 100) / 100, nivel };
-      avisos.push({ titulo: 'Gasto dos PCs alto hoje',
+      const aviso = { titulo: 'Gasto dos PCs alto hoje',
         texto: 'Hoje: US$ ' + custoHoje.toFixed(2) + ' (' + Math.round(custoHoje / media * 100) + '% da média de US$ ' + media.toFixed(2) + ' por dia).' +
-          (caras.length ? '\nMais caras:\n' + caras.map(t => '• ' + curto(t.texto, 45) + ' — US$ ' + t.gasto.custo_usd.toFixed(2)).join('\n') : '') });
+          (caras.length ? '\nMais caras:\n' + caras.map(t => '• ' + curto(t.texto, 45) + ' — US$ ' + t.gasto.custo_usd.toFixed(2)).join('\n') : '') };
+      if (quieto) { v.gastoGuardado = { dia: hoje, ...aviso }; feito.gastoGuardado = true; }   // V3: sai às 7 h
+      else { delete v.gastoGuardado; avisos.push(aviso); }
     }
+  }
+  if (v.gastoGuardado && !quieto) {   // V3: o gasto alto que caiu de madrugada sai na primeira volta acordado
+    const g = v.gastoGuardado; delete v.gastoGuardado;
+    const ontem = g.dia !== hoje;
+    avisos.push({ titulo: ontem ? 'Gasto dos PCs alto ontem' : g.titulo, texto: (ontem ? g.texto.replace(/^Hoje:/, 'Ontem:') : g.texto) + '\n(Guardado da madrugada.)' });
   }
 
   // 4) Resumo da noite (uma vez por dia, depois das 22 h).

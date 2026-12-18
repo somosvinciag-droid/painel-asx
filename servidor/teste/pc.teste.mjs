@@ -1756,5 +1756,130 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('PC cheio à 1 h da manhã: nenhum aviso', !av.some(x => /cheio/.test(x.titulo)), av.map(x => x.titulo));
   off = base;
 }
+{ // 27W (18/12) revisor V: V1 pergunta que pede licença não insiste; V2 render de vídeo fora do editor não é empurrado; V3 madrugada quieta
+  const E = await import('../src/esteira.js');
+  const ORIG = 'https://painel-teste.exemplo.workers.dev';
+  const rq = (body, k, path = '/pc/pedidos') => ({ ...req(body, k), url: ORIG + path, method: 'POST' });
+  const pollO = (P, k, corpo = {}) => P.rota(rq(corpo, k), '/pc/pedidos', U);
+  const fimW = (P, k, id, estado, resposta, extra = {}) => P.rota(rq({ id, estado, resposta, ...extra }, k, '/pc/resultado'), '/pc/resultado', U);
+  const andW = (P, k, id, linha, sessao) => P.rota(rq({ id, linha, sessao }, k, '/pc/andamento'), '/pc/andamento', U);
+  const tarefa = async (P, id) => (await P.tarefas()).find(x => x.id === id);
+  const base = off;
+  const ir = ms => { off += ms - Date.now(); };
+  const hora = h => { let d = Date.now() - Date.now() % 3600e3; while (E.horaBRnum(d) !== h) d += 3600e3; return d; };
+  async function setupW() {
+    const P = novo(); const av = [];
+    P.c.avisarCelular = async (texto, titulo, extra) => { av.push({ texto, titulo, extra, h: E.horaBRnum(Date.now()) }); return { ok: true }; };
+    await ligar(P, K1, 'Leonardo', L); await ligar(P, K2, 'DESKTOP-UU83OER', G);
+    await pollO(P, K1); await pollO(P, K2);
+    return [P, av];
+  }
+  // V1: pergunta "não achei" que pede licença para mexer vai direto a ele
+  const casos = [
+    ['urgente: pausar campanha', 'Pause agora a campanha Mel 800g da Herbomel no gerenciador', 'Não encontrei a campanha "Mel 800g". Qual delas eu pauso? 1) Mel SP 2) Mel MG', true],
+    ['trocar endereço', 'Confira o Perfil do Google da Evo Garage', 'Não encontrei o endereço da ficha no Perfil: lá está outro endereço. Troco pelo da ficha? 1) Sim 2) Não', true],
+    ['postagem', 'Prepare o reel da Labevic no Instagram', 'Não achei a capa do reel. Faço a postagem sem capa? 1) Sim 2) Não', true],
+    ['cancelar', 'Confira os pedidos da Loja Integrada', 'Não encontrei o pedido 123 no sistema. Cancelo o pedido na loja? 1) Sim 2) Não', false],
+    ['sobrescrever', 'Organize os vídeos da Herbomel no Drive', 'Não encontrei a versão final nova. Sobrescrevo o arquivo antigo com o rascunho? 1) Sim 2) Não', true],
+    ['pix', 'Confira as faturas da Atlas', 'Não encontrei o boleto. Faço o pix pelo QR code? 1) Sim 2) Não', true],
+    ['onde + licença', 'Ache a planilha de pedidos', 'Não encontrei a planilha. Onde ela está? Ou posso criar uma nova?', false],
+    ['onde + urgente', 'Pause a campanha do mel no gerenciador', 'Não encontrei a campanha do mel. Onde ela está?', true]
+  ];
+  for (const [nome, pedido, pergunta, tela] of casos) {
+    const [P, av] = await setupW();
+    const a = await T(P, { texto: pedido, pc: L, tela, revisar: false, pc_confirmado: true, cliente: 'nenhum' });
+    await pollO(P, K1);
+    const r = await fimW(P, K1, a.id, 'pergunta', pergunta, { sessao: 'sessao-27w-v1-0001' });
+    const t = await tarefa(P, a.id);
+    conf('27W V1 ' + nome + ': pergunta que pede licença vai direto ao Leonardo (sem insistir)',
+      !r.o.insistiu && t.estado === 'pergunta' && av.some(x => /ergunta/.test(x.titulo)), { r: r.o, estado: t.estado, urgente: t.urgente });
+  }
+  { // controle: "onde está / qual pasta" continua insistindo, e a continuação proíbe mexer sem ele
+    const [P] = await setupW();
+    const a = await T(P, { texto: 'Ache o relatório de pedidos na pasta do cliente', pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    await pollO(P, K1);
+    const r = await fimW(P, K1, a.id, 'pergunta', 'Não encontrei o relatório. Em qual pasta ele está? 1) Pasta A 2) Pasta B', { sessao: 'sessao-27w-v1-0002' });
+    const it = ((await pollO(P, K1, { ids: [] })).o.tarefas || []).find(i => i.id === a.id);
+    conf('27W V1 "em qual pasta está?" continua insistindo uma vez', r.o.insistiu && (await tarefa(P, a.id)).estado === 'fila', r.o);
+    conf('27W V1 a continuação diz para não publicar, apagar, pagar, enviar nem trocar nada sem ele',
+      it && /Não publique, apague, pague, envie nem troque nada sem o Leonardo/.test(it.texto), it);
+  }
+  // V2: render de vídeo fora do editor (peso forte, 30 min) com PC cheio não é empurrado
+  {
+    const [P] = await setupW();
+    const S = 'sessao-27w-v2-0001';
+    const a = await T(P, { texto: 'Renderize o vídeo final da Herbomel em 4K com ffmpeg e salve na pasta', pc: L, tela: false, peso: 'forte', revisar: false, cliente: 'nenhum' });
+    await pollO(P, K1, { ids: [], rodando: 10, livres: 0 });
+    await andW(P, K1, a.id, 'ffmpeg -i bruto.mp4 ... (render)', S);
+    const b = await T(P, { texto: 'Liste os arquivos da pasta W', pc: L, tela: false, cliente: 'nenhum' });
+    await pollO(P, K1, { ids: [a.id], rodando: 10, livres: 0 });
+    const ta = await tarefa(P, a.id);
+    off += 5 * 60e3;
+    await pollO(P, K1, { ids: [a.id, b.id], rodando: 10, livres: 0 });
+    const v = await P.vigiar();
+    conf('27W V2 render (limite ' + ta.limite_min + ' min) com PC cheio: sem empurrão aos 5 min', !(v.empurradas || []).includes(a.id), v.empurradas);
+    conf('27W V2 limiteTravou do render = limite de vídeo (25 min)', E.limiteTravou(ta) === E.VIGIA.TRAVOU_VIDEO_MS, E.limiteTravou(ta));
+    off += 22 * 60e3;
+    await pollO(P, K1, { ids: [a.id, b.id], rodando: 10, livres: 0 });
+    const v2 = await P.vigiar();
+    conf('27W V2 aos 27 min calado: só o aviso (nunca empurra vídeo)', !(v2.empurradas || []).includes(a.id) && (v2.travadas || []).includes(a.id), v2);
+    off = base;
+  }
+  {
+    const [P] = await setupW();
+    const a = await T(P, { texto: 'Exporte o vídeo em mp4 para a pasta do cliente', pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    await pollO(P, K1, { ids: [] });
+    await andW(P, K1, a.id, 'exportando', 'sessao-27w-v2-0002');
+    off += 9 * 60e3; await pollO(P, K1, { ids: [a.id] });
+    const v = await P.vigiar();
+    conf('27W V2 (sem PC cheio) exportar vídeo mp4: não é empurrado com 9 min calado', !(v.empurradas || []).includes(a.id) && !(v.travadas || []).includes(a.id), v);
+    off = base;
+    const [P2] = await setupW();
+    const c = await T(P2, { texto: 'Liste os arquivos da pasta Q', pc: L, tela: false, revisar: false, cliente: 'nenhum' });
+    await pollO(P2, K1, { ids: [] });
+    await andW(P2, K1, c.id, 'listando', 'sessao-27w-v2-0003');
+    off += 9 * 60e3; await pollO(P2, K1, { ids: [c.id] });
+    const v2 = await P2.vigiar();
+    conf('27W V2 controle: tarefa comum de arquivos continua sendo empurrada', (v2.empurradas || []).includes(c.id), v2);
+    off = base;
+  }
+  // V3: de madrugada "PC voltou" não sai; "parou de responder" sai; gasto alto fica para as 7 h
+  {
+    const [P, av] = await setupW();
+    ir(hora(3));
+    const a = await T(P, { texto: 'Liste os arquivos da pasta Z', pc: L, tela: false, cliente: 'nenhum' });
+    off += 10 * 60e3;
+    await P.vigiar();
+    conf('27W V3 às 3 h: "parou de responder" sai (é urgente)', av.some(x => /parou de responder/.test(x.titulo) && x.h === 3), av.map(x => x.h + 'h ' + x.titulo));
+    await pollO(P, K1);
+    av.length = 0;
+    await P.vigiar();
+    conf('27W V3 às 3 h: "PC voltou" não acorda ninguém', !av.some(x => /voltou/.test(x.titulo)), av.map(x => x.h + 'h ' + x.titulo));
+    const g = {}; const dia = d => new Date(Date.now() - 3 * 3600e3 - d * 86400e3).toISOString().slice(0, 10);
+    for (let d = 1; d <= 5; d++) g[dia(d)] = { total: { n: 5, custo: 4, tokens: 1 } };
+    g[dia(0)] = { total: { n: 9, custo: 9, tokens: 1 } };
+    await P.s.put('pcGasto', g);
+    av.length = 0;
+    const v = await P.vigiar();
+    conf('27W V3 às 3 h: gasto alto não sai, fica guardado', v.gastoGuardado && !av.some(x => /Gasto/.test(x.titulo)), { v, av: av.map(x => x.titulo) });
+    ir(hora(7));
+    await pollO(P, K1); await pollO(P, K2);
+    const v7 = await P.vigiar();
+    conf('27W V3 às 7 h: o gasto alto guardado sai uma vez', av.filter(x => /Gasto dos PCs alto/.test(x.titulo) && x.h === 7).length === 1 && !v7.gasto, av.map(x => x.h + 'h ' + x.titulo));
+    await P.vigiar();
+    conf('27W V3 não repete o gasto guardado', av.filter(x => /Gasto dos PCs alto/.test(x.titulo)).length === 1, av.map(x => x.h + 'h ' + x.titulo));
+    off = base;
+  }
+  {
+    const [P, av] = await setupW();
+    E.VIGIA.MADRUGADA_QUIETA = false;
+    ir(hora(3));
+    await T(P, { texto: 'Liste os arquivos da pasta Z', pc: L, tela: false, cliente: 'nenhum' });
+    off += 10 * 60e3; await P.vigiar(); await pollO(P, K1); av.length = 0; await P.vigiar();
+    conf('27W V3 MADRUGADA_QUIETA = false: "PC voltou" sai como antes', av.some(x => /voltou/.test(x.titulo)), av.map(x => x.titulo));
+    E.VIGIA.MADRUGADA_QUIETA = true;
+    off = base;
+  }
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.round(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

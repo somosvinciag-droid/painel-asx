@@ -56,7 +56,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { classificar, conferirMapa, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
+import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas } from './esteira.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -77,7 +77,12 @@ const TEXTO_INSISTIR = 'Antes de dizer que não dá: tente mais 2 caminhos DIFER
   'termos: isso é do Leonardo. Se ainda assim não der, termine listando os 3 caminhos que tentou e o que precisa do Leonardo. Seja direto.';
 // Revisor R (R9): "não achei, onde está?" vinha como pergunta direto para ele. Agora procura sozinho antes (1 vez).
 const TEXTO_INSISTIR_PERGUNTA = 'Antes de perguntar ao Leonardo, procure sozinho: ficha do cliente, pastas do cliente, histórico de tarefas e os 3 ' +
-  'caminhos diferentes. Só pergunte se os 3 falharem, dizendo o que tentou.';
+  'caminhos diferentes. Só pergunte se os 3 falharem, dizendo o que tentou. Não publique, apague, pague, envie nem troque nada sem o Leonardo.';
+// Revisor V (V1): em pergunta, insistir SÓ quando é "onde está / qual pasta / qual arquivo / qual link / em que lugar";
+// nunca em pergunta que pede licença para mexer, com opções Sim/Não, nem em tarefa urgente.
+const PERG_ONDE = /\bonde (esta|estao|fica|ficam|ele|ela|eles|elas|encontro|acho|salv|guard)|\b(qual|quais|em qual|em que|que) (a |o )?(pasta|pastas|arquivo|arquivos|link|links|lugar|caminho|diretorio)\b|\bem que lugar\b/;
+const PERG_LICENCA = /\bposso\b|quer que eu|\bdevo\b|\btroc|substitu|sobrescrev|cancel|\bpaus|desativ|\bativ|\bpix\b|\bpost|\bsub[io]|lixeira|exclu|apag|\benvi|\bmand/;
+const PERG_SIM_NAO = /\d\s*[).:-]\s*sim\b|\bsim\s*(\/|ou)\s*nao\b/;
 // Pergunta que é escolha dele (aprovar, gosto, qual prefere) não insiste, mesmo com "não achei".
 const ESCOLHA_DELE = /aprov|autoriz|\bprefer|\bgost|escolh|\bdecid|qual (voce|o leonardo) quer|\bpermiss|\blibera/;
 // 18/12: erro passageiro (rede, timeout, 429, 5xx, sobrecarga) → o servidor tenta de novo UMA vez sozinho, sem avisar.
@@ -358,7 +363,7 @@ export class ParteDoPC {
   // ceder, sem_empurrao e VIGIA.EMPURRAO = false ficam de fora (só o aviso, como antes).
   podeEmpurrar(t) {
     return VIGIA.EMPURRAO !== false && !t.sem_empurrao && !!t.sessao && !t.empurrou && t.estado === 'rodando' && !t.aguardando &&
-      t.pasta !== 'editor' && t.tipo !== 'video' && !t.rev && !t.ceder && !t.pausada && !t.cancelou;
+      !ehVideo(t) && !t.rev && !t.ceder && !t.pausada && !t.cancelou;
   }
 
   // Só marca (o vigiar grava a lista e manda o "cancelar" ao PC).
@@ -839,6 +844,7 @@ export class ParteDoPC {
       const r = semAcento(t.resposta);
       if (temDinheiro(t.texto + '\n' + (t.resposta || '')) || TOQUE_PERIGO.test(semAcento(t.texto)) || TOQUE_PERIGO.test(r)) return false;
       if (ESCOLHA_DELE.test(r) || pareceEsperando(t.resposta)) return false;
+      if (t.urgente || !PERG_ONDE.test(r) || PERG_LICENCA.test(r) || PERG_SIM_NAO.test(r)) return false;
     }
     // Revisor 24P (bug 3): "não foi possível ainda: aguardando análise" é espera de fora → a volta sozinha cuida
     // (insistir aqui podia subir o anúncio de novo, duplicado).
