@@ -106,7 +106,12 @@ const TEXTO_CONFERIR = 'Antes de concluir, confira de outros 2 jeitos (outra bus
 // 31AP (18/12, "confirme pra mim com print"): tarefa de tela que mexeu em algo e voltou feita sem citar print/captura
 // nem .png/.jpg → UMA continuação leve pedindo o print (sem mudar nada). Desligar: PRINT_PROVA.ligado = false;
 // sem_print = true na tarefa também.
-export const PRINT_PROVA = { ligado: true, LIMITE_MIN: 8 };
+export const PRINT_PROVA = { ligado: true, LIMITE_MIN: 8, ABA: true };
+// 19/12 (modo abas): tarefa que roda numa aba não pode tirar print da tela (o conector 1.13.0 recusa as ferramentas de
+// tela): o pedido de print vira foto da PRÓPRIA aba pelo Playwriter. Desligar: PRINT_PROVA.ABA = false (texto antigo).
+const TEXTO_PRINT_ABA = 'Tire uma foto só da SUA aba pelo Playwriter (state.page.screenshot, sem mouse e sem print da tela) que mostra o ' +
+  'resultado, sem mudar nada, e diga onde salvou. Não publique, pague, apague, envie nem troque nada. Seja direto.';
+export function textoPrint(t) { return PRINT_PROVA.ABA !== false && t && t.aba ? TEXTO_PRINT_ABA : TEXTO_PRINT; }
 const TEXTO_PRINT = 'Tire um print da tela que mostra o resultado (sem mudar nada) e diga onde salvou. Não publique, pague, apague, envie nem troque nada. Seja direto.';
 const TEM_PRINT = /\bprints?\b|\bprintei\b|captura|screenshot|\.(png|jpe?g)\b/;
 const MEXEU = /\b(mudei|alterei|configurei|criei|subi|publiquei|pausei|ativei|desativei|editei|salvei|troquei|cadastrei|agendei|preenchi|apaguei|exclui|instalei|atualizei|ajustei|renomeei|removi|adicionei)\b/;
@@ -200,7 +205,7 @@ const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
-  'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
+  'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
   'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado'];
 // [mínimo, máximo, aceita fração]
@@ -1418,7 +1423,7 @@ export class ParteDoPC {
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Mexeu na tela e não mandou print: pedi o print do resultado (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
-      await this.entregar(pc.id, { ...this.itemContinuar(t, TEXTO_PRINT, PRINT_PROVA.LIMITE_MIN), peso: 'leve' });
+      await this.entregar(pc.id, { ...this.itemContinuar(t, textoPrint(t), PRINT_PROVA.LIMITE_MIN), peso: 'leve' });
       return json({ ok: true, pedindo_print: true });
     }
     // 18/12: entregou "aguardando" algo de fora (e ainda há volta): a revisão fica para a entrega final.

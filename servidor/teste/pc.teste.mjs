@@ -5448,5 +5448,14 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33CA PC_INSTRUCOES não cresceu', M.PC_INSTRUCOES.length === 2554, M.PC_INSTRUCOES.length);
   off = base0;
 }
+{ const M = await import('../src/pc.js'); // 33CB (19/12, modo abas): o pedido de print de tarefa em aba é foto da própria aba pelo Playwriter, não print da tela
+  const naAba = M.textoPrint({ aba: 'Herbomel · x' }), naTela = M.textoPrint({});
+  conf('33CB tarefa em aba: print vira foto da própria aba (Playwriter), sem print da tela', /SUA aba/.test(naAba) && /Playwriter/.test(naAba) && /sem print da tela/.test(naAba));
+  conf('33CB tarefa de tela: texto antigo', /^Tire um print da tela/.test(naTela));
+  M.PRINT_PROVA.ABA = false;
+  conf('33CB PRINT_PROVA.ABA = false volta ao texto antigo', /^Tire um print da tela/.test(M.textoPrint({ aba: 'x' })));
+  M.PRINT_PROVA.ABA = true;
+  conf('33CB interruptor na lista branca', M.INTERR_SIM.includes('PRINT_PROVA.ABA'));
+}
 console.log(`\nServidor do conector do PC: ${ok} de ${total} certos (${Math.floor(100 * ok / total)}%)`);
 process.exit(ok === total ? 0 : 1);

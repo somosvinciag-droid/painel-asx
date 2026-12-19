@@ -32,6 +32,7 @@ Essas só mudam no código, com revisão e publicação.
 | # | O que faz (1 linha) | Commit | Desliga com | Sem publicar? |
 |---|---|---|---|---|
 | 41 | A volta que cobra o print não apaga a entrega de verdade | aef2fdd | `PRINT_PROVA.ligado` | Sim |
+| 33CB | Tarefa em aba: o pedido de print é foto da própria aba pelo Playwriter | 19/12 | `PRINT_PROVA.ABA` | Sim |
 | 42 | Conta quando o PC espera alguém largar o mouse e põe no "o que melhorar" | 88cb62d | `ESPERA_USO.ligado` | Sim |
 | 43 | No máximo 2 avisos com botão "Mandar p/ outro PC" por PC por hora | 356c44f | `OUTRO_PC.MAX_POR_PC` = 0 | Sim (número) |
 | 44 | No máximo 3 voltas sozinhas por tarefa, depois entrega como está | 3b64757 | `AUTO.ligado` (`AUTO.MAX`, `AUTO.RESERVA`) | Sim |
