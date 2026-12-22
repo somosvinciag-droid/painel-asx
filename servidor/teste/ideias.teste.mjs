@@ -58,11 +58,14 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   conf('risco: ' + peds.length + ' pedidos com ação de risco, nenhum responde sozinho', pp.length === 0, pp);
   const pr = peds.filter(p => I.podeRepetir({ texto: p }));
   conf('risco: nesses ' + peds.length + ' a 111 também não continua sozinha', pr.length === 0, pr);
-  conf('risco: pedido inocente e pergunta "Continuo?" passam', q('Continuo de onde parei? 1) Sim 2) Não') && q('Conto as linhas vazias também?\n1) Contar tudo\n2) Só as escritas', 'SÓ LEITURA. Leia o gasto das campanhas e não mude nada.'));
+  conf('risco: "Continuo?" fica com as regras antigas; leitura com pergunta simples passa', !q('Continuo de onde parei? 1) Sim 2) Não') && q('Conto as linhas vazias também?\n1) Contar tudo\n2) Só as escritas', 'SÓ LEITURA. Leia o gasto das campanhas e não mude nada.'));
   conf('risco: o que ele pede depois na mesma tarefa também conta', !I.semRisco({ texto: 'Organize as fotos', pedidos: ['Agora publique as 3 e pague o impulsionamento de R$ 50'], resposta: 'Continuo? 1) Sim 2) Não' }));
   const formas = 'publico publique publicando posto poste envio envie mando mande apago apague excluo exclua pago pague pauso pause ativo ative ligo ligue subo suba troco troque mudo mude cancelo cancele aceito aceite assino assine instalo instale respondo responda compro compre removo remova agendo agende encaminho encaminhe transfiro transfira aumento aumente reduzo reduza aprovo aprove confirmo confirme libero libere compartilho compartilhe substituo substitua encerro encerre atualizo atualize edito edite tiro tire coloco coloque movo mova limpo limpe vendo venda aviso avise ajusto ajuste finalizo finalize autorizo autorize renovo renove conecto conecte digito digite clico clique cobro cobre disparo dispare notifico notifique renomeio renomeie registro registre negocio negocie deposito deposite aplico aplique lanço lance programo programe'.split(' ');
   const pf = formas.filter(f => q('Em qual ordem eu ' + f + ' os arquivos? 1) data 2) nome') || q('Continuo? 1) Sim 2) Não', f + ' os arquivos da pasta') || I.podeRepetir({ texto: f + ' os arquivos da pasta' }));
   conf('risco: ' + formas.length + ' formas de verbo perigoso, nenhuma passa (pergunta, pedido e 111)', pf.length === 0, pf);
+  const fr = await import('./risco.frases.mjs'), Qi = 'Em qual pasta eu salvo as fotos do cardápio?\n1) Fotos novas\n2) Fotos antigas';
+  const ft = fr.PEDIDOS.filter(x => I.podeRepetir({ texto: x }) || I.semRisco({ texto: x, resposta: Qi })), fq = fr.PERGUNTAS.filter(r => I.semRisco({ texto: 'Organize as fotos do cardápio na pasta certa', resposta: r }));
+  conf('risco: ' + fr.PEDIDOS.length + ' pedidos e ' + fr.PERGUNTAS.length + ' perguntas da 2ª tentativa de furar: no máximo 1 passa', ft.length + fq.length <= 1, { ft, fq });
   conf('risco: urgente e pergunta do conferente não passam', !I.semRisco({ texto: 'x', resposta: Q_PASTA, urgente: true }) && !I.semRisco({ texto: 'x', resposta: Q_PASTA, conferente: true }));
 }
 { // ---- 18 palpite
@@ -134,7 +137,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
 }
 { // ---- 111 passo
   const P = await setup();
-  const a = await manda(P, { texto: 'Leia a lista de produtos da loja de teste e salve em planilha', tela: false });
+  const a = await manda(P, { texto: 'SÓ LEITURA. Leia a lista de produtos da loja de teste e salve em planilha', tela: false });
   for (const l of ['Abri a loja de teste', 'Li a página 1', 'Li a página 2', 'Cliquei em exportar']) await and(P, K1, a.id, l);
   const n = P.av.length; let r = await res(P, K1, a.id, 'erro', 'A planilha não abriu: formato estranho.');
   let it = (await poll(P, K1, { ids: [] })).o.tarefas.find(x => x.id === a.id);
@@ -142,16 +145,18 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   conf('111 erro: volta ao passo bom na mesma sessão, calada', r.passo && it && it.tipo === 'continuar' && /NÃO recomece do zero/.test(it.texto) && /Cliquei em exportar/.test(it.texto) && /Li a página 2/.test(it.texto) && /OUTRO caminho/.test(it.texto) && P.av.length === n, { r, it });
   r = await res(P, K1, a.id, 'erro', 'A planilha não abriu: formato estranho.');
   conf('111 só uma vez: o 2º erro avisa', (await tar(P, a.id)).estado === 'erro' && P.av.length > n, r);
-  const b = await manda(P, { texto: 'Leia os pedidos da loja de teste', tela: false }); r = await res(P, K1, b.id, 'erro', 'Está deslogado: pede senha e código.');
+  const b = await manda(P, { texto: 'SÓ LEITURA. Leia os pedidos da loja de teste', tela: false }); r = await res(P, K1, b.id, 'erro', 'Está deslogado: pede senha e código.');
   conf('111 login/senha não tenta de novo', !r.passo && (await tar(P, b.id)).estado === 'erro', r);
+  const sl = await manda(P, { texto: 'Suba o vídeo da loja de teste', tela: false, sem_retentar: false }); r = await res(P, K1, sl.id, 'erro', 'Travou depois de clicar em enviar.'); if (!r.passo) r = await res(P, K1, sl.id, 'erro', 'Travou depois de clicar em enviar.');
+  conf('111 tarefa que publica ou envia nunca continua sozinha', !r.passo && (await tar(P, sl.id)).estado === 'erro', r);
   // conector reiniciou
-  const c = await manda(P, { texto: 'Leia o estoque da loja de teste e salve', tela: false }); await and(P, K1, c.id, 'Li a página 1'); await and(P, K1, c.id, 'Li a página 2');
+  const c = await manda(P, { texto: 'SÓ LEITURA. Leia o estoque da loja de teste e salve', tela: false }); await and(P, K1, c.id, 'Li a página 1'); await and(P, K1, c.id, 'Li a página 2');
   let itc = null; for (let i = 0; i < 12 && !itc; i++) { off += 60e3; itc = (await poll(P, K1, { ids: [] })).o.tarefas.find(x => x.id === c.id); }
   conf('111 conector reiniciou: continua de onde parou em vez de "mande de novo"', itc && itc.tipo === 'continuar' && /reiniciou no meio/.test(itc.texto) && /NÃO se repete/.test(itc.texto), { itc, t: await tar(P, c.id) });
   // Gabriela e desligado = como antes
-  const g = await manda(P, { texto: 'Leia o estoque da loja de teste e salve', tela: false }, K2); for (let i = 0; i < 12; i++) { off += 60e3; await poll(P, K2, { ids: [] }); }
+  const g = await manda(P, { texto: 'SÓ LEITURA. Leia o estoque da loja de teste e salve', tela: false }, K2); for (let i = 0; i < 12; i++) { off += 60e3; await poll(P, K2, { ids: [] }); }
   conf('111 PC Gabriela: como antes (erro)', (await tar(P, g.id)).estado === 'erro', await tar(P, g.id));
-  I.PASSO.ligado = false; const d = await manda(P, { texto: 'Leia o cardápio da loja de teste e salve', tela: false }); for (let i = 0; i < 12; i++) { off += 60e3; await poll(P, K1, { ids: [] }); }
+  I.PASSO.ligado = false; const d = await manda(P, { texto: 'SÓ LEITURA. Leia o cardápio da loja de teste e salve', tela: false }); for (let i = 0; i < 12; i++) { off += 60e3; await poll(P, K1, { ids: [] }); }
   conf('111 desligada: como antes (erro)', (await tar(P, d.id)).estado === 'erro'); I.PASSO.ligado = true; off = 0;
 }
 { // ---- 35 prova

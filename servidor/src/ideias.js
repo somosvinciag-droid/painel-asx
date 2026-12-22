@@ -53,12 +53,12 @@ const ACAO_RISCO = new RegExp('\\b(?:' + [
   'avis(?:o|ar|e|ando)\\b', 'respond', 'comuni[cq]', 'notifi[cq]', 'convid', 'cham(?:o|ar|e)\\b', 'lig(?:o|ar|ue|uem|ad\\w*|ando)\\b', 'relig', 'deslig', 'ativ(?:o|a|ar|e|em|ando|ad\\w*)\\b', 'reativ', 'desativ', 'paus', 'despaus', 'encerr', 'finaliz', 'conclu(?:o|ir|a|indo)\\b', 'confirm',
   'aprov', 'reprov', 'autoriz', 'permit', 'permiss', 'liber', 'conced', 'acessos?\\b', 'compartilh', 'concord', 'aceit', 'assin', 'pag(?:o|a|ar|as|ue\\w*|ou|amos|ando|amento\\w*)\\b', 'pix\\b', 'transf[ei]r', 'compr(?:o|a|ar|as|e|em|ou|ando|ad\\w*)\\b', 'gast', 'invest', 'deposit', 'cobr', 'estorn', 'reembols', 'saca(?:r|m)?\\b', 'saque', 'contrat', 'renov',
   'apag', 'exclu', 'delet', 'remov', 'elimin', 'descart', 'limp', 'lixeira', 'jog(?:o|ar|ue) fora', 'tir(?:o|ar|e|em|ando)\\b', 'sobrescrev', 'substitu', 'tro[cq]', 'mud(?:o|ar|e|a|em|ando|anca\\w*)\\b', 'alter(?:o|ar|e|a|em|ac\\w*|ando)\\b', 'edit(?:o|ar|e|em|ando)\\b', 'ajust', 'aument', 'diminu', 'reduz', 'zer(?:o|ar|e)\\b', 'mov(?:o|er|a|am|endo)\\b', 'mex(?:o|er|a|am|endo)\\b', 'renom', 'formatar\\b', 'desfa[cz]', 'restaur',
-  'instal', 'desinstal', 'atualiz', 'reinici', 'login', 'logar', 'logad', 'deslog', 'entr(?:o|ar|e|em|ando) (?:na|no|em|com)\\b', 'senha', 'codigos?\\b(?! (?:do|fonte))', 'pin\\b', 'token', 'chave', 'cadastr', 'inscrev', 'conect', 'desconect', 'vincul', 'digit(?:o|ar|e)\\b', 'preench', 'clic(?:o|ar)\\b', 'clique', 'fech(?:o|ar|e|em)\\b', 'cancel', 'registr', 'cri(?:o|ar|e) (?:uma |um |a |o )?(?:conta|perfil|pagina|usuario)', 'captcha', 'verificac', 'bloque', 'desbloque', 'denunci', 'negoci', 'vend(?:o|er|a)\\b', 'fatur', 'emit'
+  'instal', 'desinstal', 'atualiz', 'reinici', 'login', 'logar', 'logad', 'deslog', 'entr(?:o|ar|e|em|ando) (?:na|no|em|com)\\b', 'senha', 'codigos?\\b(?! (?:do|fonte))', 'pin\\b', 'token', 'chave', 'cadastr', 'inscrev', 'conect', 'desconect', 'vincul', 'digit(?:o|ar|e)\\b', 'preench', 'clic(?:o|ar)\\b', 'clique', 'fech(?:o|ar|e|em)\\b', 'cancel', 'registr', 'cri(?:o|ar|e) (?:uma |um |a |o )?(?:conta|perfil|pagina|usuario)', 'captcha', 'verificac', 'bloque', 'desbloque', 'denunci', 'negoci', 'vend(?:o|er|a)\\b', 'fatur', 'emit', 'lig[ao]\\b','sobe','tira\\b','bot[ae]\\b','avisa','chama','clica','edita','zera','lanca','vende','inclu','defin','digita','fecha','retir','poe\\b','por a\\b','ponh','posicion','suspen','interromp','derrub','pare\\b','paro\\b','cort[aeo]','abaix','baix[oe] (?:para|o lance)','baixando os','dobr[aeo]','triplic|tripliqu','injet','dupli[cq]','clon[ae]','rod(?:ar|e|ando)\\b','reabr','retom','escal[ae]','estend','prorrog','antecip','upload','deploy','push\\b','merge','(?:re)?carreg','import[aeo]','migr','apont[ae]','solt','jog[aou]','lixo','pass(?:o|a|e|ar) (?:o|a|os|as|por|para|pra)\\b','fal(?:o|a|e|ar|ando)\\b','di(?:ga|z|go)\\b','pe[cd][aoei]\\b','pergunt','escrev','marc','desmarc|desmarq|marqu','reserv','coment[aeo]', 'recados?\\b', 'sobra','curt(?:a e|indo|ir)','seguindo','(?:deix\\w* de )?seguir os','siga os','retorn','aten[dc]','despach','baixa no','andamento','process','devol','quit','acert[aeo]','parcel','encomend','adquir','resgat','promocao','off\\b','\\d+,\\d\\d\\b','deix\\w* (?:por|o|a) .{0,20}(?:\\d|abert|public|visivel)','repos[ti]','esgot','ocult','escond','arquiv(?:e|ar|o as|o os)\\b','som(?:e|em) (?:com|do)','sum[ai]','esvazi','livre-se','faxina','destru','sobrep','por cima','formato o','formate','reset','redefin','sai[ao]\\b','logout','aceite','rubri','protocol','solicit','contest','recorr','abr[aoi]\\w* (?:um|uma|a loja)','ban(?:e|o|ir)\\b','expuls','silenci','tuit','live\\b','transmit','gere\\b','imprim','plano (?:anual|pago)','upgrade','premium','oferec','promet','toque na','cutuc','credencia','digitos','robo\\b','biometri','irrevers','perdendo','sem backup','submet','aperta','checkout','pila\\b','custa\\b','torn[ae]','remar[cq]','formato','(?:o|a|os|as) outr[oa]s? some'
 ].join('|') + ')');
 const ASSUNTO_RISCO = /r\$|us\$|\breais\b|\breal\b|\bdinheiro|por dia\b|campanha|\banunci|\bads\b|orcament|\bverba|\blances?\b|\bconjunto|\bcriativ|impulsion|\bprecos?\b|\bestoque|\bcupo(?:m|ns)\b|\bfrete|\bdescont|\bvalor(?:es)?\b|\bsaldo|\bcontratos?\b|\bdocumento|\bcpf\b|\bcnpj\b|\bcartao|\bbanco\b|\bboleto|\btermos?\b|\bwhats|\bzap\b|\bmensage|\be-?mail|\bsms\b|\bstor(?:y|ies)\b|\breels?\b|\bfeed\b|\bposts?\b|outro cliente|cliente errado|\bcripto|\bcrypto|\baposta|\bpedido (?:do|da|de) cliente|\bprodutos?\b/;
-const INOFENSIVA = /\b(?:qual|que|quais|em que|em qual) (?:pasta|ordem|nome|titulo|formato|tamanho|idioma|lingua|unidade|coluna|linha|planilha|arquivo|versao do arquivo)\b|\bonde (?:eu )?(?:salvo|guardo|deixo|gravo)\b|\bem (?:coluna|linha|letras|paginas|tabela|lista|ordem)\b|\b(?:ordem alfabetica|ordem de (?:data|tamanho|nome)|linhas vazias|pdf ou|word ou|excel ou|csv ou|png ou|jpg ou|resumo ou|curt[oa] ou|com ou sem (?:data|numero|titulo|linhas))\b/;
-const DIZ_SO_LEITURA = /\b(?:so|somente|apenas) (?:de )?leitura\b/;
-const semNegar = x => semNegacoes(semAcento(x).replace(/\bnao (?:se )?(?:esque[cq]\w*|deix\w*|pare\w*|demor\w*)( de| que)?/g, ' ')).replace(/\b(?:o|os|do|dos|de|quanto|total) gastos?\b/g, ' ');
+const INOFENSIVA = /\b(?:qual|que|quais|em que|em qual) (?:pasta|ordem|nome|titulo|formato|tamanho|idioma|lingua|unidade|coluna|linha|planilha|arquivo)\b|\bonde (?:eu )?(?:salvo|guardo|deixo|gravo)\b|\bem (?:coluna|linha|letras|paginas|tabela|lista|ordem)\b|\b(?:ordem alfabetica|ordem de (?:data|tamanho|nome)|linhas vazias|pdf ou|word ou|excel ou|csv ou|png ou|jpg ou|resumo ou|curt[oa] ou|com ou sem (?:data|numero|titulo|linhas))\b/;
+const DIZ_SO_LEITURA = /\b(?:so|somente|apenas) (?:de )?leitura\b/, DIZ_SO_LEITURA_G = /\b(?:so|somente|apenas) (?:de )?leitura\b/g;
+const semNegar = x => semAcento(x).replace(/\b(?:nao|nunca|nem|jamais) ((?:se )?\w+)(?:(?! e | mas | pode | ja | antes | sem | para | so | ate )[^.,;:!?\n])*/g, (m, v) => ACAO_RISCO.test(v) || /^(?:toqu|faca|abra)/.test(v) ? ' ' : m).replace(/\b(?:o|os|do|dos|de|quanto|total) gastos?\b/g, ' ');
 
 // A pergunta sem as linhas que o agente põe para o sistema (o resto todo é conferido: opções e relato incluídos).
 export function corpoPergunta(resposta) {
@@ -68,19 +68,22 @@ export function temRisco(x) { const q = semAcento(x); return ACAO_RISCO.test(q) 
 // O pedido e tudo o que ele pediu depois na mesma tarefa. "Só leitura" escrito por ele libera citar o assunto, nunca a ação.
 export function pedidoSemRisco(t) {
   const p = [t.texto].concat(t.pedidos || []).map(semNegar).join('\n');
-  if (ACAO_RISCO.test(p.replace(DIZ_SO_LEITURA, ' '))) return false;
+  if (ACAO_RISCO.test(p.replace(DIZ_SO_LEITURA_G, ' '))) return false;
   return DIZ_SO_LEITURA.test(semAcento(t.texto)) && !(t.pedidos || []).some(temRisco) || !(ASSUNTO_RISCO.test(p) || temDinheiro(p));
 }
-// 111: só continua sozinha a tarefa que não faz nada que não possa ser feito duas vezes (ler, listar, contar, organizar).
+// 111: só continua sozinha a tarefa em que ele (ou a conversa) escreveu "só leitura": repetir uma leitura não estraga nada.
 export function podeRepetir(t) {
   const p = [t.texto].concat(t.pedidos || []).map(semNegar).join('\n');
-  return !ACAO_RISCO.test(p.replace(DIZ_SO_LEITURA, ' ')) && (pedidoSemRisco(t) || !pedeAcao(t.texto));
+  return DIZ_SO_LEITURA.test(semAcento(t.texto)) && !ACAO_RISCO.test(p.replace(DIZ_SO_LEITURA_G, ' ')) && !(t.pedidos || []).some(temRisco);
 }
+// Pergunta sobre algo que sai do PC (site, canal, cliente…) nunca é respondida sozinha.
+const FORA = /\b(?:site|canal|youtube|instagram|facebook|tiktok|direct|perfil|perfis|clientes?|fornecedor\w*|contador|grafica|publico|publica|loja|vitrine|capa|conta|formulario|prefeitura|servidor|link|gerenciador|com ela|para ela)\b/;
 export function semRisco(t) {
   if (!t || t.urgente || t.conferente || t.pasta === 'editor') return false;
   const q = corpoPergunta(t.resposta);
-  if (!q || temRisco(q) || pareceDeslogado(semAcento(q), 'pergunta')) return false;
-  if (!INOFENSIVA.test(semAcento(q)) && (!soContinuar(q) || /\bcom (?:isso|ist[oa]|ess[ae]|est[ae]|o|a|os|as)\b/.test(semAcento(q)))) return false;
+  if (!q || FORA.test(semAcento(q)) || temRisco(t.resposta) || temRisco(q) || pareceDeslogado(semAcento(q), 'pergunta')) return false;
+  // Curta, com uma pergunta só, de um tipo inofensivo. "Continuo?" fica com as regras antigas do servidor (soContinuar).
+  if (q.length > 420 || (q.match(/\?/g) || []).length !== 1 || !INOFENSIVA.test(semAcento(q))) return false;
   return pedidoSemRisco(t);
 }
 
