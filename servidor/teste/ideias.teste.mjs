@@ -193,7 +193,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   await and(P, K1, a.id, 'Usando playwriter: state.page'); await res(P, K1, a.id, 'feita', 'Gasto lido: 10 cliques em Poços.\nCOMO FIZ: abri a conta e li a tabela');
   const b = await manda(P, { texto: ped, tela: true, cliente: 'Loja Teste' });
   conf('34 2ª vez: diz quem já fez e como perguntar', b.item.texto.includes('tarefa ' + a.id) && /colega\.py sessao-/.test(b.item.texto), b.item.texto.slice(-1500));
-  conf('10 2ª vez na mesma página: ler só o que mudou', /mudou\.py" <cliente-lugar-pagina>/.test(b.item.texto));
+  conf('10 2ª vez na mesma página: ler só o que mudou', /mudou\.py" "[a-z0-9-]*loja-teste::<nome da página>"/.test(b.item.texto));
   await res(P, K1, b.id, 'feita', 'Gasto lido de novo, 12 cliques.');
   const c = await manda(P, { texto: ped.replace('Loja Teste', 'Padaria Sol'), tela: true, cliente: 'Padaria Sol' }); conf('34 outro cliente não recebe a tarefa do primeiro', !c.item || !/QUEM JÁ FEZ/.test(c.item.texto), c.item);
   if (c.id) await res(P, K1, c.id, 'feita', 'Li tudo, 3 cliques.');
@@ -211,6 +211,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   const d = await manda(P, { texto: ped, tela: true, cliente: 'Loja Teste' }); conf('31 a lição vai na próxima tarefa do cliente', /LIÇÕES DOS OUTROS DIAS.*Insights e relatórios/.test((d.item || {}).texto || ''), (d.item || {}).texto);
   conf('tudo junto cabe no limite de letras', ((await tar(P, d.id)).ideias || '').length <= I.IDEIAS.MAX_LETRAS);
 }
+conf('10 o lugar tem nome fixo: cliente nunca se mistura', I.lugarPagina({ texto: 'Abra https://pt.wikipedia.org/wiki/Caxambu e leia' }) .includes('pt-wikipedia-org') && I.lugarPagina({ texto: 'Leia as campanhas no Google Ads', cliente: 'Evo Garage' }) !== I.lugarPagina({ texto: 'Leia as campanhas no Google Ads', cliente: 'Mineirita' }) && !/https|:/.test(I.lugarPagina({ texto: 'x', cliente: 'Evo Garage' })), [I.lugarPagina({ texto: 'Leia as campanhas no Google Ads', cliente: 'Evo Garage' })]);
 { // ---- uma ideia quebrada não derruba as outras
   const P = await setup(); P.acharColega = async () => { throw new Error('quebrei'); };
   const a = await manda(P, { texto: 'SÓ LEITURA. Abra a página da loja e responda em 1 linha', tela: true });

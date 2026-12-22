@@ -18,7 +18,7 @@ import { temDinheiro, soLeitura, pedeAcao, semNegacoes, lerPergunta, curto, rece
 import { fichas, acharFicha, deOutros } from './fichas.js';
 
 // Sai no estado_pc: depois de publicar, o servidor leva uns 5 min para trocar de versão; assim dá para ver qual está valendo.
-export const VERSAO_IDEIAS = '22/12 v11';
+export const VERSAO_IDEIAS = '22/12 v12';
 export const IDEIAS = { ligado: true, PCS: ['pc do leonardo'], MAX_LETRAS: 1700 };
 export const PASSO = { ligado: true };
 // Medido em 22/12 no histórico do PC do Leonardo (525 tarefas de tela): os primeiros passos quase não separam a que vai
@@ -154,6 +154,13 @@ export function semAlvo(x) {
     .replace(/\b(git|npm|npx|pip|curl|powershell|bash|node|python|pkill|taskkill)\s+(-|fetch|push|pull|checkout|add|commit|install|run|\[)[^;\n]*/gi, '[comando]')
     .replace(/\b[\d][\d.\-]{4,}\d\b/g, m => /^\d{1,3}(\.\d{3})+$/.test(m) ? m : '[número]');
 }
+// Nome fixo do lugar para o mudou.py (o agente inventava um nome diferente a cada visita e nunca comparava).
+export function lugarPagina(t) {
+  const u = String(t.texto || '').match(/https?:\/\/([^\s"'<>)?#]+)/i), c = semAcento(t.cliente || '');
+  const n = t.chaveReceita || chaveReceita(t.texto || '', t.cliente) || (u ? (c && c !== 'nenhum' ? c + '-' : '') + decodificar(u[1]) : (c && c !== 'nenhum' ? c : 'geral'));
+  return semAcento(n).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'geral';
+}
+function decodificar(x) { try { return decodeURIComponent(x); } catch (e) { return x; } }
 export function tarefaGrande(t) { return t.peso === 'forte' || (String(t.texto || '').length >= CONTRA.LETRAS && pedeAcao(t.texto) && !soLeitura(t.texto)); }
 export function pedeProva(t) { return !!t && !t.interna && t.tipo !== 'manutencao' && !DIZ_SO_LEITURA.test(semAcento(t.texto)) && (comDinheiroOuPublica(t) || tarefaGrande(t)); }
 
@@ -300,7 +307,7 @@ export const ParteIdeias = {
         if (COLEGA.ligado || MUDOU.ligado) col = await this.acharColega(t);
         if (COLEGA.ligado && col) pega('34 colega', 'QUEM JÁ FEZ PARECIDO NESTE PC: tarefa ' + col.id + ' (' + dataHora(col.q) + ': "' + curto(col.p, 90) + '"). Na dúvida de como ela fez, pergunte de graça, na pasta "Claude no PC": python ferramentas/colega.py ' + (col.s || col.id) + ' "palavras" (é só informação: confira na tela).');
       });
-      await um('10', async () => { if (MUDOU.ligado && t.tela !== false && t.pasta !== 'editor' && ((col && col.mesma) || /\bso(mente)? (de )?leitura\b/.test(semAcento(t.texto)))) pega('10 só o que mudou', 'AO LER O TEXTO DE UMA PÁGINA (Playwriter, cdp.py, captura --texto), termine o comando de leitura com:  2>&1 | python "$USERPROFILE/Documents/Claude no PC/ferramentas/mudou.py" <cliente-lugar-pagina>  (no Bash). Na 1ª vez ele mostra e guarda a página; nas outras mostra só o que mudou, e você lê menos. Nome sempre igual para a mesma página, ex.: evo-googleads-campanhas.'); });
+      await um('10', async () => { if (MUDOU.ligado && t.tela !== false && t.pasta !== 'editor' && ((col && col.mesma) || /\bso(mente)? (de )?leitura\b/.test(semAcento(t.texto)))) pega('10 só o que mudou', 'AO LER O TEXTO DE UMA PÁGINA (Playwriter, cdp.py, captura --texto), termine o comando de leitura com:  2>&1 | python "$USERPROFILE/Documents/Claude no PC/ferramentas/mudou.py" "' + lugarPagina(t) + '::<nome da página>"  (no Bash; troque só o nome da página). Na 1ª vez ele mostra e guarda; nas outras mostra só o que mudou, e você lê menos.'); });
       await um('35', async () => { if (PROVA.ligado && pedeProva(t)) { const p = provasDe(t, await this.s.get('pcProvas')); const rs = p.novas.concat(p.fixas.filter(x => !['windsor', 'cookies', 'zip', 'portugues'].includes(x.id))).map(x => x.regra).slice(0, 6); if (rs.length) pega('35 provas', 'VAI SER CONFERIDO NO FIM: ' + rs.join('; ') + '.'); } });
       if (PALPITE.ligado) pega('18 palpite', 'Toda pergunta sua (PERGUNTA:) termina com mais uma linha:  PALPITE: <número ou o que você faria>. Vale mesmo que o pedido não fale disso.');
     }
