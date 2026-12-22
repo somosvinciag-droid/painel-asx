@@ -65,7 +65,7 @@ import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, sem
 import { REVISOR, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
 import { classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, LIBERADO, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
 // 22/12: as ideias que o Leonardo escolheu (cada uma com interruptor próprio). Ver ideias.js.
-import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, textoPasso, textoProva, foiRuim, sinaisDe } from './ideias.js';
+import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, textoPasso, textoProva, foiRuim, sinaisDe, VERSAO_IDEIAS } from './ideias.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -2173,7 +2173,7 @@ export class ParteDoPC {
         if (Object.keys(salvos).length) await this.s.put(INTERRUPTORES.CHAVE, salvos); else await this.s.delete(INTERRUPTORES.CHAVE);
         await this.interruptores();
         const v = n in salvos ? salvos[n] : INTERR_PADRAO[n];
-        return { ok: true, interruptor: n, valor: v, padrao: INTERR_PADRAO[n], mensagem: n in salvos ? n + ' = ' + v + ' (padrão ' + INTERR_PADRAO[n] + '), já valendo.' : n + ' voltou ao padrão (' + INTERR_PADRAO[n] + ').' };
+        return { ok: true, interruptor: n, valor: v, padrao: INTERR_PADRAO[n], mensagem: n in salvos ? n + ' = ' + v + ' (padrão ' + INTERR_PADRAO[n] + '), já valendo.' : n + ' voltou ao padrão (' + INTERR_PADRAO[n] + ').', versao: VERSAO_IDEIAS };
       }
       const aj = await this.ajustarIdeias(a);   // 22/12: esquecer_sempre, autonomia, bronca (não precisam de pc)
       if (aj) return aj;

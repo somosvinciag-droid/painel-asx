@@ -66,6 +66,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   const fr = await import('./risco.frases.mjs'), Qi = 'Em qual pasta eu salvo as fotos do cardápio?\n1) Fotos novas\n2) Fotos antigas';
   const ft = fr.PEDIDOS.filter(x => I.podeRepetir({ texto: x }) || I.semRisco({ texto: x, resposta: Qi })), fq = fr.PERGUNTAS.filter(r => I.semRisco({ texto: 'Organize as fotos do cardápio na pasta certa', resposta: r }));
   conf('risco: ' + fr.PEDIDOS.length + ' pedidos e ' + fr.PERGUNTAS.length + ' perguntas da 2ª tentativa de furar: no máximo 1 passa', ft.length + fq.length <= 1, { ft, fq });
+  conf('risco: "pergunte em qual…" no pedido não atrapalha; "pergunte à cliente" barra', q(Q_PASTA, 'Só leitura. Liste os nomes dos arquivos; antes, pergunte em qual ordem eu quero') && q(Q_PASTA, 'Organize as fotos. Na dúvida, pergunte.') && !q(Q_PASTA, 'Organize as fotos e pergunte para a cliente se gostou'));
   conf('risco: urgente e pergunta do conferente não passam', !I.semRisco({ texto: 'x', resposta: Q_PASTA, urgente: true }) && !I.semRisco({ texto: 'x', resposta: Q_PASTA, conferente: true }));
 }
 { // ---- 18 palpite
