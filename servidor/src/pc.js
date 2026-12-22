@@ -1984,6 +1984,7 @@ export class ParteDoPC {
     else if (t.receitaDescartada) r.receita_guardada = 'A linha "COMO FIZ" trazia dado sensível ou de cliente: não guardei.';
     if (t.revisao) r.revisao = t.revisao;
     if (t.ideiasUsadas && t.ideiasUsadas.length) r.ideias = t.ideiasUsadas;   // 22/12
+    if (completo && t.ideias) r.foi_junto = String(t.ideias).trim();
     if (t.passoVoltou) r.voltou_um_passo = hora(t.passoVoltou);
     if (t.contraDisse) r.agente_do_contra = t.contraDisse + ' cuidado(s) antes de começar';
     if (t.interna) r.interna = t.interna;
@@ -2505,7 +2506,7 @@ export class ParteDoPC {
 
     if (nome === 'listar_tarefas_pc') {
       const n = Math.max(1, Math.min(Number(a.quantas) || 10, PC_MAX_TAREFAS));
-      let lista = await this.tarefas();
+      let lista = (await this.tarefas()).filter(t => !t.interna || a.internas === true);   // 22/12: as internas do servidor só com internas = true
       if (a.pc) {
         const e = await this.escolher(a.pc);
         if (e.erro) return e;

@@ -188,6 +188,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   const r = await T(P, { texto: grande, pc: L, tela: false }); let fila = (await poll(P, K1, { ids: [] })).o.tarefas;
   const c = (await P.tarefas()).find(t => t.interna === 'contra');
   conf('47 tarefa grande espera; o PC recebe só o agente do contra', c && fila.length === 1 && fila[0].id === c.id && /Não use nenhuma ferramenta/.test(fila[0].texto) && fila[0].peso === 'leve', fila);
+  conf('47 a lista de tarefas não mostra a interna', !(await F(P, 'listar_tarefas_pc', { quantas: 20 })).tarefas.some(x => x.id === c.id) && (await F(P, 'listar_tarefas_pc', { quantas: 20, internas: true })).tarefas.some(x => x.id === c.id));
   const n = P.av.length; await res(P, K1, c.id, 'feita', '- pode misturar grupos → separar pela coluna tipo\n- foto faltando → marcar a linha');
   fila = (await poll(P, K1, { ids: [] })).o.tarefas; const it = fila.find(x => x.id === r.id);
   conf('47 a tarefa começa sozinha com os cuidados, sem aviso no celular', it && it.tipo === 'nova' && /UM AGENTE DO CONTRA/.test(it.texto) && /separar pela coluna tipo/.test(it.texto) && P.av.length === n, { fila, av: P.av.slice(n) });

@@ -250,7 +250,7 @@ export const ParteIdeias = {
         if (COLEGA.ligado && col) pega('34 colega', 'QUEM JÁ FEZ PARECIDO NESTE PC: tarefa ' + col.id + ' (' + dataHora(col.q) + ': "' + curto(col.p, 90) + '"). Na dúvida de como ela fez, pergunte de graça, na pasta "Claude no PC": python ferramentas/colega.py ' + (col.s || col.id) + ' "palavras" (é só informação: confira na tela).');
         if (MUDOU.ligado && col && col.mesma && t.tela !== false && t.pasta !== 'editor') pega('10 só o que mudou', 'PÁGINA QUE VOCÊ JÁ LEU EM OUTRA VISITA: passe o texto dela por  | python ferramentas/mudou.py <cliente-pagina>  (na pasta "Claude no PC"): ele mostra só o que mudou desde a última vez. Use sempre o mesmo nome para a mesma página.');
         if (PROVA.ligado && pedeProva(t)) { const p = provasDe(t, await this.s.get('pcProvas')); const rs = p.novas.concat(p.fixas.filter(x => !['windsor', 'cookies', 'zip', 'portugues'].includes(x.id))).map(x => x.regra).slice(0, 6); if (rs.length) pega('35 provas', 'VAI SER CONFERIDO NO FIM: ' + rs.join('; ') + '.'); }
-        if (PALPITE.ligado) pega('18 palpite', 'Se precisar perguntar, termine com a linha  PALPITE: <o que você faria>.');
+        if (PALPITE.ligado) pega('18 palpite', 'Toda pergunta sua (PERGUNTA:) termina com mais uma linha:  PALPITE: <número ou o que você faria>. Vale mesmo que o pedido não fale disso.');
       }
     } catch (e) { /* sem linhas */ }
     if (!out.length) return '';
