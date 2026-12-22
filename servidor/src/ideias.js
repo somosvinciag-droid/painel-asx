@@ -18,7 +18,7 @@ import { temDinheiro, soLeitura, pedeAcao, semNegacoes, lerPergunta, curto, rece
 import { fichas, acharFicha, deOutros } from './fichas.js';
 
 // Sai no estado_pc: depois de publicar, o servidor leva uns 5 min para trocar de versão; assim dá para ver qual está valendo.
-export const VERSAO_IDEIAS = '22/12 v12';
+export const VERSAO_IDEIAS = '22/12 v13';
 export const IDEIAS = { ligado: true, PCS: ['pc do leonardo'], MAX_LETRAS: 1700 };
 export const PASSO = { ligado: true };
 // Medido em 22/12 no histórico do PC do Leonardo (525 tarefas de tela): os primeiros passos quase não separam a que vai
@@ -307,7 +307,7 @@ export const ParteIdeias = {
         if (COLEGA.ligado || MUDOU.ligado) col = await this.acharColega(t);
         if (COLEGA.ligado && col) pega('34 colega', 'QUEM JÁ FEZ PARECIDO NESTE PC: tarefa ' + col.id + ' (' + dataHora(col.q) + ': "' + curto(col.p, 90) + '"). Na dúvida de como ela fez, pergunte de graça, na pasta "Claude no PC": python ferramentas/colega.py ' + (col.s || col.id) + ' "palavras" (é só informação: confira na tela).');
       });
-      await um('10', async () => { if (MUDOU.ligado && t.tela !== false && t.pasta !== 'editor' && ((col && col.mesma) || /\bso(mente)? (de )?leitura\b/.test(semAcento(t.texto)))) pega('10 só o que mudou', 'AO LER O TEXTO DE UMA PÁGINA (Playwriter, cdp.py, captura --texto), termine o comando de leitura com:  2>&1 | python "$USERPROFILE/Documents/Claude no PC/ferramentas/mudou.py" "' + lugarPagina(t) + '::<nome da página>"  (no Bash; troque só o nome da página). Na 1ª vez ele mostra e guarda; nas outras mostra só o que mudou, e você lê menos.'); });
+      await um('10', async () => { if (MUDOU.ligado && t.tela !== false && t.pasta !== 'editor' && ((col && col.mesma) || /\bso(mente)? (de )?leitura\b/.test(semAcento(t.texto)))) pega('10 só o que mudou', 'AO LER O TEXTO DE UMA PÁGINA, leia sempre ela toda (document.body.innerText, sem cortar nem filtrar antes) e termine o comando de leitura com:  2>&1 | python "$USERPROFILE/Documents/Claude no PC/ferramentas/mudou.py" "' + lugarPagina(t) + '::<nome da página>"  (no Bash; troque só o nome da página). Na 1ª vez ele mostra e guarda; nas outras mostra só o que mudou, e você lê menos.'); });
       await um('35', async () => { if (PROVA.ligado && pedeProva(t)) { const p = provasDe(t, await this.s.get('pcProvas')); const rs = p.novas.concat(p.fixas.filter(x => !['windsor', 'cookies', 'zip', 'portugues'].includes(x.id))).map(x => x.regra).slice(0, 6); if (rs.length) pega('35 provas', 'VAI SER CONFERIDO NO FIM: ' + rs.join('; ') + '.'); } });
       if (PALPITE.ligado) pega('18 palpite', 'Toda pergunta sua (PERGUNTA:) termina com mais uma linha:  PALPITE: <número ou o que você faria>. Vale mesmo que o pedido não fale disso.');
     }
