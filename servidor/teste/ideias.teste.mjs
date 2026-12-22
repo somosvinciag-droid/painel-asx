@@ -116,8 +116,8 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   const c = await manda(P, { texto: 'SÓ LEITURA. Olhe as fotos novas do cardápio na pasta certa', tela: false, cliente: 'nenhum' }); const r2 = await res(P, K1, c.id, 'pergunta', 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) Mesa\n2) Balcão');
   conf('20 mudaram as opções: pergunta de novo', !r2.respondi && (await tar(P, c.id)).estado === 'pergunta', r2);
   const e = await F(P, 'ajustar_pc', { esquecer_sempre: 'S1' }); conf('20 esquecer apaga a regra', e.ok && (await P.s.get('pcSempre')).length === 0, e);
-  const w = await manda(P, { texto: 'Organize as fotos do salão', tela: false }); await res(P, K1, w.id, 'pergunta', Q_PASTA); const rw = await F(P, 'responder_tarefa_pc', { id: w.id, texto: '1', sempre: true }); await poll(P, K1, { ids: [] }); await res(P, K1, w.id, 'feita', 'ok');
-  const w2 = await manda(P, { texto: 'Organize as fotos do salão novo', tela: false }); const rw2 = await res(P, K1, w2.id, 'pergunta', Q_PASTA);
+  const w = await manda(P, { texto: 'Organize as fotos do cardápio na pasta', tela: false }); await res(P, K1, w.id, 'pergunta', Q_PASTA); const rw = await F(P, 'responder_tarefa_pc', { id: w.id, texto: '1', sempre: true }); await poll(P, K1, { ids: [] }); await res(P, K1, w.id, 'feita', 'ok');
+  const w2 = await manda(P, { texto: 'Organize as fotos novas do cardápio na pasta', tela: false }); const rw2 = await res(P, K1, w2.id, 'pergunta', Q_PASTA);
   conf('20 em tarefa que mexe: guarda e avisa o agente no pedido, mas não responde sozinha', /S1/.test(rw.vale_sempre || '') && /JÁ RESPONDEU/.test(w2.item.texto) && !rw2.respondi && (await tar(P, w2.id)).estado === 'pergunta', { rw: rw.vale_sempre, i: w2.item.texto, rw2 }); await F(P, 'ajustar_pc', { esquecer_sempre: 'S1' });
   const d = await manda(P, { texto: 'Veja o anúncio da loja de teste', tela: false }); await res(P, K1, d.id, 'pergunta', 'Posso pausar a campanha? 1) Sim 2) Não');
   const rd = await F(P, 'responder_tarefa_pc', { id: d.id, texto: '1', sempre: true });
