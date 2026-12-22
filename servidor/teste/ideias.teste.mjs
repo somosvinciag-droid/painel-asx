@@ -174,6 +174,8 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   conf('35 a bronca nova reprova', r.prova && (await tar(P, c.id)).progresso.some(l => /Não passou na prova \(B1\)/.test(l)), r);
   r = await res(P, K1, c.id, 'feita', 'Post: o mel que cura tudo'); conf('35 não corrigiu: entrega dizendo a falha, sem girar', !r.prova && /Prova que ainda não passou/.test((await tar(P, c.id)).resposta), r);
   conf('35 cor #fff e "zip" pedido não reprovam', I.reprovadas({ texto: 'post com fundo, mande em zip', resposta: 'fundo #fff e #a1b2c3 e item #1', arquivos: ['a.zip'] }).length === 0);
+  conf('35 tabela de conferência não pede Total; relatório de gasto pede', I.reprovadas({ texto: 'tabela da campanha', resposta: '| item | tela | certo? |\n|---|---|---|\n| verba | 50 | sim |\n| local | Poços | sim |\n| lance | 5 | sim |' }).length === 0 && I.reprovadas({ texto: 'relatório da campanha', resposta: '| Local | Gasto | Leads |\n|---|---|---|\n| A | 10 | 1 |\n| B | 20 | 2 |\n| C | 5 | 0 |' }).some(x => x.id === 'total'));
+  conf('35 tarefa só de leitura não passa por prova', !I.pedeProva({ texto: 'SÓ LEITURA. Leia as campanhas e os anúncios' }));
   conf('35 resposta em inglês reprova', I.reprovadas({ texto: 'crie o post', resposta: 'I have created the post and it was saved with the images that you have sent. This will be there and should have been done with your text.' }).some(x => x.id === 'portugues'));
 }
 { // ---- 34 colega, 10 mudou, 125 caminhos, 31 lições
@@ -269,7 +271,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
 { // ---- painel e gasto
   const P = await setup(); const a = await manda(P, { texto: 'Organize as fotos do cardápio na pasta certa', tela: false }); await res(P, K1, a.id, 'pergunta', Q_PASTA + '\nPALPITE: 1'); off += 11 * 60e3; await P.vigiar(Date.now());
   const h = await P.painel(); conf('painel mostra as ideias trabalhando', /Ideias trabalhando/.test(h) && /18 seguiu o palpite: 1x/.test(h));
-  const g = await F(P, 'gasto_pc', {}); conf('gasto_pc traz o placar', Array.isArray(g.ideias) && g.ideias.length >= 1, Object.keys(g)); off = 0;
+  const g = await F(P, 'gasto_pc', {}); conf('gasto_pc traz o placar e o que aprendeu', Array.isArray(g.ideias) && g.ideias.length >= 1 && g.aprendi && Array.isArray(g.aprendi.caminhos), Object.keys(g)); off = 0;
 }
 console.log('\nIdeias: ' + ok + ' de ' + total + ' certos (' + Math.round(100 * ok / total) + '%)');
 process.exit(ok === total ? 0 : 1);

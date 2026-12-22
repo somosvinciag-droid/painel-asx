@@ -2499,7 +2499,7 @@ export class ParteDoPC {
         .map(t => ({ id: t.id, quando: hora(t.criado), pedido: t.texto.slice(0, 70), custo_usd: t.gasto.custo_usd, tokens: t.gasto.tokens, rodadas: t.gasto.rodadas, modelo: t.gasto.modelo }));
       return {
         dias: dias.map(d => ({ dia: d, tarefas: todos[d].total.n, custo_usd: todos[d].total.custo, tokens: todos[d].total.tokens })),
-        ideias: await this.placarIdeias(), trocar_cedo: await (async () => { const m = await this.modeloCedo(); return { aprendeu_com: m.n[0] + m.n[1], placar_em_segredo: m.placar }; })(),
+        ideias: await this.placarIdeias(), aprendi: await this.oQueAprendi(), trocar_cedo: await (async () => { const m = await this.modeloCedo(); return { aprendeu_com: m.n[0] + m.n[1], placar_em_segredo: m.placar }; })(),
         melhorar: !PROBLEMAS ? 'desligado' : (m => m.length ? m : 'nada anotado nos últimos 7 dias')(resumoProblemas(await this.problemas())),
         mais_lentas: !LENTAS.ligado ? 'desligado' : (m => m.length ? m.map(x => x.texto) : 'nada medido nos últimos 7 dias')(await this.maisLentas()),
         tempos: (await this.resumoTempos(n)) || 'conta a partir de 18/12/2026 (mediana em minutos; espera = fila da tela; ate_10_min = tarefas com até 10 min de trabalho)',

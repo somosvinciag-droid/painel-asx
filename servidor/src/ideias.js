@@ -18,7 +18,7 @@ import { temDinheiro, soLeitura, pedeAcao, semNegacoes, lerPergunta, curto, rece
 import { fichas, acharFicha, deOutros } from './fichas.js';
 
 // Sai no estado_pc: depois de publicar, o servidor leva uns 5 min para trocar de versão; assim dá para ver qual está valendo.
-export const VERSAO_IDEIAS = '22/12 v6';
+export const VERSAO_IDEIAS = '22/12 v7';
 export const IDEIAS = { ligado: true, PCS: ['pc do leonardo'], MAX_LETRAS: 1700 };
 export const PASSO = { ligado: true };
 // Medido em 22/12 no histórico do PC do Leonardo (525 tarefas de tela): os primeiros passos quase não separam a que vai
@@ -143,7 +143,7 @@ export function apostaPronta(d) {
 const PUBLICA = /\bpublic(ar|a|que|acao|ado)\b|\bpost(ar|e|agem|s)?\b|\bstor(y|ies)\b|\bcampanha|\banunci|\bvitrine|\bno ar\b/;
 export function comDinheiroOuPublica(t) { const p = semNegacoes(semAcento(t.texto)); return temDinheiro(p) || PUBLICA.test(p); }
 export function tarefaGrande(t) { return t.peso === 'forte' || (String(t.texto || '').length >= CONTRA.LETRAS && pedeAcao(t.texto) && !soLeitura(t.texto)); }
-export function pedeProva(t) { return !!t && !t.interna && t.tipo !== 'manutencao' && (comDinheiroOuPublica(t) || tarefaGrande(t)); }
+export function pedeProva(t) { return !!t && !t.interna && t.tipo !== 'manutencao' && !DIZ_SO_LEITURA.test(semAcento(t.texto)) && (comDinheiroOuPublica(t) || tarefaGrande(t)); }
 
 // ---------------------------------------------------------------- 35: provas (as broncas que se repetiram, sem dado de cliente)
 const EN = /\b(the|and|with|from|this|that|was|were|have|has|been|you|your|will|should|which|there)\b/gi;
@@ -156,7 +156,7 @@ export const PROVAS = [
     ruim: (r, t) => /(clear|delet|remov|limp|apag)\w*[^\n]{0,25}(cookie|cache do (navegador|chrome|edge)|browsing data|dados do navegador)/i.test((t.progresso || []).join('\n')) },
   { id: 'zip', regra: 'arquivos soltos, nunca zip', quando: /./, ruim: (r, t) => (t.arquivos || []).some(a => /\.(zip|rar|7z)\b/i.test(a)) && !/\bzip|backup|copia de seguranca/.test(semAcento(t.texto)) },
   { id: 'portugues', regra: 'resposta em português', quando: /./, ruim: r => { const s = r.replace(/```[\s\S]*?```/g, ' '); return (s.match(EN) || []).length > 12 && (s.match(EN) || []).length > 2 * (s.match(PT) || []).length; } },
-  { id: 'total', regra: 'tabela de anúncio com linha de Total', quando: /relatorio|tabela/, ruim: (r, t) => /campanha|anunci/.test(semAcento(t.texto)) && (r.match(/^\s*\|.*\|\s*$/gm) || []).length >= 4 && !/total/i.test(r) }
+  { id: 'total', regra: 'tabela de anúncio com linha de Total', quando: /relatorio|tabela/, ruim: (r, t) => /campanha|anunci/.test(semAcento(t.texto)) && (r.match(/^\s*\|.*\|\s*$/gm) || []).length >= 5 && /^\s*\|[^\n]*(gasto|gastou|custo)[^\n]*\|\s*$/im.test(r) && !/total/i.test(r) }
 ];
 // Prova nova (guardada no servidor): { id, regra, vale: 'palavras do pedido', proibido: [], exige: [], cliente }
 export function provasDe(t, extras = []) {
@@ -262,6 +262,14 @@ export const ParteIdeias = {
   async placarIdeias() {
     const l = (await this.s.get('pcIdeias')) || {};
     return Object.entries(l).sort((a, b) => b[1].quando - a[1].quando).map(([k, v]) => k + ': ' + v.n + 'x (última ' + dataHora(v.quando) + (v.ultimo ? ', ' + v.ultimo : '') + ')');
+  },
+
+  // O que o sistema aprendeu, para mostrar a ele quando perguntar.
+  async oQueAprendi() {
+    const m = (await this.s.get('pcMetodos')) || {}, l = (await this.s.get('pcLicoes')) || [], p = (await this.s.get('pcProvas')) || [], s = (await this.s.get('pcSempre')) || [];
+    const soma = v => Object.values(v).reduce((a, x) => [a[0] + x[0], a[1] + x[0] + x[1]], [0, 0]);
+    return { caminhos: Object.entries(m).map(([k, c]) => (LUGARES_125[k] || k) + ': ' + Object.entries(c).map(([n, v]) => { const [ok, tot] = soma(v); return n + ' ' + ok + ' de ' + tot; }).join(', ')),
+      licoes: l.slice(-12).reverse().map(x => (x.c || 'geral') + ': ' + x.t), broncas: p.map(x => x.id + ': ' + x.regra), valem_sempre: s.map(x => x.id + ': ' + curto(x.pergunta, 80) + ' → ' + x.resposta) };
   },
 
   // ---- linhas que vão junto da tarefa nova (t.ideias)
