@@ -18,7 +18,7 @@ import { temDinheiro, soLeitura, pedeAcao, semNegacoes, lerPergunta, curto, rece
 import { fichas, acharFicha, deOutros } from './fichas.js';
 
 // Sai no estado_pc: depois de publicar, o servidor leva uns 5 min para trocar de versão; assim dá para ver qual está valendo.
-export const VERSAO_IDEIAS = '22/12 v7';
+export const VERSAO_IDEIAS = '22/12 v8';
 export const IDEIAS = { ligado: true, PCS: ['pc do leonardo'], MAX_LETRAS: 1700 };
 export const PASSO = { ligado: true };
 // Medido em 22/12 no histórico do PC do Leonardo (525 tarefas de tela): os primeiros passos quase não separam a que vai
@@ -233,12 +233,12 @@ export function lugarDe125(t) { const k = (t.chaveReceita || chaveReceita(t.text
 export function textoMetodos(lugar, m) {
   const l = Object.entries((m || {})[lugar] || {}).map(([n, v]) => { const ok = Object.values(v).reduce((a, x) => a + x[0], 0), tot = ok + Object.values(v).reduce((a, x) => a + x[1], 0); return { n, ok, tot }; })
     .filter(x => x.tot >= METODOS.MIN && CAMINHOS.some(([c]) => c === x.n)).sort((a, b) => b.ok / b.tot - a.ok / a.tot || b.tot - a.tot);
-  if (l.length < 2 && !(l.length && l[0].ok / l[0].tot < 0.5)) return '';
+  if (l.length < 2) return '';   // um caminho só não ajuda a escolher
   return 'CAMINHOS nos 2 PCs, em ' + LUGARES_125[lugar] + ': ' + l.map(x => x.n + ' deu certo ' + x.ok + ' de ' + x.tot).join('; ') + '. Comece pelo que mais acerta.';
 }
 
 const DESISTIU = /\bnao (consegui\w*|encontr(ei|amos|ou)\b|achei|localizei|foi possivel|deu\b|tenho acesso|tem acesso)|\bimpossivel\b|\bsem acesso\b|acabou o tempo|deslogad|pede (login|senha|codigo)/;
-export function foiRuim(t) { return t.estado === 'erro' || DESISTIU.test(semAcento(t.resposta).slice(0, 1500)); }
+export function foiRuim(t) { const r = semAcento(t.resposta).replace(/[*_#`>-]+/g, ' ').trim(); return t.estado === 'erro' || /^sem_aba/i.test(String(t.resposta || '').trim()) || DESISTIU.test(r.slice(0, 160).split(/[.\n]/)[0]); }   // só conta como falha quando a 1ª frase já diz que não deu ("não achei erro" no meio do relato não é falha)
 
 // Lição da madrugada: "LICAO: cliente | lugar | texto"
 export function lerLicoes(resposta) {
@@ -266,7 +266,7 @@ export const ParteIdeias = {
 
   // O que o sistema aprendeu, para mostrar a ele quando perguntar.
   async oQueAprendi() {
-    const m = (await this.s.get('pcMetodos')) || {}, l = (await this.s.get('pcLicoes')) || [], p = (await this.s.get('pcProvas')) || [], s = (await this.s.get('pcSempre')) || [];
+    const m = (await this.s.get('pcMetodos2')) || {}, l = (await this.s.get('pcLicoes')) || [], p = (await this.s.get('pcProvas')) || [], s = (await this.s.get('pcSempre')) || [];
     const soma = v => Object.values(v).reduce((a, x) => [a[0] + x[0], a[1] + x[0] + x[1]], [0, 0]);
     return { caminhos: Object.entries(m).map(([k, c]) => (LUGARES_125[k] || k) + ': ' + Object.entries(c).map(([n, v]) => { const [ok, tot] = soma(v); return n + ' ' + ok + ' de ' + tot; }).join(', ')),
       licoes: l.slice(-12).reverse().map(x => (x.c || 'geral') + ': ' + x.t), broncas: p.map(x => x.id + ': ' + x.regra), valem_sempre: s.map(x => x.id + ': ' + curto(x.pergunta, 80) + ' → ' + x.resposta) };
@@ -278,7 +278,7 @@ export const ParteIdeias = {
     const pega = (nome, x) => { if (x) { out.push(x); usa.push(nome); } };
     const meu = pcIdeias(pc);
     try {
-      if (METODOS.ligado && IDEIAS.ligado !== false && pcDele(pc) && t.tela !== false) { const l = lugarDe125(t); if (l) pega('125 caminhos', textoMetodos(l, await this.s.get('pcMetodos'))); }
+      if (METODOS.ligado && IDEIAS.ligado !== false && pcDele(pc) && t.tela !== false) { const l = lugarDe125(t); if (l) pega('125 caminhos', textoMetodos(l, await this.s.get('pcMetodos2'))); }
       if (meu) {
         if (SONHO.ligado) pega('31 lições', await this.textoLicoes(t));
         if (SEMPRE.ligado) pega('20 sempre', await this.textoSempre(t));
@@ -349,18 +349,18 @@ export const ParteIdeias = {
       const cs = caminhosDe(t);
       if (!cs.length) return;
       t.metodosAnotados = true;
-      const m = (await this.s.get('pcMetodos')) || {}, d = m[lugar] = m[lugar] || {};
+      const m = (await this.s.get('pcMetodos2')) || {}, d = m[lugar] = m[lugar] || {};
       for (const c of cs) {
         const x = d[c] = d[c] || {}, y = x[pc.id] = x[pc.id] || [0, 0];
         y[ruim ? 1 : 0]++;
         if (y[0] + y[1] > METODOS.TETO) { y[0] = Math.round(y[0] / 2); y[1] = Math.round(y[1] / 2); }
       }
-      await this.s.put('pcMetodos', m);
+      await this.s.put('pcMetodos2', m);
     } catch (e) { /* só anotação */ }
   },
 
   // ---- 112
-  async modeloCedo() { return (await this.s.get('pcCedo')) || { n: [0, 0], b: {}, r: {}, placar: { avisou: 0, acertou: 0, ruins: 0, n: 0 } }; },
+  async modeloCedo() { return (await this.s.get('pcCedo2')) || { n: [0, 0], b: {}, r: {}, placar: { avisou: 0, acertou: 0, ruins: 0, n: 0 } }; },
   // No 5º, 8º e 12º passo novo: dá a nota. Em segredo (AGIR = false) só anota; ligado, para e troca de caminho uma vez.
   async olharCedo(t, linha) {
     if (!CEDO.ligado || IDEIAS.ligado === false || t.interna || t.trocouCedo || t.rev || t.voltasAuto || t.pasta === 'editor' || t.tela === false || ehVideo(t)) return false;
@@ -391,7 +391,7 @@ export const ParteIdeias = {
       const p = m.placar = m.placar || { avisou: 0, acertou: 0, ruins: 0, n: 0 };
       p.n++; if (ruim) p.ruins++;
       if (t.cedoAvisou && !t.trocouCedo) { p.avisou++; if (ruim) p.acertou++; }
-      await this.s.put('pcCedo', m);
+      await this.s.put('pcCedo2', m);
     } catch (e) { /* só aprende */ }
   },
 

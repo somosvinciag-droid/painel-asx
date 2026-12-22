@@ -193,12 +193,13 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   await res(P, K1, b.id, 'feita', 'Gasto lido de novo, 12 cliques.');
   const c = await manda(P, { texto: ped.replace('Loja Teste', 'Padaria Sol'), tela: true, cliente: 'Padaria Sol' }); conf('34 outro cliente não recebe a tarefa do primeiro', !c.item || !/QUEM JÁ FEZ/.test(c.item.texto), c.item);
   if (c.id) await res(P, K1, c.id, 'feita', 'Li tudo, 3 cliques.');
-  await P.s.put('pcMetodos', { 'google-ads': { 'abas do Chrome (Playwriter)': { pc1: [6, 1], pc2: [3, 0] }, 'mouse e teclado': { pc1: [1, 5] } } });
+  await P.s.put('pcMetodos2', { 'google-ads': { 'abas do Chrome (Playwriter)': { pc1: [6, 1], pc2: [3, 0] }, 'mouse e teclado': { pc1: [1, 5] } } });
   const idG = (await P.pcs()).find(p => p.apelido === G).id;
   const g = await manda(P, { texto: ped, tela: true, cliente: 'Loja Teste' }, K2);
   conf('125 PC Gabriela recebe só o placar dos caminhos', /CAMINHOS nos 2 PCs, em Google Ads: abas do Chrome \(Playwriter\) deu certo 9 de 10; mouse e teclado deu certo 1 de 6/.test(g.item.texto) && !/QUEM JÁ FEZ|LIÇÕES/.test(g.item.texto), g.item.texto);
   await and(P, K2, g.id, 'mcp__claude-in-chrome__read_page'); await res(P, K2, g.id, 'feita', 'Lido: 8 cliques.');
-  const m = await P.s.get('pcMetodos'); conf('125 o que a Gabriela aprendeu soma', m['google-ads']['Claude no Chrome'] && m['google-ads']['Claude no Chrome'][idG][0] === 1, m);
+  const m = await P.s.get('pcMetodos2'); conf('125 o que a Gabriela aprendeu soma', m['google-ads']['Claude no Chrome'] && m['google-ads']['Claude no Chrome'][idG][0] === 1, m);
+  conf('125/112 falha de verdade: só quando a 1ª frase diz que não deu', I.foiRuim({ estado: 'feita', resposta: 'Não consegui ler o painel: está deslogado.' }) && I.foiRuim({ estado: 'feita', resposta: 'SEM_ABA: caiu' }) && !I.foiRuim({ estado: 'feita', resposta: 'Li tudo: 12 cliques.\nNão encontrei nenhum erro na conta e não consegui achar motivo para mudar.' }));
   conf('125 o que é guardado não tem cliente, link nem texto', !/Loja|Padaria|http|clique|R\$/.test(JSON.stringify(m)), m);
   const x = await manda(P, { texto: 'No Google Ads, leia o gasto de hoje', tela: true }, K3); conf('125 PC de outra pessoa não recebe nem soma', !x.item || !/CAMINHOS|QUEM JÁ|PALPITE:/.test(x.item.texto), x.item);
   const n = await P.guardarLicoes('LICAO: Loja Teste | Google Ads | a tabela de cidades fica em Insights e relatórios, e não em Campanhas\nLICAO: geral | outro | a Padaria Sol usa outro navegador\nLICAO: Loja Teste | outro | a senha é banana123 para entrar\nLICAO: geral | outro | exportar planilha pelo botão de três pontos é mais rápido');
@@ -226,10 +227,10 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
 }
 { // ---- 112 cedo (segredo e, ligado à mão, agindo)
   const P = await setup(); const mod = { n: [30, 20], b: { tent0: 28, login0: 29 }, r: { tent3: 18, login3: 17 }, placar: { avisou: 0, acertou: 0, ruins: 0, n: 0 } };
-  await P.s.put('pcCedo', mod); const ls = ['tentando de novo o login', 'retry senha', 'outra aba, login', 'again password', 'lendo a tela'];
+  await P.s.put('pcCedo2', mod); const ls = ['tentando de novo o login', 'retry senha', 'outra aba, login', 'again password', 'lendo a tela'];
   const a = await manda(P, { texto: 'Leia o painel da loja de teste', tela: true }); let r; for (const l of ls.slice(0, 5)) r = await and(P, K1, a.id, l);
   let t = await tar(P, a.id); conf('112 em segredo: percebe, mas não interrompe', t.cedoAvisou && !r.cancelar && !t.trocouCedo, { c: t.cedoAvisou, r }); await res(P, K1, a.id, 'erro', 'Está deslogado, pede senha.');
-  conf('112 placar conta acerto', (await P.s.get('pcCedo')).placar.acertou === 1, (await P.s.get('pcCedo')).placar);
+  conf('112 placar conta acerto', (await P.s.get('pcCedo2')).placar.acertou === 1, (await P.s.get('pcCedo2')).placar);
   I.CEDO.AGIR = true; const b = await manda(P, { texto: 'Leia o painel da loja de teste dois', tela: true }); let c = false; for (const l of ls) c = (await and(P, K1, b.id, l)).cancelar || c;
   t = await tar(P, b.id); conf('112 ligada: manda parar e trocar de caminho uma vez', c && t.trocouCedo && /pare de insistir/.test(t.empurrar || ''), { c, e: t.empurrar }); I.CEDO.AGIR = false;
 }
