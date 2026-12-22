@@ -18,7 +18,7 @@ import { temDinheiro, soLeitura, pedeAcao, semNegacoes, lerPergunta, curto, rece
 import { fichas, acharFicha, deOutros } from './fichas.js';
 
 // Sai no estado_pc: depois de publicar, o servidor leva uns 5 min para trocar de versão; assim dá para ver qual está valendo.
-export const VERSAO_IDEIAS = '22/12 v5';
+export const VERSAO_IDEIAS = '22/12 v6';
 export const IDEIAS = { ligado: true, PCS: ['pc do leonardo'], MAX_LETRAS: 1700 };
 export const PASSO = { ligado: true };
 // Medido em 22/12 no histórico do PC do Leonardo (525 tarefas de tela): os primeiros passos quase não separam a que vai
@@ -28,7 +28,7 @@ export const PALPITE = { ligado: true, MIN: 10, MAX: 2 };
 export const SEMPRE = { ligado: true, PARECIDA: 0.7, MAX_USOS: 3, MAX: 80 };
 export const APOSTA = { ligado: true, MIN: 10, ACERTO: 0.9 };
 export const PROVA = { ligado: true, MAX: 40 };
-export const SONHO = { ligado: true, LICOES: 150, DIAS: 45, USAR: 3 };
+export const SONHO = { ligado: true, LICOES: 150, DIAS: 45, USAR: 3, DISCO_GB: 0.4 };
 export const COLEGA = { ligado: true, DIAS: 14, POR_DIA: 250, PARECIDA: 0.5 };
 export const TREINO = { ligado: true, MAX: 2, TETO_USD: 1.5, DE: 3, ATE: 6, LIMITE_MIN: 10, DISCO_GB: 1, CUSTO_USD: 0.5 };
 export const CONTRA = { ligado: true, LETRAS: 1500, ESPERA_MS: 3 * 60e3, MAX_DIA: 8 };
@@ -96,7 +96,7 @@ export function tirarPalpite(resposta) {
   const r = String(resposta || ''), m = r.match(LINHA_PALPITE);
   return m ? { resposta: r.replace(m[0], '').replace(/\n{3,}/g, '\n\n').trim(), palpite: m[1].replace(/[*_`]+/g, '').trim() } : { resposta: r, palpite: null };
 }
-const rotulo = o => String(o || '').replace(/^\s*\(?\d{1,2}\s*[).:-]\s*/, '').trim();
+const rotulo = o => String(o || '').replace(/^\s*\(?\d{1,2}\s*[).:-]\s*/, '').replace(/[\s,;.]+$/, '').trim();
 // Texto livre ("1", "opção 2", "sim, pode") → o rótulo da opção, ou o próprio texto curto.
 export function comoOpcao(texto, opcoes) {
   const x = semAcento(texto).replace(/^(a |o )?(opcao|numero|resposta)\s*/, ''), ls = (opcoes || []).map(rotulo);
@@ -664,7 +664,7 @@ export const ParteIdeias = {
     const pc = (await this.pcs()).find(pcIdeias);
     if (!pc || !(await this.online(pc.id)).online) return null;
     const d = await this.discoDe(pc.id);
-    if (d && d.gb < TREINO.DISCO_GB) return null;   // PC sem espaço: nada extra de madrugada
+    if (d && d.gb < SONHO.DISCO_GB) return null;   // PC sem espaço nenhum: nada extra de madrugada
     let n = (await this.s.get('pcNoite')) || {};
     if (n.dia !== hoje) n = { dia: hoje, usd: 0, treinos: [] };
     const lista = await this.tarefas();
@@ -676,7 +676,7 @@ export const ParteIdeias = {
       if (texto) { const t = await this.criarInterna(pc, { tipo: 'sonho', texto, limite_min: 5 }); n.rodando = t.id; n.usd += TREINO.CUSTO_USD; await this.s.put('pcNoite', n); return 'sonho ' + t.id; }
       await this.s.put('pcNoite', n);
     }
-    if (TREINO.ligado && n.treinos.length < TREINO.MAX) {
+    if (TREINO.ligado && n.treinos.length < TREINO.MAX && !(d && d.gb < TREINO.DISCO_GB)) {   // reler o dia quase não ocupa disco; treinar abre abas
       const alvo = await this.alvoTreino(pc, n, agora);
       if (alvo) {
         n.treinos.push(alvo.chave); const hist = ((await this.s.get('pcTreinos')) || []).filter(x => agora - x.q < 3 * DIA); hist.push({ k: alvo.chave, q: agora }); await this.s.put('pcTreinos', hist);

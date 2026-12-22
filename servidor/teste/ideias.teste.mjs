@@ -263,7 +263,8 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   off = 17.2 * 3600e3;
   // sem espaço no disco
   const P2 = await setup(); for (let i = 0; i < 6; i++) { const a = await manda(P2, { texto: 'Leia a pasta do lote ' + i, tela: false }); await res(P2, K1, a.id, 'feita', 'Li a pasta ' + i); }
-  await P2.s.put('pcDisco:pc1', { gb: 0.3, em: Date.now() }); await P2.vigiar(Date.now()); conf('43 PC sem espaço: não faz nada de madrugada', !(await P2.tarefas()).some(t => t.interna)); off = 0;
+  await P2.s.put('pcDisco:pc1', { gb: 0.3, em: Date.now() }); await P2.vigiar(Date.now()); conf('43 PC sem espaço: não faz nada de madrugada', !(await P2.tarefas()).some(t => t.interna));
+  await P2.s.put('pcDisco:pc1', { gb: 0.6, em: Date.now() }); await P2.vigiar(Date.now()); const so = (await P2.tarefas()).find(t => t.interna === 'sonho'); if (so) { await poll(P2, K1, { ids: [] }); await res(P2, K1, so.id, 'feita', 'nada'); } await P2.vigiar(Date.now()); conf('31 com 0,6 GB relê o dia, mas não treina', !!so && !(await P2.tarefas()).some(t => t.interna === 'treino')); off = 0;
 }
 { // ---- painel e gasto
   const P = await setup(); const a = await manda(P, { texto: 'Organize as fotos do cardápio na pasta certa', tela: false }); await res(P, K1, a.id, 'pergunta', Q_PASTA + '\nPALPITE: 1'); off += 11 * 60e3; await P.vigiar(Date.now());
