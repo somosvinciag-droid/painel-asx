@@ -75,3 +75,23 @@ Também estão na lista branca (desligam sem publicar) os consertos de antes do 
 
 O teste 33BU (pc.teste.mjs) confere que todo nome da lista branca e todo `NOME.campo` desta tabela e dos itens 41+
 do CLAUDE.md existem no código com o tipo certo.
+
+## Ideias da noite de 22/12 (servidor/src/ideias.js)
+
+Só no PC do Leonardo (a 125 também soma o PC Gabriela). Tudo de uma vez: `IDEIAS.ligado` = false.
+
+| Ideia | O que faz | Interruptor | Sem publicar? |
+|---|---|---|---|
+| todas | liga/desliga o arquivo inteiro | `IDEIAS.ligado` | Sim |
+| 111 | erro, conector reiniciado ou girando em falso: volta ao último passo bom, uma vez | `PASSO.ligado` | Sim |
+| 112 | mede em segredo a cara da tarefa que falha; `CEDO.AGIR` = true faz trocar de caminho cedo | `CEDO.ligado`, `CEDO.AGIR` (nasce false) | Sim |
+| 18 | pergunta sem risco sai com palpite e relógio (`PALPITE.MIN` minutos) | `PALPITE.ligado` | Sim |
+| 20 | resposta que vale para sempre (esquecer uma: ajustar_pc com esquecer_sempre) | `SEMPRE.ligado` | Sim |
+| 21 | aposta em segredo na resposta dele; decidir sozinho só com autonomia dada por ele | `APOSTA.ligado` | Sim |
+| 35 | bronca vira prova (só dinheiro, publicação e tarefa grande) | `PROVA.ligado` | Sim |
+| 31 | de madrugada relê o dia e guarda lições | `SONHO.ligado` | Sim |
+| 34 | diz qual tarefa já fez parecido (ferramentas/colega.py no PC) | `COLEGA.ligado` | Sim |
+| 43 | treino de madrugada só leitura (`TREINO.MAX`, `TREINO.TETO_USD`) | `TREINO.ligado` | Sim |
+| 47 | agente do contra lê o plano da tarefa grande (`CONTRA.LETRAS`, `CONTRA.MAX_DIA`) | `CONTRA.ligado` | Sim |
+| 10 | página repetida: ler só o que mudou (ferramentas/mudou.py no PC) | `MUDOU.ligado` | Sim |
+| 125 | os 2 PCs somam só "tal caminho acertou N de M" por lugar | `METODOS.ligado` | Sim |

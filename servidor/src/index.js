@@ -1,6 +1,7 @@
 // Painel ASX — conector entre o Claude do Leonardo e a central do carro. (publicado por conector.yml)
 // Também leva tarefas para o PC dele (pc.js: /pc/* e as ferramentas *_pc).
 import { ParteDoPC, PC_FERRAMENTAS, PC_INSTRUCOES } from './pc.js';
+import { vigiaCampanhas, ferramentaVigia, VIGIA_FERRAMENTAS } from './vigia.js';
 import { ParteDoRobo, ROBO_FERRAMENTAS, ROBO_INSTRUCOES } from './robo.js';
 //
 // Duas pontas:
@@ -130,6 +131,7 @@ export class Central {
       }
       if (p === '/pc/vigiar' && vaga === 'asx') {
         if (request.headers.get('X-Painel-Interno') !== '1') return new Response('Não encontrado', { status: 404 });
+        this.ctx.waitUntil(vigiaCampanhas(this));   // 22/12 (116): vigia das campanhas, só lê e avisa
         return json(await this.pc.vigiar());
       }
       if (p.startsWith('/painel/') && vaga === 'asx' && request.method === 'GET') return await this.painel(p.slice('/painel/'.length).replace(/\/+$/, ''));
@@ -454,6 +456,7 @@ export class Central {
   async ferramenta(nome, a, vaga = 'asx') {
     const s = this.ctx.storage;
     if (vaga !== 'asx') return this.robo.ferramenta(nome, a);
+    if (nome === 'vigia_fontes' && vaga === 'asx') return ferramentaVigia(this, a || {});
     if (PC_FERRAMENTAS.some(f => f.name === nome)) return this.pc.ferramenta(nome, a, { sha256, iguais, painel: this.painelAgora });
     if (nome === 'estado_central') {
       const [visto, estado, registrado] = [await s.get('visto'), await s.get('estado'), await s.get('registrado')];
@@ -663,4 +666,4 @@ const FERRAMENTAS = [
   { name: 'mapa_da_central', description: 'Mapa dos apps de fábrica da central (NWD, câmera, CAN, rádio, ZLink): nomes dos avisos internos que cada um usa, permissões e propriedades. Serve para descobrir de onde vêm os dados do carro.', inputSchema: sem, annotations: { readOnlyHint: true } }
 ];
 
-const TODAS = FERRAMENTAS.concat(PC_FERRAMENTAS);
+const TODAS = FERRAMENTAS.concat(PC_FERRAMENTAS, VIGIA_FERRAMENTAS);

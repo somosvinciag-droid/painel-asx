@@ -1020,6 +1020,7 @@ export async function vigiar(P, agora = Date.now()) {
       if (agora - ((await s.get('pcVisto:' + (t.pc || 'pc1'))) || 0) >= VIGIA.OFFLINE_MS || pcCheio(info, agora)) naoComecou = false;
     }
     if ((t.estado !== 'rodando' && !esperaEmp && !naoComecou) || t.aguardando) continue;
+    if (t.interna) continue;   // 22/12: tarefa interna do servidor nunca avisa
     if (!pcDele(pcs.find(p => p.id === (t.pc || 'pc1'))) && agora - ((await s.get('pcVisto:' + (t.pc || 'pc1'))) || 0) >= VIGIA.OFFLINE_MS) continue;   // 33BI
     rodandoIds.add(t.id);
     const ultimo = naoComecou ? continuacaoDesde(t) : (t.atualizado || t.criado || agora);
@@ -1191,7 +1192,7 @@ export async function vigiar(P, agora = Date.now()) {
   // 29AE: o aviso do bom dia (tarefas da noite por PC, erros, gasto guardado e perguntas esperando).
   if (bomDia) {
     const ini = Date.parse(hoje + 'T00:00:00Z') + 3 * 3600e3 - (24 - BOM_DIA.DESDE_HORA) * 3600e3;
-    const daNoite = e => lista.filter(t => t.estado === e && (t.atualizado || t.criado || 0) >= ini && (t.atualizado || t.criado || 0) <= agora)
+    const daNoite = e => lista.filter(t => !t.interna && t.estado === e && (t.atualizado || t.criado || 0) >= ini && (t.atualizado || t.criado || 0) <= agora)
       .sort((a, b) => (a.atualizado || a.criado || 0) - (b.atualizado || b.criado || 0));
     const prontas = daNoite('feita'), erros = daNoite('erro');
     const perg = novo ? manha.map(m => m.t) : lista.filter(t => t.estado === 'pergunta');
@@ -1250,7 +1251,7 @@ export async function vigiar(P, agora = Date.now()) {
     const porPc = pcs.map(p => { const g = gasto[hoje] && gasto[hoje]['pc:' + p.id]; return g ? (p.apelido || p.nome) + ' ' + g.n + ' (US$ ' + g.custo.toFixed(2) + ')' : null; }).filter(Boolean);
     const esperando = lista.filter(t => t.estado === 'pergunta').length;
     // 18/12 (reclamação 127, "fala o que foi feito hoje"): o que ficou pronto hoje, por PC (até 5 por PC).
-    const prontas = lista.filter(t => t.estado === 'feita' && diaBR(t.atualizado || t.criado) === hoje);
+    const prontas = lista.filter(t => !t.interna && t.estado === 'feita' && diaBR(t.atualizado || t.criado) === hoje);
     const erros = lista.filter(t => t.estado === 'erro' && diaBR(t.atualizado || t.criado) === hoje).length;
     const porPcFeito = pcs.map(p => {
       const d = prontas.filter(t => (t.pc || 'pc1') === p.id);
@@ -1309,7 +1310,7 @@ export async function dadosPainel(P, agora = Date.now()) {
     const libAte = LIBERADO.ligado && P.liberadoAte ? await P.liberadoAte(pc.id) : 0;   // 33CA
     // 30AN: prontas e com erro hoje (a que ainda vai voltar para conferir algo de fora não conta como pronta).
     const deHoje = t => diaBR(t.atualizado || t.criado || 0) === hoje;
-    const prontas = minhas.filter(t => t.estado === 'feita' && !t.rev && !(t.voltar && t.voltar.em) && deHoje(t))
+    const prontas = minhas.filter(t => !t.interna && t.estado === 'feita' && !t.rev && !(t.voltar && t.voltar.em) && deHoje(t))
       .sort((a, b) => (b.atualizado || 0) - (a.atualizado || 0));
     const naTela = rodando.find(t => t.estado === 'rodando' && P.usaTela(t) && !(nAbas > 0 && t.aba));
     const dsc = DISCO.ligado && P.discoDe ? await P.discoDe(pc.id) : null;   // 33BG
@@ -1348,7 +1349,7 @@ export async function dadosPainel(P, agora = Date.now()) {
   const vg = BOM_DIA.MADRUGADA !== false ? (await P.s.get('pcVigia')) || {} : {};
   const madrugada = vg.madrugada && vg.madrugada.dia === hoje && horaBRnum(agora) < BOM_DIA.PAINEL_ATE ? vg.madrugada.linha : '';
   const mudados = typeof P.interruptores === 'function' ? await P.interruptores() : [];   // 33BN
-  return { pcs: out, esperando, clientes, tempos, melhorar, logins, lentas, mudados, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora, ...(madrugada ? { madrugada } : {}) };
+  return { pcs: out, esperando, clientes, tempos, melhorar, logins, lentas, mudados, hoje: { tarefas: total.n, custo: total.custo }, media7: Math.round(media * 100) / 100, agora, ...(madrugada ? { madrugada } : {}), ideias: P.placarIdeias ? await P.placarIdeias() : [] };
 }
 
 export function painelHtml(d) {
@@ -1437,13 +1438,19 @@ export function painelHtml(d) {
     <h2>Logins (últimas vezes)</h2>
     <ul>${d.logins.map(x => '<li>' + (deslogado(x) ? '<span class="al">' + esc(x) + '</span>' : esc(x)) + '</li>').join('')}</ul>
   </section>` : '';
+  // 22/12: quantas vezes cada ideia da noite agiu sozinha.
+  const ide = (d.ideias || []).length ? `
+  <section class="pc">
+    <h2>Ideias trabalhando</h2>
+    <ul>${d.ideias.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>
+  </section>` : '';
   const hoje = d.hoje || { tarefas: 0, custo: 0 };
   // 33BN: interruptor mudado pelo ajustar_pc (sem publicar de novo).
   const mud = (d.mudados || []).length ? '<p class="al">Mudado sem publicar: ' + d.mudados.map(x => esc(x.nome + ' = ' + x.valor + ' (padrão ' + x.padrao + ')')).join(', ') + '</p>' : '';
   const pct = d.media7 > 0 ? ' (' + Math.round(hoje.custo / d.media7 * 100) + '% da média)' : '';
   const vazio = '<section class="pc"><p class="vazio">Nenhum PC ligado.</p></section>';
   const corpo = novo
-    ? `${topo || vazio}${caixa}${prontas}${lt}${lp}${mel}${pcs.length || cli || tm || lg ? '<h2 class="det">Detalhes</h2>' : ''}${cartoes}${cli}${tm}${lg}`
+    ? `${topo || vazio}${caixa}${prontas}${ide}${lt}${lp}${mel}${pcs.length || cli || tm || lg ? '<h2 class="det">Detalhes</h2>' : ''}${cartoes}${cli}${tm}${lg}`
     : `${caixa}${cli}${cartoes || vazio}${tm}${lt}${lg}${mel}`;
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="30"><title>PCs — esteira</title>

@@ -1,5 +1,8 @@
 // Testes do conector do PC (servidor/src/pc.js) com um armazenamento falso. Rodar: node servidor/teste/pc.teste.mjs
 import { ParteDoPC } from '../src/pc.js';
+// 22/12: estes testes medem o que já existia; as ideias da noite têm o seu arquivo (ideias.teste.mjs). COM_IDEIAS=1 roda os dois juntos.
+import { IDEIAS } from '../src/ideias.js';
+if (!process.env.COM_IDEIAS) IDEIAS.ligado = false;
 let off = 0; const realNow = Date.now;
 // 18/12 (25S): o relógio dos testes começa sempre às 10 h de Brasília de hoje (lembrete de pergunta depende da hora).
 const BASE = (() => { const d = new Date(realNow()); d.setUTCHours(13, 0, 0, 0); return d.getTime() - realNow(); })();
@@ -1202,7 +1205,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const tipos = Object.fromEntries(Object.entries(t.properties).map(([k, v]) => [k, v.type + (v.enum ? ':' + v.enum.join('|') : '')]));
   const esperado = { texto: 'string', onde: 'string:geral|editor', pc: 'string', tela: 'boolean', peso: 'string:leve|normal|forte', reaproveitar: 'boolean',
     pc_confirmado: 'boolean', cliente: 'string', cliente_confirmado: 'boolean', urgente: 'boolean', sem_pausa: 'boolean', sem_ceder: 'boolean',
-    sem_insistir: 'boolean', sem_retentar: 'boolean', sem_empurrao: 'boolean', sem_voltar: 'boolean', sem_receita: 'boolean', revisar: 'boolean', origem: 'string' };
+    sem_insistir: 'boolean', sem_retentar: 'boolean', sem_empurrao: 'boolean', sem_voltar: 'boolean', sem_receita: 'boolean', sem_contra: 'boolean', revisar: 'boolean', origem: 'string' };
   conf('tarefa_no_pc: mesmos campos, tipos, enum e required', JSON.stringify(tipos) === JSON.stringify(esperado) && JSON.stringify(t.required) === '["texto","tela"]', { tipos, req: t.required });
   conf('tarefa_no_pc: nenhuma descrição de campo passa de 100 letras', Object.values(t.properties).every(v => !v.description || v.description.length <= 100));
 }
@@ -5279,10 +5282,12 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const M = await import('../src/pc.js');
   const { readFileSync } = await import('node:fs');
   const ler = r => readFileSync(new URL(r, import.meta.url), 'utf8');
-  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : undefined);
+  const I22 = await import('../src/ideias.js');   // 22/12: ideias
+  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : undefined);
+  const PADRAO_NAO = ['CEDO.AGIR'];   // nasce desligado (só mede)
   const existe = n => { const [o, c] = n.split('.'); const x = objDe(o); return !!x && typeof x === 'object' && Object.prototype.hasOwnProperty.call(x, c); };
   const sim = M.INTERR_SIM, num = Object.keys(M.INTERR_NUM);
-  const simRuins = sim.filter(n => !existe(n) || typeof objDe(n.split('.')[0])[n.split('.')[1]] !== 'boolean' || M.INTERR_PADRAO[n] !== true);
+  const simRuins = sim.filter(n => !existe(n) || typeof objDe(n.split('.')[0])[n.split('.')[1]] !== 'boolean' || M.INTERR_PADRAO[n] !== !PADRAO_NAO.includes(n));
   conf('33BU todo nome de INTERR_SIM existe e é boolean (padrão true)', sim.length >= 30 && simRuins.length === 0, simRuins);
   const numRuins = num.filter(n => { if (!existe(n)) return true; const [o, c] = n.split('.'); const v = objDe(o)[c]; const f = M.INTERR_NUM[n];
     return typeof v !== 'number' || !Array.isArray(f) || f[0] > f[1] || M.valorInterruptorOk(n, v) !== null || M.valorInterruptorOk(n, f[0]) !== null || M.valorInterruptorOk(n, f[1]) !== null ||
@@ -5291,15 +5296,17 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('33BU lista branca = INTERR_SIM + INTERR_NUM, sem repetido', Object.keys(M.INTERR_PADRAO).length === sim.length + num.length && new Set(sim).size === sim.length && !sim.some(n => n in M.INTERR_NUM));
   // O interruptor mexe no objeto exportado (o mesmo que o código lê): vira cada boolean, confere, volta.
   const salvo = Object.fromEntries(sim.map(n => [n, false]));
+  IDEIAS.ligado = true;
   M.aplicarInterruptores(salvo);
   const naoMudou = sim.filter(n => { const [o, c] = n.split('.'); return objDe(o)[c] !== false; });
   M.aplicarInterruptores({});
-  const naoVoltou = sim.filter(n => { const [o, c] = n.split('.'); return objDe(o)[c] !== true; });
+  const naoVoltou = sim.filter(n => { const [o, c] = n.split('.'); return objDe(o)[c] !== !PADRAO_NAO.includes(n); });
+  if (!process.env.COM_IDEIAS) IDEIAS.ligado = false;
   conf('33BU cada interruptor mexe no objeto que o código usa e volta ao padrão', naoMudou.length === 0 && naoVoltou.length === 0, { naoMudou, naoVoltou });
   const guardas = ['VIGIA.GUARDA', 'VIGIA.GUARDA_ANUNCIO', 'PC_DONO.ligado', 'INTERRUPTORES.ligado'];
   conf('33BU guardas fora da lista branca (e existem no código)', guardas.every(n => existe(n) && !(n in M.INTERR_PADRAO) && M.valorInterruptorOk(n, false) !== null), guardas.filter(n => !existe(n) || n in M.INTERR_PADRAO));
   // Nomes citados na documentação: OBJ.campo existe no objeto; identificador solto existe no código.
-  const fonte = ler('../src/esteira.js') + '\n' + ler('../src/pc.js');
+  const fonte = ler('../src/ideias.js') + ler('../src/esteira.js') + '\n' + ler('../src/pc.js');
   const nomesDoc = txt => { const out = new Set(); for (const m of txt.matchAll(/`([^`]+)`/g)) { const q = m[1];
     for (const x of q.matchAll(/\b([A-Z][A-Z_]{2,})\.([A-Za-z_]+)\b/g)) out.add(x[1] + '.' + x[2]);
     const id = q.match(/^(?:t\.)?([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?$/); if (id) out.add(id[1]); } return [...out]; };

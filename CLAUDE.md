@@ -709,4 +709,9 @@ Painel" (`CaboUsb.MODO_AA`); "app do celular" (`MODO_APP`, o JSON de antes) fica
   61. Pergunta de anúncio guardada (481d904): `VIGIA.GUARDA_ANUNCIO` (orçamento/conjunto/lance/criativo + verbo de mudança).
   62. Revisor da noite inteira (004e549): `BOM_DIA.JUNTA_ENC` (encerrada das 7 h dentro do bom dia), `VOLTA_PERDIDA.HERDA`.
   63. Aviso limpo (6d70ca5): `AVISO_LIMPO` (`limparAviso`, `cortarPalavra`) no aviso de pronta/erro e nas novidades.
+  64. Ideias escolhidas (22/12), em `servidor/src/ideias.js`, só no PC do Leonardo (`IDEIAS.PCS`): `PASSO` (111), `CEDO`
+      (112, só mede), `PALPITE` (18), `SEMPRE` (20), `APOSTA` (21), `PROVA` (35), `SONHO` (31), `COLEGA` (34), `TREINO`
+      (43), `CONTRA` (47), `MUDOU` (10), `METODOS` (125, também PC Gabriela, só contagens). `semRisco` barra dinheiro,
+      publicação, mensagem, apagar, senha, código e campanha. Tarefa interna (`t.interna`) nunca avisa. Lições, respostas
+      e provas novas ficam só no armazenamento, nunca no código (repositório público). Testes: `teste/ideias.teste.mjs`.
   Desfazer a noite (itens 41+ e 33BO-33BT): tabela em `servidor/DESFAZER-NOITE-18-12.md` (teste 33BU confere os nomes).
