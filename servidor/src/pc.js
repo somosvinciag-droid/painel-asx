@@ -1247,6 +1247,7 @@ export class ParteDoPC {
       return json({ ok: true, cancelar: true });
     }
     const linha = String(c.linha || '').slice(0, 300);
+    if (t.interna && await this.barraInterna(t, lista, pc, linha)) return json({ ok: true, cancelar: true });   // 22/12 (47): só leitor não age
     t.progresso = (t.progresso || []).concat(linha).slice(-PC_MAX_LINHAS);
     { const k = linha.trim().toLowerCase();   // 33BA: conta andamento novo (para saber se a volta teve progresso)
       if (k && !soEspera(k) && (t.sem_pausa ? k !== String(t.progresso.at(-2) || '').trim().toLowerCase() : !(t.vistos || []).includes(k))) t.novos = (t.novos || 0) + 1; }
@@ -2510,7 +2511,7 @@ export class ParteDoPC {
 
     if (nome === 'listar_tarefas_pc') {
       const n = Math.max(1, Math.min(Number(a.quantas) || 10, PC_MAX_TAREFAS));
-      let lista = (await this.tarefas()).filter(t => !t.interna || a.internas === true);   // 22/12: as internas do servidor só com internas = true
+      let lista = (await this.tarefas()).filter(t => !t.interna || a.internas === true || a.internas === 'true');   // 22/12: as internas do servidor só com internas = true
       if (a.pc) {
         const e = await this.escolher(a.pc);
         if (e.erro) return e;

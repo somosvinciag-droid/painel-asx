@@ -193,7 +193,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   await and(P, K1, a.id, 'Usando playwriter: state.page'); await res(P, K1, a.id, 'feita', 'Gasto lido: 10 cliques em Poços.\nCOMO FIZ: abri a conta e li a tabela');
   const b = await manda(P, { texto: ped, tela: true, cliente: 'Loja Teste' });
   conf('34 2ª vez: diz quem já fez e como perguntar', b.item.texto.includes('tarefa ' + a.id) && /colega\.py sessao-/.test(b.item.texto), b.item.texto.slice(-1500));
-  conf('10 2ª vez na mesma página: ler só o que mudou', /mudou\.py <cliente-pagina>/.test(b.item.texto));
+  conf('10 2ª vez na mesma página: ler só o que mudou', /mudou\.py" <cliente-lugar-pagina>/.test(b.item.texto));
   await res(P, K1, b.id, 'feita', 'Gasto lido de novo, 12 cliques.');
   const c = await manda(P, { texto: ped.replace('Loja Teste', 'Padaria Sol'), tela: true, cliente: 'Padaria Sol' }); conf('34 outro cliente não recebe a tarefa do primeiro', !c.item || !/QUEM JÁ FEZ/.test(c.item.texto), c.item);
   if (c.id) await res(P, K1, c.id, 'feita', 'Li tudo, 3 cliques.');
@@ -222,6 +222,16 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   conf('47 a tarefa começa sozinha com os cuidados, sem aviso no celular', it && it.tipo === 'nova' && /UM AGENTE DO CONTRA/.test(it.texto) && /separar pela coluna tipo/.test(it.texto) && P.av.length === n, { fila, av: P.av.slice(n) });
   const r2 = await T(P, { texto: grande + ' Lote dois.', pc: L, tela: false }); off += 4 * 60e3; await P.vigiar(Date.now()); fila = (await poll(P, K1, { ids: [] })).o.tarefas;
   conf('47 demorou 3 min: começa sem ele', fila.some(x => x.id === r2.id && x.tipo === 'nova'), fila.map(x => x.tipo + x.id));
+  conf('47 demorou: o do contra é parado (nunca dois na mesma tarefa)', !fila.some(x => x.tipo === 'nova' && /AGENTE DO CONTRA\. Abaixo/.test(x.texto)) && (await P.tarefas()).filter(x => x.interna === 'contra').every(x => x.fimInterna), fila.map(x => x.tipo + x.id));
+  { // 22/12 3h02: o do contra fez o plano em vez de só ler
+    const r9 = await T(P, { texto: grande + ' Abra https://loja.exemplo/admin?id=123456789 e rode `python subir.py --tudo` em "C:\\Users\\x\\Meu Drive\\fotos do bar". git push origin main', pc: L, tela: false }); const f9 = (await poll(P, K1, { ids: [] })).o.tarefas; const c9 = f9.find(x => x.tipo === 'nova');
+    conf('47 o plano vai sem link, pasta, comando nem número', c9 && !/https|123456789|subir\.py|Users|git push/.test(c9.texto) && /\[link\]/.test(c9.texto) && /\[comando\]/.test(c9.texto) && /\[pasta ou arquivo\]/.test(c9.texto), c9 && c9.texto.slice(-700));
+    const i1 = await and(P, K1, c9.id, 'O PC começou a tarefa.'); const i2 = await and(P, K1, c9.id, 'Rodando no computador: cd x'); const i3 = await and(P, K1, c9.id, 'Rodando no computador: outra');
+    const g9 = (await poll(P, K1, { ids: [] })).o.tarefas; const t9 = await tar(P, r9.id);
+    conf('47 a primeira ação do contra para ele na hora e a tarefa segue sem ele', !i1.cancelar && i2.cancelar === true && i3.cancelar === true && g9.some(x => x.id === r9.id && x.tipo === 'nova' && !/UM AGENTE DO CONTRA/.test(x.texto)) && t9.progresso.some(l => /não valeu desta vez/.test(l)), { i1, i2, i3, g9: g9.map(x => x.tipo + x.id), p: t9.progresso });
+    const av9 = P.av.length; await res(P, K1, c9.id, 'cancelada', 'Tarefa parada.'); conf('47 o fim atrasado do parado não mexe na tarefa nem avisa', ['fila', 'rodando'].includes((await tar(P, r9.id)).estado) && P.av.length === av9);
+    await and(P, K1, r9.id, 'O PC começou a tarefa.'); const ok9 = await and(P, K1, r9.id, 'Rodando no computador: ls'); conf('47 a tarefa de verdade age normal', !ok9.cancelar);
+  }
   const r3 = await T(P, { texto: grande, pc: G, tela: false }); conf('47 PC Gabriela: direto', (await poll(P, K2, { ids: [] })).o.tarefas.some(x => x.id === r3.id));
   const r4 = await T(P, { texto: 'Liste os arquivos da pasta', pc: L, tela: false }); conf('47 tarefa pequena: direto', (await poll(P, K1, { ids: [] })).o.tarefas.some(x => x.id === r4.id));
   const r5 = await T(P, { texto: grande + ' Agora.', pc: L, tela: false, urgente: true }); conf('47 urgente: direto', (await poll(P, K1, { ids: [] })).o.tarefas.some(x => x.id === r5.id), r5);
