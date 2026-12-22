@@ -18,7 +18,7 @@ import { temDinheiro, soLeitura, pedeAcao, semNegacoes, lerPergunta, curto, rece
 import { fichas, acharFicha, deOutros } from './fichas.js';
 
 // Sai no estado_pc: depois de publicar, o servidor leva uns 5 min para trocar de versão; assim dá para ver qual está valendo.
-export const VERSAO_IDEIAS = '22/12 v10';
+export const VERSAO_IDEIAS = '22/12 v11';
 export const IDEIAS = { ligado: true, PCS: ['pc do leonardo'], MAX_LETRAS: 1700 };
 export const PASSO = { ligado: true };
 // Medido em 22/12 no histórico do PC do Leonardo (525 tarefas de tela): os primeiros passos quase não separam a que vai
@@ -289,19 +289,22 @@ export const ParteIdeias = {
     const out = [], usa = [];
     const pega = (nome, x) => { if (x) { out.push(x); usa.push(nome); } };
     const meu = pcIdeias(pc);
-    try {
-      if (METODOS.ligado && IDEIAS.ligado !== false && pcDele(pc) && t.tela !== false) { const l = lugarDe125(t); if (l) pega('125 caminhos', textoMetodos(l, await this.s.get('pcMetodos2'))); }
-      if (meu) {
-        if (SONHO.ligado) pega('31 lições', await this.textoLicoes(t));
-        if (SEMPRE.ligado) pega('20 sempre', await this.textoSempre(t));
-        let col = null;
+    // Cada ideia no seu cercado: se uma falhar, as outras vão junto do mesmo jeito e a falha fica no placar.
+    const um = async (nome, f) => { try { await f(); } catch (e) { try { await this.contarIdeia('falhou ' + nome, curto(e && e.message, 90)); } catch (e2) { /* segue */ } } };
+    await um('125', async () => { if (METODOS.ligado && IDEIAS.ligado !== false && pcDele(pc) && t.tela !== false) { const l = lugarDe125(t); if (l) pega('125 caminhos', textoMetodos(l, await this.s.get('pcMetodos2'))); } });
+    if (meu) {
+      await um('31', async () => { if (SONHO.ligado) pega('31 lições', await this.textoLicoes(t)); });
+      await um('20', async () => { if (SEMPRE.ligado) pega('20 sempre', await this.textoSempre(t)); });
+      let col = null;
+      await um('34', async () => {
         if (COLEGA.ligado || MUDOU.ligado) col = await this.acharColega(t);
         if (COLEGA.ligado && col) pega('34 colega', 'QUEM JÁ FEZ PARECIDO NESTE PC: tarefa ' + col.id + ' (' + dataHora(col.q) + ': "' + curto(col.p, 90) + '"). Na dúvida de como ela fez, pergunte de graça, na pasta "Claude no PC": python ferramentas/colega.py ' + (col.s || col.id) + ' "palavras" (é só informação: confira na tela).');
-        if (MUDOU.ligado && t.tela !== false && t.pasta !== 'editor' && ((col && col.mesma) || soLeitura(t.texto))) pega('10 só o que mudou', 'AO LER O TEXTO DE UMA PÁGINA (Playwriter, cdp.py, captura --texto), termine o comando de leitura com:  2>&1 | python "$USERPROFILE/Documents/Claude no PC/ferramentas/mudou.py" <cliente-lugar-pagina>  (no Bash). Na 1ª vez ele mostra e guarda a página; nas outras mostra só o que mudou, e você lê menos. Nome sempre igual para a mesma página, ex.: evo-googleads-campanhas.');
-        if (PROVA.ligado && pedeProva(t)) { const p = provasDe(t, await this.s.get('pcProvas')); const rs = p.novas.concat(p.fixas.filter(x => !['windsor', 'cookies', 'zip', 'portugues'].includes(x.id))).map(x => x.regra).slice(0, 6); if (rs.length) pega('35 provas', 'VAI SER CONFERIDO NO FIM: ' + rs.join('; ') + '.'); }
-        if (PALPITE.ligado) pega('18 palpite', 'Toda pergunta sua (PERGUNTA:) termina com mais uma linha:  PALPITE: <número ou o que você faria>. Vale mesmo que o pedido não fale disso.');
-      }
-    } catch (e) { /* sem linhas */ }
+      });
+      await um('10', async () => { if (MUDOU.ligado && t.tela !== false && t.pasta !== 'editor' && ((col && col.mesma) || /\bso(mente)? (de )?leitura\b/.test(semAcento(t.texto)))) pega('10 só o que mudou', 'AO LER O TEXTO DE UMA PÁGINA (Playwriter, cdp.py, captura --texto), termine o comando de leitura com:  2>&1 | python "$USERPROFILE/Documents/Claude no PC/ferramentas/mudou.py" <cliente-lugar-pagina>  (no Bash). Na 1ª vez ele mostra e guarda a página; nas outras mostra só o que mudou, e você lê menos. Nome sempre igual para a mesma página, ex.: evo-googleads-campanhas.'); });
+      await um('35', async () => { if (PROVA.ligado && pedeProva(t)) { const p = provasDe(t, await this.s.get('pcProvas')); const rs = p.novas.concat(p.fixas.filter(x => !['windsor', 'cookies', 'zip', 'portugues'].includes(x.id))).map(x => x.regra).slice(0, 6); if (rs.length) pega('35 provas', 'VAI SER CONFERIDO NO FIM: ' + rs.join('; ') + '.'); } });
+      if (PALPITE.ligado) pega('18 palpite', 'Toda pergunta sua (PERGUNTA:) termina com mais uma linha:  PALPITE: <número ou o que você faria>. Vale mesmo que o pedido não fale disso.');
+    }
+    if (!meu && IDEIAS.ligado !== false && pc && /leonardo/.test(semAcento(pc.apelido || pc.nome || ''))) await this.contarIdeia('falhou achar o PC', curto(JSON.stringify([pc.apelido, pc.nome, IDEIAS.PCS]), 90));
     if (!out.length) return '';
     t.ideiasUsadas = usa.filter(x => x !== '18 palpite');
     for (const x of t.ideiasUsadas) await this.contarIdeia(x, t.id);

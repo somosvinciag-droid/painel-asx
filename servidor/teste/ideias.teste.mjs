@@ -211,6 +211,11 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   const d = await manda(P, { texto: ped, tela: true, cliente: 'Loja Teste' }); conf('31 a lição vai na próxima tarefa do cliente', /LIÇÕES DOS OUTROS DIAS.*Insights e relatórios/.test((d.item || {}).texto || ''), (d.item || {}).texto);
   conf('tudo junto cabe no limite de letras', ((await tar(P, d.id)).ideias || '').length <= I.IDEIAS.MAX_LETRAS);
 }
+{ // ---- uma ideia quebrada não derruba as outras
+  const P = await setup(); P.acharColega = async () => { throw new Error('quebrei'); };
+  const a = await manda(P, { texto: 'SÓ LEITURA. Abra a página da loja e responda em 1 linha', tela: true });
+  const i = (await tar(P, a.id)).ideias || ''; conf('ideia que quebra: as outras vão e a falha fica no placar', /PALPITE/.test(i) && /mudou\.py/.test(i) && (await P.placarIdeias()).some(x => /falhou 34.*quebrei/.test(x)), i);
+}
 { // ---- 47 agente do contra
   const P = await setup(); const grande = 'Monte a planilha com todos os produtos da loja de teste e crie as abas. ' + 'Cada aba tem nome, medida e foto de um grupo de produtos. '.repeat(30);
   const r = await T(P, { texto: grande, pc: L, tela: false }); let fila = (await poll(P, K1, { ids: [] })).o.tarefas;

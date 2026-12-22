@@ -2361,7 +2361,7 @@ export class ParteDoPC {
       const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}), ...(costuma ? { costuma_levar: costuma } : {}) };
       if (a.origem) t.origem = String(a.origem).slice(0, 60);
       // 22/12: linhas das ideias (lições, quem já fez, caminhos, provas) e o agente do contra na tarefa grande.
-      try { t.ideias = await this.linhasIdeias(t, pc); if (!t.ideias) delete t.ideias; } catch (e) { delete t.ideias; }
+      try { t.ideias = await this.linhasIdeias(t, pc); if (!t.ideias) delete t.ideias; } catch (e) { delete t.ideias; try { await this.contarIdeia('falhou linhas', curto(e && e.message, 90)); } catch (e2) { /* segue */ } }
       let contra = false;
       try { contra = await this.querContra(t, a, pc); } catch (e) { contra = false; }
       if (this.usaTela(t)) { try { await this.darVezAoDono(pc.id); } catch (e) { /* segue */ } }   // 22/12 (43)
