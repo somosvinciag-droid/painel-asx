@@ -28,8 +28,8 @@ export const APOSTA = { ligado: true, MIN: 10, ACERTO: 0.9 };
 export const PROVA = { ligado: true, MAX: 40 };
 export const SONHO = { ligado: true, LICOES: 150, DIAS: 45, USAR: 3 };
 export const COLEGA = { ligado: true, DIAS: 14, POR_DIA: 250, PARECIDA: 0.5 };
-export const TREINO = { ligado: true, MAX: 2, TETO_USD: 1.5, DE: 3, ATE: 6, LIMITE_MIN: 10, DISCO_GB: 1 };
-export const CONTRA = { ligado: true, LETRAS: 1500, ESPERA_MS: 3 * 60e3, MAX_DIA: 12 };
+export const TREINO = { ligado: true, MAX: 2, TETO_USD: 1.5, DE: 3, ATE: 6, LIMITE_MIN: 10, DISCO_GB: 1, CUSTO_USD: 0.5 };
+export const CONTRA = { ligado: true, LETRAS: 1500, ESPERA_MS: 3 * 60e3, MAX_DIA: 8 };
 export const MUDOU = { ligado: true };
 export const METODOS = { ligado: true, MIN: 4, TETO: 40 };
 
@@ -45,19 +45,43 @@ export function pcIdeias(pc) {
 // ---------------------------------------------------------------- risco
 // O que NUNCA é decidido sozinho (18, 20, 21): dinheiro, publicar, mensagem, apagar, senha/código/login, campanha,
 // instalar, termos, preço/estoque, conta. Na dúvida, é risco.
-const RISCO = /r\$|\bdinheiro|\bpag(ar|o|a|as|ue\w*|ou|amento\w*)\b|\bcompr(a|ar|e|o|as)\b|\bpix\b|\bpublic\w*|\bpost(ar|e|o|a|ad\w*|agem|agens)\b|\bapag\w*|\bexclu\w*|\bdelet\w*|\bremov\w*|\blixeira|\bsobrescrev\w*|\bsubstitu\w*|\benvi\w*|\bmand(ar|e|o|a)\b|\brespond(er|o) (ao|a|o|os|as) |mensage|whats|e-?mail|\bsms\b|\btermos?\b|\bsenha|\bcodigos?\b(?! (do|fonte))|\bcartao|\bassin\w*|campanha|\banunci|orcament|\bverba|\blances?\b|\bconjunto|\bcriativ|impulsion|\b(re|des)?ativ(a|ar|e|o)\b|\bpaus(a|ar|e|o)\b|\b(des)?lig(ar|o|a|ue)\b|\binstal\w*|permiss|\bautoriz|\baprov|conta nova|cri(ar|o) (uma )?conta|\bcri(ar|o) (um |uma )?perfil|\blogin|\blogad|deslogad|\bentrar na conta|captcha|2fa|dois fatores|verificac|\bprecos?\b|\bestoque|\bcupo(m|ns)\b|\bfrete|\bdescont|\bestorn|reembols|\bcancel|\bcontrato|\bdocumento|\bcpf\b|\bcnpj\b|outro cliente|cliente errado|\bbanco\b|\bcrypto|\baposta|\breinici\w*|\bdesligar o pc|\bformat(ar|o)\b/;
-const RISCO_PEDIDO = /r\$|\bpag(ar|ue)\b|\bcompr(ar|e)\b|\bpublic(ar|a|que|acao)\b|\bpost(ar|e|agem)\b|\bapag(ar|a|ue)\b|\bexclu(ir|a|i)\b|\benvi(ar|e|a)\b|\bmand(ar|e) (a |uma |um |o )?(mensag|msg|whats|e-?mail)|campanha|\banunci|orcament|\bverba|\blances?\b|\bpreco|\bestoque|\bcupom|\bfrete|\bsenha|\binstal/;
+// Duas travas somadas (revisor de 22/12: só lista de palavra proibida deixava passar "subo o post?", "coloco no ar?"):
+// 1) a pergunta inteira tem de ser de um tipo inofensivo (qual pasta, ordem, nome, formato… ou "continuo?");
+// 2) nem a pergunta inteira, nem o pedido, nem o que ele pediu depois na mesma tarefa podem citar ação ou assunto de risco.
+const ACAO_RISCO = new RegExp('\\b(?:' + [
+  'publi[cq]', 'despubli[cq]', 'post(?:ar|e|o|a|ei|ou|ad\\w*|ag\\w*|em|amos|ando)\\b', 'sub(?:o|ir|a|e|iu|am|imos|indo)\\b', 'no ar\\b', 'colo[cq]', 'apli[cq]', 'lan[c](?:o|ar|e|em)\\b', 'program(?:o|ar|e)\\b', 'divulg', 'promov', 'bot(?:o|ar|e)\\b', 'adicion', 'inclu(?:o|ir|a|am)\\b', 'defin(?:o|ir|a)\\b', 'configur', 'agend', 'dispar', 'envi', 'reenvi', 'encaminh', 'mand(?:o|ar|e|a|ei|em|ando|ad\\w*)\\b', 'repass',
+  'avis(?:o|ar|e|ando)\\b', 'respond', 'comuni[cq]', 'notifi[cq]', 'convid', 'cham(?:o|ar|e)\\b', 'lig(?:o|ar|ue|uem|ad\\w*|ando)\\b', 'relig', 'deslig', 'ativ(?:o|a|ar|e|em|ando|ad\\w*)\\b', 'reativ', 'desativ', 'paus', 'despaus', 'encerr', 'finaliz', 'conclu(?:o|ir|a|indo)\\b', 'confirm',
+  'aprov', 'reprov', 'autoriz', 'permit', 'permiss', 'liber', 'conced', 'acessos?\\b', 'compartilh', 'concord', 'aceit', 'assin', 'pag(?:o|a|ar|as|ue\\w*|ou|amos|ando|amento\\w*)\\b', 'pix\\b', 'transf[ei]r', 'compr(?:o|a|ar|as|e|em|ou|ando|ad\\w*)\\b', 'gast', 'invest', 'deposit', 'cobr', 'estorn', 'reembols', 'saca(?:r|m)?\\b', 'saque', 'contrat', 'renov',
+  'apag', 'exclu', 'delet', 'remov', 'elimin', 'descart', 'limp', 'lixeira', 'jog(?:o|ar|ue) fora', 'tir(?:o|ar|e|em|ando)\\b', 'sobrescrev', 'substitu', 'tro[cq]', 'mud(?:o|ar|e|a|em|ando|anca\\w*)\\b', 'alter(?:o|ar|e|a|em|ac\\w*|ando)\\b', 'edit(?:o|ar|e|em|ando)\\b', 'ajust', 'aument', 'diminu', 'reduz', 'zer(?:o|ar|e)\\b', 'mov(?:o|er|a|am|endo)\\b', 'mex(?:o|er|a|am|endo)\\b', 'renom', 'formatar\\b', 'desfa[cz]', 'restaur',
+  'instal', 'desinstal', 'atualiz', 'reinici', 'login', 'logar', 'logad', 'deslog', 'entr(?:o|ar|e|em|ando) (?:na|no|em|com)\\b', 'senha', 'codigos?\\b(?! (?:do|fonte))', 'pin\\b', 'token', 'chave', 'cadastr', 'inscrev', 'conect', 'desconect', 'vincul', 'digit(?:o|ar|e)\\b', 'preench', 'clic(?:o|ar)\\b', 'clique', 'fech(?:o|ar|e|em)\\b', 'cancel', 'registr', 'cri(?:o|ar|e) (?:uma |um |a |o )?(?:conta|perfil|pagina|usuario)', 'captcha', 'verificac', 'bloque', 'desbloque', 'denunci', 'negoci', 'vend(?:o|er|a)\\b', 'fatur', 'emit'
+].join('|') + ')');
+const ASSUNTO_RISCO = /r\$|us\$|\breais\b|\breal\b|\bdinheiro|por dia\b|campanha|\banunci|\bads\b|orcament|\bverba|\blances?\b|\bconjunto|\bcriativ|impulsion|\bprecos?\b|\bestoque|\bcupo(?:m|ns)\b|\bfrete|\bdescont|\bvalor(?:es)?\b|\bsaldo|\bcontratos?\b|\bdocumento|\bcpf\b|\bcnpj\b|\bcartao|\bbanco\b|\bboleto|\btermos?\b|\bwhats|\bzap\b|\bmensage|\be-?mail|\bsms\b|\bstor(?:y|ies)\b|\breels?\b|\bfeed\b|\bposts?\b|outro cliente|cliente errado|\bcripto|\bcrypto|\baposta|\bpedido (?:do|da|de) cliente|\bprodutos?\b/;
+const INOFENSIVA = /\b(?:qual|que|quais|em que|em qual) (?:pasta|ordem|nome|titulo|formato|tamanho|idioma|lingua|unidade|coluna|linha|planilha|arquivo|versao do arquivo)\b|\bonde (?:eu )?(?:salvo|guardo|deixo|gravo)\b|\bem (?:coluna|linha|letras|paginas|tabela|lista|ordem)\b|\b(?:ordem alfabetica|ordem de (?:data|tamanho|nome)|linhas vazias|pdf ou|word ou|excel ou|csv ou|png ou|jpg ou|resumo ou|curt[oa] ou|com ou sem (?:data|numero|titulo|linhas))\b/;
+const DIZ_SO_LEITURA = /\b(?:so|somente|apenas) (?:de )?leitura\b/;
+const semNegar = x => semNegacoes(semAcento(x).replace(/\bnao (?:se )?(?:esque[cq]\w*|deix\w*|pare\w*|demor\w*)( de| que)?/g, ' ')).replace(/\b(?:o|os|do|dos|de|quanto|total) gastos?\b/g, ' ');
 
-// A parte da resposta que É a pergunta (o relato que vem depois não decide nada).
+// A pergunta sem as linhas que o agente põe para o sistema (o resto todo é conferido: opções e relato incluídos).
 export function corpoPergunta(resposta) {
-  return String(resposta || '').split(/\n\s*[*_]*(?:[ÚUúu]ltimo texto|COMO FIZ|Estado salvo em|TEMPOS|ARQUIVOS|PALPITE)[^:\n]{0,40}:/i)[0];
+  return String(resposta || '').split('\n').filter(l => !/^[ \t>*_#-]*(?:PALPITE|TEMPOS|COMO FIZ)\s*:/i.test(l)).join('\n').trim();
+}
+export function temRisco(x) { const q = semAcento(x); return ACAO_RISCO.test(q) || ASSUNTO_RISCO.test(q) || temDinheiro(q); }
+// O pedido e tudo o que ele pediu depois na mesma tarefa. "Só leitura" escrito por ele libera citar o assunto, nunca a ação.
+export function pedidoSemRisco(t) {
+  const p = [t.texto].concat(t.pedidos || []).map(semNegar).join('\n');
+  if (ACAO_RISCO.test(p.replace(DIZ_SO_LEITURA, ' '))) return false;
+  return DIZ_SO_LEITURA.test(semAcento(t.texto)) && !(t.pedidos || []).some(temRisco) || !(ASSUNTO_RISCO.test(p) || temDinheiro(p));
+}
+// 111: só continua sozinha a tarefa que não faz nada que não possa ser feito duas vezes (ler, listar, contar, organizar).
+export function podeRepetir(t) {
+  const p = [t.texto].concat(t.pedidos || []).map(semNegar).join('\n');
+  return !ACAO_RISCO.test(p.replace(DIZ_SO_LEITURA, ' ')) && (pedidoSemRisco(t) || !pedeAcao(t.texto));
 }
 export function semRisco(t) {
-  if (!t || t.urgente || t.conferente || t.pasta === 'editor' && /questionario|\bestilo\b/.test(semAcento(t.resposta))) return false;
-  const q = semAcento(corpoPergunta(t.resposta));
-  if (!q || RISCO.test(q) || temDinheiro(q) || pareceDeslogado(q, 'pergunta')) return false;
-  const p = semNegacoes(semAcento(t.texto));
-  return soLeitura(t.texto) || !(RISCO_PEDIDO.test(p) || temDinheiro(p));
+  if (!t || t.urgente || t.conferente || t.pasta === 'editor') return false;
+  const q = corpoPergunta(t.resposta);
+  if (!q || temRisco(q) || pareceDeslogado(semAcento(q), 'pergunta')) return false;
+  if (!INOFENSIVA.test(semAcento(q)) && (!soContinuar(q) || /\bcom (?:isso|ist[oa]|ess[ae]|est[ae]|o|a|os|as)\b/.test(semAcento(q)))) return false;
+  return pedidoSemRisco(t);
 }
 
 // ---------------------------------------------------------------- 18: palpite
@@ -360,7 +384,7 @@ export const ParteIdeias = {
 
   // ---- 111
   podePasso(t) {
-    return PASSO.ligado && IDEIAS.ligado !== false && !t.interna && !t.passoVoltou && !t.sem_retentar && !t.cancelou && !t.rev && !t.urgente && !!t.sessao && t.tipo !== 'manutencao' &&
+    return PASSO.ligado && IDEIAS.ligado !== false && !t.interna && !t.passoVoltou && !t.sem_retentar && !t.cancelou && !t.rev && !t.urgente && podeRepetir(t) && !!t.sessao && t.tipo !== 'manutencao' &&
       t.antesPrint === undefined && t.antesVolta === undefined && !(t.voltar && t.voltar.conferindo);   // no meio de uma conferência: fecha com a entrega de antes, como sempre
   },
 
@@ -375,18 +399,18 @@ export const ParteIdeias = {
     const cat = catPergunta(t);
     const s = SEMPRE.ligado && t.sessao && (t.sempreUsos || 0) < SEMPRE.MAX_USOS ? await this.acharSempre(t, p) : null;
     const palpite = acharPalpite(t.resposta, x.palpite);
-    const okPalpite = palpite && !RISCO.test(semAcento(palpite)) ? palpite : null;
+    const okPalpite = palpite && !temRisco(palpite) ? palpite : null;
     const ap = APOSTA.ligado ? await this.apostar(t, cat, p, s && s.resposta, okPalpite) : null;
     if (s) {
       t.sempreUsos = (t.sempreUsos || 0) + 1;
       await this.usouSempre(s.id);
-      await this.continuarComResposta(t, lista, s.resposta + ' (resposta que o Leonardo deu antes e que vale sempre; se não servir aqui, pare e pergunte)', { linha: 'Respondi sozinho com a resposta que vale sempre (' + s.id + '): ' + curto(s.resposta, 80) });
+      await this.continuarComResposta(t, lista, s.resposta + ' (resposta que o Leonardo deu antes e que vale sempre; vale só para esta pergunta, não autoriza publicar, pagar, apagar, enviar nem mudar campanha; se não servir aqui, pare e pergunte)', { linha: 'Respondi sozinho com a resposta que vale sempre (' + s.id + '): ' + curto(s.resposta, 80) });
       await this.contarIdeia('20 respondeu sozinho', t.id + ': ' + curto(s.resposta, 60));
       return true;
     }
     if (ap && ap.decide && t.sessao && (t.sempreUsos || 0) < SEMPRE.MAX_USOS) {
       t.sempreUsos = (t.sempreUsos || 0) + 1;
-      await this.continuarComResposta(t, lista, ap.resp + ' (é o que o Leonardo costuma responder; se não servir aqui, pare e pergunte)', { linha: 'Decidi sozinho, como o Leonardo costuma responder (' + cat + '): ' + curto(ap.resp, 80) });
+      await this.continuarComResposta(t, lista, ap.resp + ' (é o que o Leonardo costuma responder; vale só para esta pergunta, não autoriza publicar, pagar, apagar, enviar nem mudar campanha; se não servir aqui, pare e pergunte)', { linha: 'Decidi sozinho, como o Leonardo costuma responder (' + cat + '): ' + curto(ap.resp, 80) });
       await this.contarIdeia('21 decidiu sozinho', t.id + ': ' + curto(ap.resp, 60));
       return true;
     }
@@ -425,7 +449,7 @@ export const ParteIdeias = {
   regraSempre(t, texto) {
     if (!SEMPRE.ligado || IDEIAS.ligado === false || !semRisco(t)) return null;
     const p = lerPergunta(t.resposta, 4000), r = comoOpcao(texto, p.opcoes), v = palavras(p.pergunta);
-    if (v.length < 3 || !r || RISCO.test(semAcento(r))) return null;
+    if (v.length < 3 || !r || temRisco(r)) return null;
     return { cliente: t.cliente || '', tipo: tipoPergunta(t.resposta), v, pergunta: curto(p.pergunta, 160), resposta: r };
   },
   async guardarSempre(regra) {
@@ -542,7 +566,7 @@ export const ParteIdeias = {
       if (t.treinou) { try { t.treinou = await this.guardarReceita(pc.id, t); } catch (e) { t.treinou = false; } }
       await this.contarIdeia('43 treinou', (t.treinou ? 'achou o caminho: ' : 'não achou: ') + t.chaveReceita);
     }
-    if (['sonho', 'treino'].includes(t.interna)) { const n = (await this.s.get('pcNoite')) || {}; n.usd = Math.round(((n.usd || 0) + ((t.gasto && t.gasto.custo_usd) || 0)) * 1000) / 1000; n.rodando = null; await this.s.put('pcNoite', n); }
+    if (['sonho', 'treino'].includes(t.interna)) { const n = (await this.s.get('pcNoite')) || {}; n.usd = Math.round(((n.usd || 0) - (n.rodando === t.id ? TREINO.CUSTO_USD : 0) + ((t.gasto && t.gasto.custo_usd) || (n.rodando === t.id ? TREINO.CUSTO_USD : 0))) * 1000) / 1000; n.rodando = null; await this.s.put('pcNoite', n); }
   },
 
   // ---- 47: agente do contra
@@ -587,7 +611,7 @@ export const ParteIdeias = {
   // ---- a cada volta do vigia (1 min)
   async vigiarIdeias(agora = Date.now()) {
     if (IDEIAS.ligado === false) {   // desligado com tarefa esperando o contra: solta
-      const l = await this.tarefas(); for (const t of l.filter(x => x.contra && x.estado === 'fila')) await this.soltarContra(t, l);
+      for (const { id } of (await this.tarefas()).filter(x => x.contra && x.estado === 'fila')) { const l = await this.tarefas(), t = l.find(x => x.id === id); if (t && t.contra) await this.soltarContra(t, l); }
       return {};
     }
     await this.semearIdeias();
@@ -602,9 +626,35 @@ export const ParteIdeias = {
     return feito;
   },
 
+  // Interna da madrugada que ficou parada (PC caiu, conector reiniciou) ou passou das 6 h: fecha calada e sai da fila do PC.
+  async fecharNoite(agora, dentro) {
+    const lista = await this.tarefas();
+    const velhas = lista.filter(t => ['sonho', 'treino'].includes(t.interna) && ['fila', 'rodando', 'erro', 'pergunta'].includes(t.estado) && (!dentro || agora - t.criado > 40 * 60e3 || ['erro', 'pergunta'].includes(t.estado)));
+    if (velhas.length) await this.pararInternas(lista, velhas);
+  },
+  async pararInternas(lista, quais) {
+    for (const t of quais) {
+      const naTela = !!t.entregue && ['fila', 'rodando'].includes(t.estado), id = t.pc || 'pc1', k = 'pcFila:' + id;
+      t.estado = 'feita'; t.fimInterna = 'parada'; t.atualizado = Date.now();
+      for (const c of ['item', 'aguardando', 'paradoDesde', 'pausada', 'empurrar']) delete t[c];
+      const fila = (await this.s.get(k)) || [];
+      if (fila.some(x => x.id === t.id)) await this.s.put(k, fila.filter(x => x.id !== t.id));
+      await this.gravarTarefas(lista);
+      if (naTela) await this.entregar(id, { tipo: 'cancelar', id: t.id, criado: Date.now() });
+    }
+  },
+  // Chegou tarefa dele para a tela deste PC: o treino da madrugada para na hora e dá a vez.
+  async darVezAoDono(pcId) {
+    const lista = await this.tarefas(), tr = lista.filter(t => t.interna === 'treino' && (t.pc || 'pc1') === pcId && ['fila', 'rodando'].includes(t.estado));
+    if (!tr.length) return false;
+    await this.pararInternas(lista, tr);
+    return true;
+  },
+
   // ---- 31 e 43: das 3 às 6 h, um passo por vez, só com o PC do Leonardo livre e dentro do teto
   async noite(agora = Date.now()) {
     const h = horaBRnum(agora), hoje = diaBR(agora);
+    await this.fecharNoite(agora, h >= TREINO.DE && h < TREINO.ATE);
     if (h < TREINO.DE || h >= TREINO.ATE) return null;
     const pc = (await this.pcs()).find(pcIdeias);
     if (!pc || !(await this.online(pc.id)).online) return null;
@@ -614,11 +664,11 @@ export const ParteIdeias = {
     if (n.dia !== hoje) n = { dia: hoje, usd: 0, treinos: [] };
     const lista = await this.tarefas();
     if (n.rodando) { const r = lista.find(t => t.id === n.rodando); if (r && ['fila', 'rodando'].includes(r.estado) && agora - r.criado < 40 * 60e3) return null; n.rodando = null; }
-    if (lista.some(t => (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado) && t.tela !== false) || n.usd >= TREINO.TETO_USD) return null;   // trabalho dele primeiro
+    if (lista.some(t => (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado) && t.tela !== false) || n.usd + TREINO.CUSTO_USD > TREINO.TETO_USD) return null;   // trabalho dele primeiro
     if (SONHO.ligado && !n.sonho) {
       n.sonho = true;
       const texto = await this.pedidoSonho(agora);
-      if (texto) { const t = await this.criarInterna(pc, { tipo: 'sonho', texto, limite_min: 5 }); n.rodando = t.id; await this.s.put('pcNoite', n); return 'sonho ' + t.id; }
+      if (texto) { const t = await this.criarInterna(pc, { tipo: 'sonho', texto, limite_min: 5 }); n.rodando = t.id; n.usd += TREINO.CUSTO_USD; await this.s.put('pcNoite', n); return 'sonho ' + t.id; }
       await this.s.put('pcNoite', n);
     }
     if (TREINO.ligado && n.treinos.length < TREINO.MAX) {
@@ -626,7 +676,7 @@ export const ParteIdeias = {
       if (alvo) {
         n.treinos.push(alvo.chave); const hist = ((await this.s.get('pcTreinos')) || []).filter(x => agora - x.q < 3 * DIA); hist.push({ k: alvo.chave, q: agora }); await this.s.put('pcTreinos', hist);
         const t = await this.criarInterna(pc, { tipo: 'treino', tela: true, limite_min: TREINO.LIMITE_MIN, cliente: alvo.cliente, chave: alvo.chave, texto: alvo.texto });
-        n.rodando = t.id; await this.s.put('pcNoite', n); return 'treino ' + t.id;
+        n.rodando = t.id; n.usd += TREINO.CUSTO_USD; await this.s.put('pcNoite', n); return 'treino ' + t.id;
       }
       n.treinos.push('—'); await this.s.put('pcNoite', n);
     }

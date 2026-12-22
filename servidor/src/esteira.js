@@ -1138,7 +1138,7 @@ export async function vigiar(P, agora = Date.now()) {
   for (const pc of pcs) {
     if (!pcDele(pc)) { delete v.offline[pc.id]; continue; }   // 33BI: PC de outra pessoa só aparece no painel
     const visto = (await s.get('pcVisto:' + pc.id)) || 0;
-    const abertas = lista.filter(t => (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado)).length;
+    const abertas = lista.filter(t => !t.interna && (t.pc || 'pc1') === pc.id && ['fila', 'rodando'].includes(t.estado)).length;
     if (agora - visto < VIGIA.OFFLINE_MS) {
       if (v.offline[pc.id] !== undefined) {        // 15/12: avisa também quando o PC volta (30AJ: também se nunca tinha dado sinal, visto 0)
         feito.voltou = (feito.voltou || []).concat(pc.id);
@@ -1252,7 +1252,7 @@ export async function vigiar(P, agora = Date.now()) {
     const esperando = lista.filter(t => t.estado === 'pergunta').length;
     // 18/12 (reclamação 127, "fala o que foi feito hoje"): o que ficou pronto hoje, por PC (até 5 por PC).
     const prontas = lista.filter(t => !t.interna && t.estado === 'feita' && diaBR(t.atualizado || t.criado) === hoje);
-    const erros = lista.filter(t => t.estado === 'erro' && diaBR(t.atualizado || t.criado) === hoje).length;
+    const erros = lista.filter(t => !t.interna && t.estado === 'erro' && diaBR(t.atualizado || t.criado) === hoje).length;
     const porPcFeito = pcs.map(p => {
       const d = prontas.filter(t => (t.pc || 'pc1') === p.id);
       if (!d.length) return null;

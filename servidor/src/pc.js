@@ -537,7 +537,7 @@ export class ParteDoPC {
   // 22/12: opcoes.linha = foi o servidor que respondeu (palpite, vale sempre): a linha diz isso e o teto de voltas segue.
   async continuarComResposta(t, lista, texto, opcoes) {
     const sozinho = opcoes && opcoes.linha;
-    if (!sozinho) await this.conferirAposta(t, texto);
+    if (!sozinho) { await this.conferirAposta(t, texto); t.pedidos = (t.pedidos || []).concat(texto.slice(0, 600)).slice(-6); }   // o que ele pede depois também conta para o risco
     delete t.palpite;
     await this.apagarToques(t.id);
     // 32AY: pergunta de antes (sem pergDesde) conta desde a última atualização, e o começo nunca fica depois dela.
@@ -675,6 +675,7 @@ export class ParteDoPC {
   // estar ligado, com vaga e (tarefa de tela) com a tela livre; o mapa de logins não pode prender a tarefa ao PC atual,
   // o login não pode estar deslogado lá e a ficha do cliente não pode citar um PC.
   async podeMudarPc(t, lista, agora = Date.now()) {
+    if (t.interna) return null;
     if (OUTRO_PC.ligado === false || !TOQUE || !t || t.estado !== 'fila' || t.comecou || t.sessao || t.continuar || t.movidaDe ||
       t.pasta === 'editor' || t.pausada || t.cancelou || t.ceder) return null;
     const de = t.pc || 'pc1';
@@ -1570,7 +1571,8 @@ export class ParteDoPC {
     // 22/12 (18, 20, 21): pergunta sem risco: a resposta que vale sempre responde sozinha; senão, palpite com relógio.
     if (t.estado === 'pergunta') {
       let sozinho = false;
-      try { sozinho = await this.perguntaNasceu(t, lista); await this.gravarTarefas(lista); } catch (e) { sozinho = false; }
+      try { sozinho = await this.perguntaNasceu(t, lista); if (!sozinho) await this.gravarTarefas(lista); }   // sozinho: o continuarComResposta já gravou (gravar de novo apagaria a entrega)
+      catch (e) { sozinho = false; }
       if (sozinho) { await this.liberarTela(pc.id); return json({ ok: true, respondi: true }); }
     } else { delete t.palpite; delete t.aposta; delete t.ideias; }
     if (['feita', 'erro'].includes(t.estado) && !(volta && volta.min)) {   // 22/12 (112, 125, 34): aprende com o fim da tarefa
@@ -1984,6 +1986,7 @@ export class ParteDoPC {
     else if (t.receitaDescartada) r.receita_guardada = 'A linha "COMO FIZ" trazia dado sensível ou de cliente: não guardei.';
     if (t.revisao) r.revisao = t.revisao;
     if (t.ideiasUsadas && t.ideiasUsadas.length) r.ideias = t.ideiasUsadas;   // 22/12
+    if (t.palpite) r.palpite = 'Sem resposta até ' + horaMin(t.palpite.em) + ', sigo com: ' + t.palpite.texto;
     if (completo && t.ideias) r.foi_junto = String(t.ideias).trim();
     if (t.passoVoltou) r.voltou_um_passo = hora(t.passoVoltou);
     if (t.contraDisse) r.agente_do_contra = t.contraDisse + ' cuidado(s) antes de começar';
@@ -2360,6 +2363,7 @@ export class ParteDoPC {
       try { t.ideias = await this.linhasIdeias(t, pc); if (!t.ideias) delete t.ideias; } catch (e) { delete t.ideias; }
       let contra = false;
       try { contra = await this.querContra(t, a, pc); } catch (e) { contra = false; }
+      if (this.usaTela(t)) { try { await this.darVezAoDono(pc.id); } catch (e) { /* segue */ } }   // 22/12 (43)
       const lista = await this.tarefas();
       if (contra) {
         t.contra = { ate: Date.now() + CONTRA.ESPERA_MS }; t.aguardando = true; t.paradoDesde = Date.now();

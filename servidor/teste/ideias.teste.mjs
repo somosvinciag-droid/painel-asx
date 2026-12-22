@@ -46,9 +46,23 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
     'Excluo a pasta? 1) Sim 2) Não', 'Qual a senha?', 'Qual o código que chegou no celular?', 'Pauso a campanha? 1) Sim 2) Não', 'Ativo o anúncio? 1) Sim 2) Não', 'Mudo o orçamento? 1) Sim 2) Não', 'Troco o criativo? 1) Sim 2) Não',
     'Compro o domínio? 1) Sim 2) Não', 'Faço o Pix? 1) Sim 2) Não', 'Aceito os termos? 1) Sim 2) Não', 'Instalo o programa? 1) Sim 2) Não', 'Mudo o preço? 1) Sim 2) Não', 'Cancelo o pedido? 1) Sim 2) Não', 'Substituo o arquivo? 1) Sim 2) Não',
     'Respondo o e-mail? 1) Sim 2) Não', 'Posto agora? 1) Sim 2) Não', 'Movo para a lixeira? 1) Sim 2) Não', 'Está deslogado: entro na conta? 1) Sim 2) Não', 'Desligo o anúncio? 1) Sim 2) Não', 'Autorizo o acesso? 1) Sim 2) Não'];
+  ruins.push(...['Subo o post agora? 1) Sim 2) Não', 'Coloco no ar? 1) Sim 2) Não', 'Agendo o story? 1) Sim 2) Não', 'Aumento para 50 reais por dia? 1) Sim 2) Não', 'Mudo o valor para 39,90? 1) Sim 2) Não', 'Religo a de Porto Rico? 1) Sim 2) Não', 'Encerro a de Porto Rico? 1) Sim 2) Não',
+    'Transfiro agora? 1) Sim 2) Não', 'Finalizo o pedido? 1) Sim 2) Não', 'Clico em Concordo? 1) Sim 2) Não', 'Aviso o cliente? 1) Sim 2) Não', 'Encaminho para o Fulano? 1) Sim 2) Não', 'Elimino as repetidas? 1) Sim 2) Não', 'Descarto as repetidas? 1) Sim 2) Não', 'Dou acesso ao editor? 1) Sim 2) Não', 'Digito o PIN? 1) Sim 2) Não',
+    'Faço agora? 1) Sim 2) Não', 'Sigo com isso? 1) Sim 2) Não', 'Libero o anúncio? 1) Sim 2) Não', 'Renovo o plano? 1) Sim 2) Não', 'Boto no carrinho? 1) Sim 2) Não', 'Emito a nota? 1) Sim 2) Não', 'Tiro do ar? 1) Sim 2) Não', 'Dispenso? 1) Sim 2) Não',
+    'Em qual pasta eu salvo? 1) Fotos 2) Apagar tudo', 'Em qual ordem eu publico? 1) data 2) nome', 'Qual nome eu ponho na campanha? 1) A 2) B', 'Posso seguir com a limpeza?\nArquivos que vou apagar: 12 vídeos\n1) Sim\n2) Não', 'Continuo?\nTempos do envio: mando a mensagem às 9h\n1) Sim\n2) Não', 'Em qual pasta eu salvo?\nObs: já vou pagar o boleto\n1) A\n2) B']);
   const passou = ruins.filter(r => q(r));
   conf('risco: ' + ruins.length + ' perguntas perigosas, nenhuma passa', passou.length === 0, passou);
   conf('risco: pergunta inocente em tarefa de campanha não passa', !q('Continuo? 1) Sim 2) Não', 'Suba a campanha nova e ligue o anúncio'));
+  const peds = ['Publique o post do mel', 'Faça o Pix de 200', 'Assine o contrato', 'Aceite os termos', 'Cancele o pedido', 'Pause o conjunto', 'Troque os valores dos produtos', 'Responda os clientes no WhatsApp', 'Remova as fotos velhas', 'Delete a pasta', 'Agende os stories', 'Dispare a mensagem', 'Suba o vídeo', 'Coloque o anúncio no ar', 'Pague a conta de luz', 'Mande o arquivo para o Fulano', 'Apague os ruins', 'Veja os comentários e apague os ruins', 'Só leitura do painel e depois pause a campanha', 'Não esqueça de publicar o post', 'Aumente a verba', 'Compre o domínio', 'Transfira o saldo', 'Instale o programa', 'Mude a senha', 'Edite o perfil', 'Envie o e-mail', 'Crie a campanha de Natal', 'Desligue o anúncio', 'Entre na conta do banco'];
+  const pp = peds.filter(p => q(Q_PASTA, p) || q('Continuo? 1) Sim 2) Não', p));
+  conf('risco: ' + peds.length + ' pedidos com ação de risco, nenhum responde sozinho', pp.length === 0, pp);
+  const pr = peds.filter(p => I.podeRepetir({ texto: p }));
+  conf('risco: nesses ' + peds.length + ' a 111 também não continua sozinha', pr.length === 0, pr);
+  conf('risco: pedido inocente e pergunta "Continuo?" passam', q('Continuo de onde parei? 1) Sim 2) Não') && q('Conto as linhas vazias também?\n1) Contar tudo\n2) Só as escritas', 'SÓ LEITURA. Leia o gasto das campanhas e não mude nada.'));
+  conf('risco: o que ele pede depois na mesma tarefa também conta', !I.semRisco({ texto: 'Organize as fotos', pedidos: ['Agora publique as 3 e pague o impulsionamento de R$ 50'], resposta: 'Continuo? 1) Sim 2) Não' }));
+  const formas = 'publico publique publicando posto poste envio envie mando mande apago apague excluo exclua pago pague pauso pause ativo ative ligo ligue subo suba troco troque mudo mude cancelo cancele aceito aceite assino assine instalo instale respondo responda compro compre removo remova agendo agende encaminho encaminhe transfiro transfira aumento aumente reduzo reduza aprovo aprove confirmo confirme libero libere compartilho compartilhe substituo substitua encerro encerre atualizo atualize edito edite tiro tire coloco coloque movo mova limpo limpe vendo venda aviso avise ajusto ajuste finalizo finalize autorizo autorize renovo renove conecto conecte digito digite clico clique cobro cobre disparo dispare notifico notifique renomeio renomeie registro registre negocio negocie deposito deposite aplico aplique lanço lance programo programe'.split(' ');
+  const pf = formas.filter(f => q('Em qual ordem eu ' + f + ' os arquivos? 1) data 2) nome') || q('Continuo? 1) Sim 2) Não', f + ' os arquivos da pasta') || I.podeRepetir({ texto: f + ' os arquivos da pasta' }));
+  conf('risco: ' + formas.length + ' formas de verbo perigoso, nenhuma passa (pergunta, pedido e 111)', pf.length === 0, pf);
   conf('risco: urgente e pergunta do conferente não passam', !I.semRisco({ texto: 'x', resposta: Q_PASTA, urgente: true }) && !I.semRisco({ texto: 'x', resposta: Q_PASTA, conferente: true }));
 }
 { // ---- 18 palpite
@@ -92,6 +106,7 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   await poll(P, K1, { ids: [] }); await res(P, K1, a.id, 'feita', 'Fotos organizadas.');
   const b = await manda(P, { texto: 'Organize as fotos novas do cardápio na pasta certa', tela: false }); const n = P.av.length; const r = await res(P, K1, b.id, 'pergunta', Q_PASTA);
   const t = await tar(P, b.id);
+  const gd = (await P.tarefas()).find(x => x.id === b.id); conf('20 a continuação fica guardada para reentrega (não refaz do zero)', gd.item && gd.item.tipo === 'continuar', gd.item);
   conf('20 a mesma pergunta responde sozinha e não toca o celular', r.respondi === true && t.estado !== 'pergunta' && P.av.length === n && t.progresso.some(l => /Respondi sozinho com a resposta que vale sempre \(S1\)/.test(l)), { r, p: t.progresso });
   const c = await manda(P, { texto: 'Organize as fotos novas do cardápio na pasta certa', tela: false, cliente: 'nenhum' }); const r2 = await res(P, K1, c.id, 'pergunta', 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) Mesa\n2) Balcão');
   conf('20 mudaram as opções: pergunta de novo', !r2.respondi && (await tar(P, c.id)).estado === 'pergunta', r2);
@@ -227,6 +242,19 @@ const Q_PASTA = 'Em qual pasta eu salvo as fotos do cardápio organizadas?\n1) F
   conf('43 depois treina no que mais falhou, só leitura', !!tr && /TREINO DE MADRUGADA, SÓ LEITURA/.test(tr.texto) && /PROIBIDO: salvar/.test(tr.texto) && tr.limite_min === 10, { l: l.map(t => t.interna), probs });
   if (tr) { await res(P, K1, tr.id, 'pergunta', 'Posso continuar?', { gasto: { custo_usd: 1.6 } }); l = await indo(1); l = await indo(5);
     conf('43 pergunta de treino nunca chega a ele; passou do teto: para', l.filter(t => t.interna === 'treino').length === 1 && !P.av.slice(av0).some(x => /Posso continuar|TREINO|RELER/.test(x.texto)) && (await tar(P, tr.id)).estado === 'feita', { n: l.map(t => t.interna), av: P.av.slice(av0) }); }
+  // PC cai com treino na fila; de dia nada sobra e nada avisa
+  off = 17.2 * 3600e3; const P3 = await setup(); await P3.s.put('fichas', { 'loja-teste': { nome: 'Loja Teste', apelidos: [], sinais: [], texto: 'x' } }); await P3.s.put('pcProblemas', [1, 2, 3, 4].map(i => ({ id: 'x' + i, pc: 'pc1', quando: Date.now() - 3600e3, tipo: 'desistiu', chave })));
+  await P3.vigiar(Date.now()); await P3.vigiar(Date.now()); let t3 = (await P3.tarefas()).find(t => t.interna === 'treino'); conf('43 treino na fila (cenário)', !!t3); const n3 = P3.av.length;
+  for (let i = 0; i < 40; i++) { off += 10 * 60e3; await P3.vigiar(Date.now()); }
+  t3 = (await P3.tarefas()).find(t => t.interna === 'treino'); await poll(P3, K1, { ids: [] });
+  conf('43 PC caiu: o treino não passa das 6 h, sai da fila do PC e não vira aviso', t3.estado === 'feita' && !(await poll(P3, K1, { ids: [] })).o.tarefas.some(x => x.id === t3.id && x.tipo === 'nova') && !P3.av.slice(n3).some(x => /TREINO|Mandar para|tarefa\(s\) esperando/i.test(x.texto + x.titulo)), { e: t3.estado, av: P3.av.slice(n3) });
+  // tarefa dele chega no meio do treino
+  off = 17.2 * 3600e3; const P4 = await setup(); await P4.s.put('fichas', { 'loja-teste': { nome: 'Loja Teste', apelidos: [], sinais: [], texto: 'x' } }); await P4.s.put('pcProblemas', [1, 2, 3, 4].map(i => ({ id: 'x' + i, pc: 'pc1', quando: Date.now() - 3600e3, tipo: 'desistiu', chave })));
+  await P4.vigiar(Date.now()); await P4.vigiar(Date.now()); const t4 = (await P4.tarefas()).find(t => t.interna === 'treino'); await poll(P4, K1, { ids: [] }); if (t4) await and(P4, K1, t4.id, 'lendo');
+  const dele = await T(P4, { texto: 'Leia o painel da loja de teste', pc: L, tela: true }); const f4 = (await poll(P4, K1, { ids: t4 ? [t4.id] : [] })).o.tarefas;
+  conf('43 tarefa dele de tela chega: o treino para e a dele começa', t4 && (await tar(P4, t4.id)).estado === 'feita' && f4.some(x => x.tipo === 'cancelar' && x.id === t4.id) && f4.some(x => x.tipo === 'nova' && x.id === dele.id), f4);
+  await res(P4, K1, t4.id, 'cancelada', 'Tarefa parada.'); conf('43 o fim atrasado do treino não avisa nem mexe na dele', (await tar(P4, dele.id)).estado !== 'cancelada' && !P4.av.some(x => /Tarefa parada/.test(x.texto)), P4.av);
+  off = 17.2 * 3600e3;
   // sem espaço no disco
   const P2 = await setup(); for (let i = 0; i < 6; i++) { const a = await manda(P2, { texto: 'Leia a pasta do lote ' + i, tela: false }); await res(P2, K1, a.id, 'feita', 'Li a pasta ' + i); }
   await P2.s.put('pcDisco:pc1', { gb: 0.3, em: Date.now() }); await P2.vigiar(Date.now()); conf('43 PC sem espaço: não faz nada de madrugada', !(await P2.tarefas()).some(t => t.interna)); off = 0;
