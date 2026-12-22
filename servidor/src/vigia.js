@@ -30,8 +30,8 @@ export async function vigiaCampanhas(central, agora = Date.now(), forcar = false
     const saiu = [];
     for (const f of v.fontes) {
       try {
-        const r = await fetch(f.url, { signal: AbortSignal.timeout(VG.ESPERA_MS), redirect: 'error' });
-        if (!r.ok) throw new Error('respondeu ' + r.status);
+        const r = await fetch(f.url, { signal: AbortSignal.timeout(VG.ESPERA_MS), redirect: 'manual' });
+        if (!r.ok) throw new Error('respondeu ' + r.status);   // 3xx também cai aqui: o link leva a chave e nunca é seguido (o Cloudflare não aceita redirect 'error')
         const j = await r.json();
         f.falhas = 0; f.ultima = agora;
         const novos = (Array.isArray(j.novos) ? j.novos : []).filter(a => a && a.chave && a.texto).slice(0, 8);
@@ -39,7 +39,7 @@ export async function vigiaCampanhas(central, agora = Date.now(), forcar = false
         const env = await central.avisarCelular(novos.map(a => (novos.length > 1 ? '• ' : '') + limpo(a.texto, 260)).join('\n'), 'Vigia: ' + f.nome, { prioridade: 4 });
         if (!env || !env.ok) throw new Error('o aviso não saiu no celular');   // não marca: tenta de novo na próxima hora
         novos.forEach(a => saiu.push({ em: agora, fonte: f.nome, texto: limpo(a.texto, 260) }));
-        await fetch(f.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entregues: novos.map(a => String(a.chave)) }), signal: AbortSignal.timeout(VG.ESPERA_MS), redirect: 'error' });
+        await fetch(f.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entregues: novos.map(a => String(a.chave)) }), signal: AbortSignal.timeout(VG.ESPERA_MS), redirect: 'manual' });
       } catch (e) {
         f.falhas = (f.falhas || 0) + 1; f.erro = limpo((e && e.message) || e, 100);
         if (f.falhas >= 3 && f.avisouFalha !== t.dia) {
@@ -58,6 +58,8 @@ export async function vigiaCampanhas(central, agora = Date.now(), forcar = false
 }
 
 export async function ferramentaVigia(central, a) {
+  // Pedido feito por "acao" chega com texto no lugar de sim/não.
+  a = { ...a }; for (const k of ['ligar', 'rodar']) if (a[k] === 'true') a[k] = true; else if (a[k] === 'false') a[k] = false;
   const s = central.ctx.storage, v = (await s.get('vigiaCampanhas')) || {};
   v.fontes = v.fontes || [];
   if (typeof a.ligar === 'boolean') v.ligado = a.ligar;
