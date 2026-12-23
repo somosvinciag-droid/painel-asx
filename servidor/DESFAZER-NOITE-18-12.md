@@ -123,3 +123,6 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 23/12: tarefa que passou do tempo normal diz há quanto tempo está rodando, em vez de "falta ~1 min" até o fim | `PASSOU.ligado` | Sim |
 | — | 23/12: a conferência automática não apaga mais a primeira resposta (a de antes vai embaixo se a nova perdeu números ou metade do texto) | `CONSERTOS.NAO_PERDE` | Sim |
 | — | 23/12: quem já conferiu de 2 jeitos não é mandado tentar mais 2 caminhos | `CONSERTOS.UMA_CONFERIDA` | Sim |
+| — | 23/12: pedido que muda lance, verba ou campanha diz quanto está hoje, a hora da leitura e o objetivo (até 26/12 15h só avisa) | `TRAVA.ligado` | Sim |
+| — | 23/12: a mesma trava, só avisando para sempre (nunca segura o pedido) | `TRAVA.BARRA` | Sim |
+| — | 23/12: quantos minutos a leitura do valor vale | `TRAVA.LEITURA_MIN` | Sim |

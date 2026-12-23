@@ -2,6 +2,8 @@
 import { ParteDoPC } from '../src/pc.js';
 // 22/12: estes testes medem o que já existia; as ideias da noite têm o seu arquivo (ideias.teste.mjs). COM_IDEIAS=1 roda os dois juntos.
 import { IDEIAS } from '../src/ideias.js';
+import { TRAVA } from '../src/trava.js';
+TRAVA.BARRA_DESDE = Infinity;   // o relógio destes testes anda dias para a frente; a data em que a trava segura é testada em trava.teste.mjs
 if (!process.env.COM_IDEIAS) IDEIAS.ligado = false;
 // 22/12: idem para os 3 consertos (consertos.teste.mjs). COM_CONSERTOS=1 roda com eles ligados.
 import { CONSERTOS as C22 } from '../src/esteira.js';
@@ -1210,7 +1212,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const t = FS.find(f => f.name === 'tarefa_no_pc').inputSchema;
   const tipos = Object.fromEntries(Object.entries(t.properties).map(([k, v]) => [k, v.type + (v.enum ? ':' + v.enum.join('|') : '')]));
   const esperado = { texto: 'string', onde: 'string:geral|editor', pc: 'string', tela: 'boolean', peso: 'string:leve|normal|forte', reaproveitar: 'boolean',
-    pc_confirmado: 'boolean', cliente: 'string', cliente_confirmado: 'boolean', urgente: 'boolean', sem_pausa: 'boolean', sem_ceder: 'boolean',
+    pc_confirmado: 'boolean', cliente: 'string', valor_atual: 'string', lido_em: 'string', objetivo: 'string', cliente_confirmado: 'boolean', urgente: 'boolean', sem_pausa: 'boolean', sem_ceder: 'boolean',
     sem_insistir: 'boolean', sem_retentar: 'boolean', sem_empurrao: 'boolean', sem_voltar: 'boolean', sem_receita: 'boolean', sem_contra: 'boolean', revisar: 'boolean', origem: 'string' };
   conf('tarefa_no_pc: mesmos campos, tipos, enum e required', JSON.stringify(tipos) === JSON.stringify(esperado) && JSON.stringify(t.required) === '["texto","tela"]', { tipos, req: t.required });
   conf('tarefa_no_pc: nenhuma descrição de campo passa de 100 letras', Object.values(t.properties).every(v => !v.description || v.description.length <= 100));
@@ -5289,8 +5291,9 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { readFileSync } = await import('node:fs');
   const ler = r => readFileSync(new URL(r, import.meta.url), 'utf8');
   const I22 = await import('../src/ideias.js');   // 22/12: ideias
+  const T23 = await import('../src/trava.js');   // 23/12: trava do valor atual
   const R23 = await import('../src/revisor.js'); consertos22(true);   // 22/12: 3 consertos (a conferência é do padrão do código)
-  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : undefined);
+  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : Object.prototype.hasOwnProperty.call(T23, o) ? T23[o] : undefined);
   const PADRAO_NAO = ['CEDO.AGIR'];   // nasce desligado (só mede)
   const existe = n => { const [o, c] = n.split('.'); const x = objDe(o); return !!x && typeof x === 'object' && Object.prototype.hasOwnProperty.call(x, c); };
   const sim = M.INTERR_SIM, num = Object.keys(M.INTERR_NUM);

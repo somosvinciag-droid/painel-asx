@@ -339,6 +339,7 @@ export const SUGESTOES = {
   espera_uso: ['ficam esperando o PC achar que ninguém está mexendo no mouse/teclado', 'consertar o detector de uso no programa do PC (thread de instalação)'],
   sem_perguntar: ['batem o limite de tempo e continuaram sozinhas (pedido sem perguntar)', 'dar mais tempo ou dividir a tarefa'],
   sem_tela: ['batem o limite de tempo e continuaram sozinhas (sem tela, com andamento novo)', 'dar mais tempo ou dividir a tarefa'],
+  sem_valor_atual: ['mudam lance, verba ou campanha sem dizer quanto está hoje', 'ler o valor na hora e mandar valor_atual, lido_em e objetivo'],
   disco_cheio: ['pegaram o disco quase cheio', 'liberar espaço no disco C: (vídeos velhos e arquivos temporários)']
 };
 
