@@ -212,5 +212,20 @@ for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a aná
   const put = P.s.put; P.s.put = async (k, x) => { if (String(k).startsWith('pcArq')) throw new Error('cheio'); return put(k, x); };
   await P.gravarTarefas(structuredClone(l)); conf('arquivo: se guardar falhar, a lista continua funcionando', (await P.tarefas()).length === 61); P.s.put = put;
 }
+// 23/12: o "deslogado" caía no lugar que o pedido citava, e não no que pediu login
+{
+  const ch = E.chaveDoDeslogado, P = await novo();
+  conf('login: a frase fala de outro lugar: marca o outro', ch('Parei. A Loja Integrada pediu login. A foto do Drive está pronta.', 'google-drive', '') === 'loja-integrada');
+  conf('login: com cliente, a chave leva o cliente', ch('Não consegui: a Loja Integrada está deslogada.', 'google-drive:cliente-x', 'Cliente X') === 'loja-integrada:cliente-x');
+  conf('login: a frase fala do lugar do pedido: marca ele', ch('Não consegui, o Google Drive pediu login.', 'google-drive', '') === 'google-drive');
+  conf('login: a frase não diz lugar: fica como antes', ch('Não consegui abrir, pediu login.', 'google-drive', '') === 'google-drive');
+  conf('login: fala dos dois: fica no do pedido', ch('Google Ads e Shopee pediram login: pediu login no Google Ads e na Shopee.', 'shopee', '') === 'shopee');
+  conf('login: dois outros lugares: não marca nada', ch('A Shopee está deslogada. O Canva está deslogado.', 'google-drive', '') === null);
+  conf('login: site pelo endereço', ch('O loja.com.br pediu login, igual à Shopee.', 'site:loja.com.br', '') === 'site:loja.com.br');
+  const t = { id: 'a1', pc: 'pc1', tela: true, texto: 'Pegue a foto no Google Drive e ponha no site', estado: 'pergunta', resposta: 'Parei: a Loja Integrada está deslogada e precisa do Leonardo para entrar.' };
+  await P.anotarLogin('pc1', t); const l = await P.logins();
+  conf('login: guardado no lugar certo e o Drive fica limpo', l['pc1|loja-integrada']?.estado === 'deslogado' && !l['pc1|google-drive'], l);
+  E.LOGIN_LUGAR.ligado = false; conf('login desligado: como antes', ch('A Loja Integrada pediu login.', 'google-drive', '') === 'google-drive'); E.LOGIN_LUGAR.ligado = true;
+}
 console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');
 process.exit(ok === total ? 0 : 1);

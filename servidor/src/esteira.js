@@ -573,6 +573,29 @@ export function pareceDeslogado(resposta, estado) {
   if (/\bnao (esta|estava|estou|ficou) (mais )?logad|\bnao (consegui|deu para|da para) (logar|entrar na (sua )?conta|fazer (o )?login)/.test(r)) return true;
   return SINAL_DESLOGADO.test(semNegacoes(r));
 }
+// 23/12 (noite): o pedido falava do Drive (de onde vinha a foto) e quem estava sem login era a Loja Integrada: o Google
+// Drive ficou marcado "deslogado" e a próxima tarefa dele recebia "não insista". Agora vale o lugar que a PRÓPRIA frase
+// do login diz. Devolve a chave certa: a mesma (frase não diz lugar, ou diz o do pedido), a do outro lugar (só um), ou
+// null (diz mais de um outro lugar: não marca nada). Desligar: LOGIN_LUGAR.ligado = false.
+export const LOGIN_LUGAR = { ligado: true };
+export function chaveDoDeslogado(resposta, chave, cliente) {
+  if (!LOGIN_LUGAR.ligado || !chave) return chave;
+  const base = String(chave).split(':')[0], host = base === 'site' ? String(chave).split(':')[1] || '' : '';
+  const frases = String(resposta || '').replace(/^[\s>*_#-]*COMO FIZ\s*:.*$/gim, ' ').split(/\n+|(?<=[.!?;])\s+/);
+  const outros = new Set();
+  for (const f of frases) {
+    if (!pareceDeslogado(f, 'erro')) continue;
+    const t = semAcento(f);
+    if (host && t.includes(host)) return chave;
+    const l = LUGARES.filter(([, se]) => se(t)).map(([n]) => n);
+    if (l.includes(base)) return chave;
+    l.forEach(n => outros.add(n));
+  }
+  if (!outros.size) return chave;
+  if (outros.size > 1) return null;
+  const c = semAcento(cliente).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return [...outros][0] + (c ? ':' + c : '');
+}
 // Nome curto do lugar para as mensagens: "meta:herbomel" + ficha "Herbomel" → "Meta da Herbomel".
 export function nomeLogin(chave, cliente) {
   const p = String(chave || '').split(':');
