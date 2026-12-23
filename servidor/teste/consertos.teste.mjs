@@ -156,6 +156,15 @@ for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a aná
   v = await P.ver(a.id); conf('memória: diz que espera a memória, quanto e há quanto tempo', /memória do PC do Leonardo \(91% em uso, esperando há 6 min\)/.test(v.esperando || '') && !v.previsao, v);
   await P.poll({ ram_pct: 60 }); v = await P.ver(a.id); conf('memória: baixou, não fala mais', !v.esperando, v);
 }
+// 23/12: a que passou do tempo normal não diz mais "falta ~1 min"
+{
+  const P = await novo(); const a = await P.T({ texto: 'Leia o arquivo de notas', tela: false }); await P.poll();
+  const poe = async (min, medio) => { const l = await P.tarefas(); const x = l.find(x => x.id === a.id); x.criado = x.comecou = Date.now() - min * 60e3; x.costumaMin = medio; await P.gravarTarefas(l); return (await P.ver(a.id)).previsao || ''; };
+  let v = await poe(4, 9); conf('previsão: dentro do normal, diz quanto falta', /falta ~5 min/.test(v), v);
+  v = await poe(10, 9); conf('previsão: 1 min depois do normal ainda diz falta ~1', /falta ~1 min/.test(v), v);
+  v = await poe(14, 9); conf('previsão: passou do normal, diz há quanto tempo e que não dá para prever', /já tem 14 min, então não dá para prever/.test(v) && !/falta/.test(v), v);
+  M.PASSOU.ligado = false; v = await poe(14, 9); conf('previsão desligado: como antes', /falta ~1 min/.test(v), v); M.PASSOU.ligado = true;
+}
 // 23/12: respostas curtas das ferramentas (o chat relê tudo a cada resposta)
 {
   const P = await novo(); const longo = 'Preciso saber uma coisa. '.repeat(80);

@@ -51,6 +51,8 @@ export const CURTAS = { ligado: true, PERG_H: 24, GRUPOS: 15, RESPOSTA: 500, PED
 // 23/12 (noite): a lista guarda só as últimas 60 tarefas (umas 8 h de serviço). O resultado que saía dela sumia, e a conversa
 // que voltava pelo id recebia "Não achei essa tarefa" e mandava fazer tudo de novo. Agora fica guardado 7 dias.
 export const ARQUIVO = { ligado: true, DIAS: 7, MAX: 1500, CHAVE: 'pcArq' };
+// 23/12: a que passou do tempo normal dizia "falta ~1 min" até o fim (8 min seguidos numa delas). Agora diz que passou.
+export const PASSOU = { ligado: true, FOLGA_MIN: 1.5 };
 export const MEMORIA = { ligado: true, PCT: 85, DEPOIS_MS: 45e3 };
 // Só letras, números, - e _ (até 64, regra do ntfy).
 export function seqNtfy(chave) {
@@ -212,14 +214,14 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 // entre DOs/testes). valor null ou voltar = true = volta ao padrão do código. Desligar tudo: INTERRUPTORES.ligado = false.
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
-  CONSERTOS, REVISOR, MEMORIA, CURTAS, ARQUIVO, LOGIN_LUGAR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
+  CONSERTOS, REVISOR, MEMORIA, PASSOU, CURTAS, ARQUIVO, LOGIN_LUGAR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
   IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS };
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'MEMORIA.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
+  'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
@@ -1916,7 +1918,7 @@ export class ParteDoPC {
     // 33BK: mesma base do limite (mediana do trabalho medido neste PC, guardada ao criar): o mesmo número do motivo.
     if (LIMITE_REAL.PREVISAO && t.costumaMin) {
       const falta = Math.max(1, Math.round(t.costumaMin - (Date.now() - (t.comecou || t.criado)) / 60000));
-      return { costuma_levar_min: t.costumaMin, falta_min: falta, base: 'mediana do trabalho medido neste PC' };
+      return { costuma_levar_min: t.costumaMin, falta_min: falta, desde: t.comecou || t.criado, base: 'mediana do trabalho medido neste PC' };
     }
     const parecidas = lista.filter(x => x !== t && (x.pc || 'pc1') === (t.pc || 'pc1') && x.pasta === t.pasta &&
       this.usaTela(x) === this.usaTela(t) && ['feita', 'pergunta'].includes(x.estado) && x.atualizado > x.criado)
@@ -1924,7 +1926,7 @@ export class ParteDoPC {
     if (parecidas.length < 3) return null;
     const med = parecidas[Math.floor(parecidas.length / 2)];
     const falta = Math.max(1, Math.round((med - (Date.now() - t.criado)) / 60000));
-    return { costuma_levar_min: Math.max(1, Math.round(med / 60000)), falta_min: falta, ...(LIMITE_REAL.PREVISAO ? { base: 'do pedido à resposta, últimas parecidas' } : {}) };
+    return { costuma_levar_min: Math.max(1, Math.round(med / 60000)), falta_min: falta, desde: t.criado, ...(LIMITE_REAL.PREVISAO ? { base: 'do pedido à resposta, últimas parecidas' } : {}) };
   }
 
   avisarMudanca(id, t) {
@@ -2001,8 +2003,10 @@ export class ParteDoPC {
       if (t.voltar) m.conferindo = 'Volta ' + t.voltar.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + ': conferindo se terminou: ' + curto(t.voltar.oque, 100);
       // 23/12: parada pela memória do PC dizia "falta ~1 min" por 16 min. Agora diz o que ela espera.
       const memo = MEMORIA.ligado && t.estado === 'fila' && !t.aguardando && !t.comecou && Date.now() - t.criado > MEMORIA.DEPOIS_MS ? await this.s.get('pcInfo:' + (t.pc || 'pc1')) : null;
+      const ha = prev ? (Date.now() - prev.desde) / 60000 : 0;
       if (memo && memo.ram_pct > MEMORIA.PCT && Date.now() - (memo.recebido || 0) < VIGIA.OFFLINE_MS) m.esperando = 'a memória do ' + m.pc + ' (' + memo.ram_pct + '% em uso, esperando há ' + Math.round((Date.now() - t.criado) / 60000) + ' min): começa sozinha quando liberar';
-      else if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + '; falta ~' + prev.falta_min + ' min';
+      else if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + (PASSOU.ligado && ha > prev.costuma_levar_min + PASSOU.FOLGA_MIN
+        ? '; esta já tem ' + Math.round(ha) + ' min, então não dá para prever o fim' + (t.limite_min ? ' (o limite é ' + t.limite_min + ' min)' : '') : '; falta ~' + prev.falta_min + ' min');
       return m;
     }
     const r = {

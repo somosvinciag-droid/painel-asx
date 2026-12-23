@@ -120,3 +120,4 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | estado_pc, listar_tarefas_pc, gasto_pc e a linha "esperando você" voltam curtos (o inteiro: `completo`/`tudo` = true, ver_tarefa_pc, perguntas_pc) | `CURTAS.ligado` | Sim |
 | — | 23/12: resultado que saiu da lista das últimas 60 fica guardado 7 dias (ver_tarefa_pc acha pelo id) | `ARQUIVO.ligado` | Sim |
 | — | 23/12: "deslogado" é marcado no lugar que a frase do login diz, e não no que o pedido só citava | `LOGIN_LUGAR.ligado` | Sim |
+| — | 23/12: tarefa que passou do tempo normal diz há quanto tempo está rodando, em vez de "falta ~1 min" até o fim | `PASSOU.ligado` | Sim |
