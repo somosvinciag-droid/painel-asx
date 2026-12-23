@@ -44,6 +44,10 @@ const PC_AVISO_REPETIDO_MS = 10 * 60 * 1000;   // 18/12: mesmo aviso (título + 
 // Para desligar: NTFY_SEQ.ligado = false (objeto para os testes poderem trocar).
 export const NTFY_SEQ = { ligado: true };
 // 23/12 (noite): tarefa na fila porque a RAM do PC passou do teto (o agente segura acima de 85%).
+// 23/12 (noite): o que as ferramentas devolvem é relido pela conversa inteira a cada resposta dela. estado_pc trazia o
+// texto todo das perguntas de dias atrás, gasto_pc umas 190 linhas de "de onde", listar 1500 letras por tarefa pronta.
+// Curto: só o que se usa. O resto vem com completo = true (listar), tudo = true (gasto_pc), ver_tarefa_pc ou perguntas_pc.
+export const CURTAS = { ligado: true, PERG_H: 24, GRUPOS: 15, RESPOSTA: 500 };
 export const MEMORIA = { ligado: true, PCT: 85, DEPOIS_MS: 45e3 };
 // Só letras, números, - e _ (até 64, regra do ntfy).
 export function seqNtfy(chave) {
@@ -205,14 +209,14 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 // entre DOs/testes). valor null ou voltar = true = volta ao padrão do código. Desligar tudo: INTERRUPTORES.ligado = false.
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
-  CONSERTOS, REVISOR, MEMORIA, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
+  CONSERTOS, REVISOR, MEMORIA, CURTAS, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
   IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS };
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'MEMORIA.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
+  'MEMORIA.ligado', 'CURTAS.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
@@ -2027,6 +2031,14 @@ export class ParteDoPC {
     return r;
   }
 
+  // 23/12: a pergunta parada no estado_pc, só o que diz qual é (o texto inteiro: ver_tarefa_pc ou perguntas_pc).
+  async resumoPergunta(t) {
+    const r = await this.resumoTarefa(t);
+    const m = { id: r.id, pc: r.pc, pedido: curto(t.texto, 90), estado: r.estado, atualizada: r.atualizada, usa_tela: r.usa_tela, pergunta: curto(t.resposta, 160) };
+    for (const k of ['de_onde', 'cliente', 'conferente', 'palpite', 'revisando', 'limite_min', 'limite_motivo']) if (r[k]) m[k] = r[k];
+    return m;
+  }
+
   // Sem id não se escolhe "a última": devolve as tarefas abertas (e algumas recentes) para o Claude achar a da SUA conversa.
   async pedirId(lista, frase, recentes) {
     const abertas = lista.filter(t => ABERTAS.includes(t.estado));
@@ -2054,7 +2066,7 @@ export class ParteDoPC {
       .map(({ t, dinheiro }) => ({
         numero: t.num ? 'P' + t.num : null, id: t.id, pc: nomePc(t), de_onde: t.origem || null, ...(t.cliente ? { cliente: t.cliente } : {}),
         ...(dinheiro ? { dinheiro_em_jogo: true } : {}),
-        pedido: curto(t.texto, 90), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600),
+        pedido: curto(t.texto, 90), desde: desde(t), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600),
         ...(t.palpite ? { palpite: 'Sem resposta até ' + horaMin(t.palpite.em) + ', sigo com: ' + t.palpite.texto } : {})
       }));
     // 18/12 (empurrão): empurrada e ainda sem passo novo só entra depois de mais metade do limite.
@@ -2089,7 +2101,8 @@ export class ParteDoPC {
     if (r && typeof r === 'object' && !['ligar_pc', 'perguntas_pc'].includes(nome)) {
       const e = await this.esperandoVoce();
       if (e.perguntas.length || e.travadas.length) {
-        r.esperando_voce = (e.perguntas.length ? e.perguntas.length + ' pergunta(s): ' + e.perguntas.map(x => (x.numero ? x.numero + ' = ' : '') + x.id + ' (' + x.pc + ', há ' + x.esperando_ha + ')').join(', ') : '') +
+        const curtas = CURTAS.ligado ? e.perguntas.filter(x => Date.now() - x.desde < CURTAS.PERG_H * 3600e3) : e.perguntas, velhas = e.perguntas.length - curtas.length;
+        r.esperando_voce = (e.perguntas.length ? e.perguntas.length + ' pergunta(s)' + (curtas.length ? ': ' : '') + curtas.map(x => (x.numero ? x.numero + ' = ' : '') + x.id + ' (' + x.pc + ', há ' + x.esperando_ha + ')').join(', ') + (velhas ? (curtas.length ? ' e mais ' + velhas : '') + ' de mais de ' + CURTAS.PERG_H + ' h' : '') : '') +
           (e.travadas.length ? (e.perguntas.length ? '; ' : '') + e.travadas.length + ' sem passo novo: ' + e.travadas.map(x => x.id).join(', ') : '') +
           '. Detalhes: perguntas_pc.';
       }
@@ -2251,7 +2264,7 @@ export class ParteDoPC {
         });
       }
       const andando = [];
-      for (const t of tarefas.filter(t => ['fila', 'rodando', 'pergunta'].includes(t.estado))) andando.push(await this.resumoTarefa(t));
+      for (const t of tarefas.filter(t => ['fila', 'rodando', 'pergunta'].includes(t.estado))) andando.push(CURTAS.ligado && t.estado === 'pergunta' ? await this.resumoPergunta(t) : await this.resumoTarefa(t));
       const pend = ((await this.s.get('pcPendentes')) || []).filter(x => Date.now() - x.criado < PC_CODIGO_MS);
       const mudados = await this.interruptores();   // 33BN: só aparece quando há algum mudado
       return {
@@ -2510,6 +2523,8 @@ export class ParteDoPC {
         .map(([k, v]) => ({ cliente: k.slice(4), tarefas: v.n, custo_usd: v.custo, minutos: Math.round(v.seg / 60) }));
       const grupos = Object.entries(somado).filter(([k]) => k !== 'total' && !k.startsWith('cli:')).sort((x, y) => y[1].custo - x[1].custo)
         .map(([k, v]) => ({ grupo: nomes[k] || k.replace(/^de:/, 'de onde: ').replace(/^tipo:/, 'tipo: '), tarefas: v.n, custo_usd: v.custo, tokens: v.tokens }));
+      const poucos = CURTAS.ligado && a.tudo !== true && a.tudo !== 'true' && grupos.length > CURTAS.GRUPOS + 5, resto = poucos ? grupos.slice(CURTAS.GRUPOS) : [];
+      const grupinhos = poucos ? grupos.slice(0, CURTAS.GRUPOS).concat({ grupo: 'outros ' + resto.length + ' (todos: tudo = true)', custo_usd: Math.round(resto.reduce((n, x) => n + x.custo_usd, 0) * 100) / 100 }) : grupos;
       const caras = (await this.tarefas()).filter(t => t.gasto).sort((x, y) => y.gasto.custo_usd - x.gasto.custo_usd).slice(0, 10)
         .map(t => ({ id: t.id, quando: hora(t.criado), pedido: t.texto.slice(0, 70), custo_usd: t.gasto.custo_usd, tokens: t.gasto.tokens, rodadas: t.gasto.rodadas, modelo: t.gasto.modelo }));
       return {
@@ -2518,7 +2533,7 @@ export class ParteDoPC {
         melhorar: !PROBLEMAS ? 'desligado' : (m => m.length ? m : 'nada anotado nos últimos 7 dias')(resumoProblemas(await this.problemas())),
         mais_lentas: !LENTAS.ligado ? 'desligado' : (m => m.length ? m.map(x => x.texto) : 'nada medido nos últimos 7 dias')(await this.maisLentas()),
         tempos: (await this.resumoTempos(n)) || 'conta a partir de 18/12/2026 (mediana em minutos; espera = fila da tela; ate_10_min = tarefas com até 10 min de trabalho)',
-        total: somado.total || { n: 0, custo: 0, tokens: 0 }, por_cliente: porCliente.length ? porCliente : 'conta a partir de 18/12/2026', por_grupo: grupos, mais_caras: caras,
+        total: somado.total || { n: 0, custo: 0, tokens: 0 }, por_cliente: porCliente.length ? porCliente : 'conta a partir de 18/12/2026', por_grupo: grupinhos, mais_caras: caras,
         nota: 'Só as tarefas mandadas aos PCs (agente 1.8.0+). custo_usd = equivalente em dólar da API que o Claude Code informa; na assinatura Max não é cobrado assim, mas mostra o que pesa mais. Conversas do app e agentes extras não entram aqui.'
       };
     }
@@ -2532,7 +2547,15 @@ export class ParteDoPC {
         lista = lista.filter(t => (t.pc || 'pc1') === e.pc.id);
       }
       const out = [];
-      for (const t of lista.slice(-n).reverse()) out.push(await this.resumoTarefa(t));
+      const curta = CURTAS.ligado && a.completo !== true && a.completo !== 'true';
+      for (const t of lista.slice(-n).reverse()) {
+        const r = await this.resumoTarefa(t);
+        if (curta && !['fila', 'rodando'].includes(t.estado)) {   // 23/12
+          for (const k of ['resposta', 'pergunta']) if (r[k] && r[k].length > CURTAS.RESPOSTA) r[k] = r[k].slice(0, CURTAS.RESPOSTA) + '… (inteira: ver_tarefa_pc)';
+          for (const k of ['andamento', 'arquivos', 'receita', 'receita_guardada', 'ideias', 'onde']) delete r[k];
+        }
+        out.push(r);
+      }
       return { total: lista.length, tarefas: out };
     }
 

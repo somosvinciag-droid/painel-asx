@@ -156,5 +156,21 @@ for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a aná
   v = await P.ver(a.id); conf('memória: diz que espera a memória, quanto e há quanto tempo', /memória do PC do Leonardo \(91% em uso, esperando há 6 min\)/.test(v.esperando || '') && !v.previsao, v);
   await P.poll({ ram_pct: 60 }); v = await P.ver(a.id); conf('memória: baixou, não fala mais', !v.esperando, v);
 }
+// 23/12: respostas curtas das ferramentas (o chat relê tudo a cada resposta)
+{
+  const P = await novo(); const longo = 'Preciso saber uma coisa. '.repeat(80);
+  const ids = [];
+  for (let i = 0; i < 4; i++) { const a = await P.T({ texto: 'Leia a nota ' + i + ' ' + 'detalhe '.repeat(40), tela: false }); ids.push(a.id); await P.poll(); await P.fim(a.id, longo + 'Qual? 1) A 2) B', 'pergunta'); }
+  const f = await P.T({ texto: 'Leia a nota final', tela: false }); await P.poll(); await P.fim(f.id, 'Linha pronta. '.repeat(120));
+  const l = await P.tarefas(); for (const x of l.filter(x => x.id === ids[0] || x.id === ids[1])) { x.atualizado -= 48 * 3600e3; if (x.pergDesde) x.pergDesde -= 48 * 3600e3; } await P.gravarTarefas(l);
+  const F = (n, a = {}) => P.ferramenta(n, a, U), tam = o => JSON.stringify(o).length;
+  const est = await F('estado_pc'), lis = await F('listar_tarefas_pc'), ver = await F('ver_tarefa_pc', { id: ids[3], esperar: false }), tudo = await F('listar_tarefas_pc', { completo: true });
+  M.CURTAS.ligado = false; const est0 = await F('estado_pc'), lis0 = await F('listar_tarefas_pc'); M.CURTAS.ligado = true;
+  conf('curtas: estado_pc e listar bem menores (' + tam(est0) + ' -> ' + tam(est) + ', ' + tam(lis0) + ' -> ' + tam(lis) + ' letras)', tam(est) < tam(est0) * 0.6 && tam(lis) < tam(lis0) * 0.6);
+  conf('curtas: todas as perguntas continuam no estado_pc, com id e começo do texto', ids.every(i => est.tarefas_em_andamento.some(x => x.id === i && /Preciso saber/.test(x.pergunta))), est);
+  conf('curtas: a pergunta inteira vem no ver_tarefa_pc e em perguntas_pc', /1\) A 2\) B/.test(ver.pergunta) && (await F('perguntas_pc')).perguntas.length === 4, ver);
+  conf('curtas: a linha "esperando você" conta as 4 e nomeia as 2 de hoje', /^4 pergunta\(s\): /.test(lis.esperando_voce) && lis.esperando_voce.includes(ids[2]) && !lis.esperando_voce.includes(ids[0]) && /e mais 2 de mais de 24 h/.test(lis.esperando_voce), lis.esperando_voce);
+  conf('curtas: listar com completo = true volta como antes', tudo.tarefas.find(x => x.id === f.id).resposta.length === 1500, tudo.tarefas[0]);
+}
 console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');
 process.exit(ok === total ? 0 : 1);

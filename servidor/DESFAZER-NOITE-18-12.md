@@ -115,3 +115,4 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | O que faz | Interruptor | Sem publicar? |
 |---|---|---|
 | Tarefa parada porque a memória do PC está cheia diz isso, em vez de "falta ~1 min" | `MEMORIA.ligado` | Sim |
+| estado_pc, listar_tarefas_pc, gasto_pc e a linha "esperando você" voltam curtos (o inteiro: `completo`/`tudo` = true, ver_tarefa_pc, perguntas_pc) | `CURTAS.ligado` | Sim |
