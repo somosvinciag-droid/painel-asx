@@ -12,6 +12,27 @@
 
 export const LIMITES_MIN = { arquivos: 2, leitura: 8, tela: 15, video: 30, manutencao: 5 };
 export const LIMITE_MAX_MIN = 45;     // o limite de sempre do agente (e o da continuação automática)
+// 22/12, 3 consertos liberados pelo Leonardo ("PCs, os 3 concertos. Conserta tudo aí"). Cada um desliga sozinho com
+// ajustar_pc { interruptor: "CONSERTOS.X", valor: false } (número: valor 0 volta ao limite do tipo).
+//  CAMINHO: o nome da pasta "Documents\Claude no PC\..." no pedido contava como manutenção do PC. Metade das tarefas
+//    medidas em 21 e 22/12 (201 de 400) caía aí: 5 min de limite e fora das abas. Caminho não diz mais o tipo.
+//    Peso, modelo e revisor dessas tarefas ficam como eram (não gasta mais crédito).
+//  NAVEGADOR_MIN: tarefa de tela começa com pelo menos 20 min (eram 8 ou 15). ARQUIVOS_MIN: a de arquivo, 10 (eram 2).
+//  FILA: caminho, nome de arquivo, "sem mouse" e "salve o resultado em arquivo" não tiram mais a tarefa das abas.
+//  FALSA: "Continuo esperando?" de tarefa que já diz que terminou é entregue como pronta (o PC 1.13.3+ nem pergunta).
+export const CONSERTOS = { CAMINHO: true, NAVEGADOR_MIN: 20, ARQUIVOS_MIN: 10, FILA: true, FALSA: true };
+// Tira caminhos do Windows, a pasta do conector e nomes de arquivo (texto já sem acento e minúsculo).
+export function semCaminhos(t) {
+  return String(t || '')
+    .replace(/(["'`])(?:[a-z]:|%\w+%|~|\.{1,2})?[\\/][^"'`\n]*\1/g, ' ')                                    // "C:\pasta com espaço\x.md"
+    .replace(/(["'`])[^"'`\n]*\bclaude no pc[\\/][^"'`\n]*\1/g, ' ')
+    .replace(/\b(?:[a-z]:|documentos?|documents|users)[\\/](?:claude no pc|[^\s"'`,;()])*/g, ' ')              // Documents\Claude no PC\...
+    .replace(/%\w+%(?:claude no pc|[^\s"'`,;()])*/g, ' ')
+    .replace(/\bclaude no pc[\\/][^\s"'`,;()]*/g, ' ')
+    .replace(/\bpastas? (do |")?claude no pc\b/g, ' ')
+    .replace(/(?:[\w.-]{1,80}[\\/]){1,15}[\w.-]{0,80}\.(?:py|js|mjs|json|jsonl|md|txt|csv|xlsx?|pdf|png|jpe?g|html?|ps1|bat|cmd)\b/g, ' ')
+    .replace(/\b[\w-]{1,80}(?:\.[\w-]{1,40}){0,4}\.(?:py|js|mjs|json|jsonl|md|txt|csv|xlsx?|ps1|bat|cmd)\b/g, ' ');
+}
 
 function semAcento(x) {
   return String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -41,15 +62,16 @@ export function classificar({ texto, pasta, tela, peso, pesoDado }) {
   const t = semNegacoes(semAcento(texto));
   let tipo;
   if (pasta === 'editor') tipo = 'video';
-  else if (MANUTENCAO.test(t)) tipo = 'manutencao';
+  else if (MANUTENCAO.test(CONSERTOS.CAMINHO ? semCaminhos(t) : t)) tipo = 'manutencao';
   else if (!tela) tipo = 'arquivos';
   else if (LEITURA.test(t) && !ACAO.test(t)) tipo = 'leitura';
   else tipo = 'tela';
   let p = PESOS_OK.includes(peso) ? peso : 'normal';
   let ajuste = '';
-  if (tipo === 'manutencao') {
-    if (p !== 'leve' && !pesoDado) { p = 'leve'; ajuste = 'manutenção do PC vai no peso leve'; }
-    if (p === 'forte') { p = 'normal'; ajuste = 'manutenção do PC nunca vai no modelo mais caro'; }
+  const soCaminho = tipo !== 'manutencao' && tipo !== 'video' && MANUTENCAO.test(t);   // era "manutenção" só pelo caminho: mesmo peso e modelo de antes
+  if (tipo === 'manutencao' || soCaminho) {
+    if (p !== 'leve' && !pesoDado) { p = 'leve'; ajuste = soCaminho ? 'peso leve (mande peso = "normal" se precisar)' : 'manutenção do PC vai no peso leve'; }
+    if (p === 'forte') { p = 'normal'; ajuste = soCaminho ? 'peso normal (sem o modelo mais caro)' : 'manutenção do PC nunca vai no modelo mais caro'; }
   } else if ((tipo === 'arquivos' || tipo === 'leitura') && !pesoDado) {
     p = 'leve';
     ajuste = (tipo === 'arquivos' ? 'tarefa de arquivo' : 'tarefa de tela que só lê') + ' vai no peso leve (mande peso = "normal" se precisar)';
@@ -59,7 +81,9 @@ export function classificar({ texto, pasta, tela, peso, pesoDado }) {
   if (tipo === 'arquivos' && p !== 'leve') limite = p === 'forte' ? LIMITES_MIN.video : LIMITES_MIN.tela;
   if (tipo === 'leitura' && p !== 'leve') limite = LIMITES_MIN.tela;
   if (p === 'forte' && tipo !== 'manutencao') limite = Math.max(limite, LIMITES_MIN.video);
-  return { tipo, limite_min: limite, peso: p, sem_opus: tipo === 'manutencao', ajuste };
+  if (tipo === 'leitura' || tipo === 'tela') limite = Math.max(limite, CONSERTOS.NAVEGADOR_MIN || 0);
+  if (tipo === 'arquivos') limite = Math.max(limite, CONSERTOS.ARQUIVOS_MIN || 0);
+  return { tipo, limite_min: limite, peso: p, sem_opus: tipo === 'manutencao' || soCaminho, ajuste, ...(soCaminho ? { soCaminho: true } : {}) };
 }
 const PESOS_OK = ['leve', 'normal', 'forte'];
 
@@ -191,6 +215,14 @@ export const ABAS = { ligado: true, MAX: 4, VOLTA_TELA: true, CASTIGO_MS: 30 * 6
 // liberado: true (o agente usa a tela sem esperar o mouse parar) e a de navegador com as abas cheias usa a trava da
 // tela em vez de esperar. Vence sozinho. Só PC dele. Desligar: LIBERADO.ligado = false.
 export const LIBERADO = { ligado: true, HORAS: 3, MIN_H: 0.5, MAX_H: 12 };
+// 22/12 (conserto 3, visto ao vivo às 23h21): uma tarefa cujo login estava no Edge respondeu SEM_ABA e o PC inteiro ficou
+// 30 min sem abas, com 4 tarefas na fila. O castigo é para navegador em abas quebrado; motivo que é só daquela tarefa
+// (login em outro navegador/perfil, precisa de mouse, deslogado) manda só ela para a tela. Volta: CONSERTOS.FILA = false.
+export function semAbaSoDela(motivo) {
+  const m = semAcento(motivo);
+  if (/\b(extensao|playwriter|relay)\b[^.;]{0,40}\b(nao (conect|respond|abr|ach|esta (instalad|ligad|conectad))|caiu|desconect|travou|quebrou|reinici)/.test(m)) return false;
+  return CONSERTOS.FILA && /\bedge\b|\blogin\b|\blogad|deslogad|\bsenha\b|\bcodigo\b(?! 76)|captcha|outro (navegador|perfil|chrome)|\bmouse\b|\bteclado\b|programa do windows/.test(m);
+}
 // Quantas abas o agente deste PC disse que sabe usar (0 = só a trava da tela).
 export function abasN(info) {
   if (!ABAS.ligado || !info || !Number.isInteger(info.abas)) return 0;
@@ -201,7 +233,10 @@ const ABA_NAO = /\b(editor|arquivos?|pastas?|area de trabalho|desktop|windows|ex
 // Pedido só de navegador (fala de site/Meta/Shopee… e não de editor, arquivo local, programa, mouse, vídeo, instalar).
 export function soNavegador(t) {
   if (!t || t.semAba || t.tela === false || t.pasta === 'editor' || ['video', 'manutencao', 'arquivos'].includes(t.tipo)) return false;
-  const x = semNegacoes(semAcento(t.texto));
+  let x = semNegacoes(semAcento(t.texto));
+  if (CONSERTOS.FILA) x = semCaminhos(x)
+    .replace(/\bsem (usar |mexer (no |em )?|tocar (no |em )?|abrir |precisar d[eo] )?(o |a |os |as )?(mouse|teclado|programas?|arquivos?|baixar|download|instalar)( e (o )?teclado| nem (o )?teclado)?\b/g, ' ')
+    .replace(/\b(salv|grav|guard|escrev|anot|registr)\w* [^.;!?\n]{0,80}?\b(arquivos?|pastas?)\b/g, m => /\b(baix|download|upload|anex|envi|sub(ir|a)|video|imag|foto)/.test(m) ? m : ' ');
   return ABA_SIM.test(x) && !ABA_NAO.test(x);
 }
 // Cliente + site da tarefa (mesma chave = mesmo login: não rodam juntas em abas). null = não deu para saber.
@@ -755,10 +790,25 @@ export function semPassoDesdeEmpurrao(t) {
 // "aguardando sua resposta" é pergunta ao Leonardo (estado pergunta), não espera de fora: sai antes de conferir.
 // O que vem depois de "não/nunca" também sai ("não está mais em análise").
 const ESPERA_FORA = /\b(aguardando|em analise|processando|renderizando|ainda (esta )?(carregando|enviando|subindo|em processamento)|carregando ainda|upload em andamento|volto a conferir|esperando (o |a |um |uma )?(codigo|e-?mail|analise|aprovacao|upload|processamento|render|envio))/;
+// 22/12 (visto ao vivo às 23h34): "Pedido A, aguardando envio" é a situação do pedido do cliente, não o Claude esperando;
+// a tarefa pronta ficava marcada para conferir de novo em 10 min, até 3 vezes. Volta: CONSERTOS.FALSA = false.
+const SITUACAO = /\b(aguardando|em processamento|processando)( o| a)? (envio|pagamentos?|retirada|coleta|postagem|entrega|despacho|separacao|nota fiscal|faturamento|estoque|reposicao|clientes?)\b|\|\s*(aguardando|processando)\s*(?=\|)|\b(status|situacao|coluna|pedidos?)\b[^.;\n]{0,20}["'“*]+(aguardando|processando)\b/g;
 function semEsperaDeVoce(t) {
+  if (CONSERTOS.FALSA) t = t.replace(SITUACAO, ' ');
   return t.replace(/\b(aguardando|esperando) (a |o )?(sua|seu|voce|leonardo|resposta|confirmacao|decisao|ok\b|autorizacao)[^.\n]*/g, ' ');
 }
 const lerEspera = x => semEsperaDeVoce(semNegacoes(semAcento(x)));
+// 22/12 (conserto 3): "O trabalho ainda estava rodando em segundo plano depois de 3 retomadas. Continuo esperando?" com o
+// último texto dizendo que nada roda e que a tarefa acabou → devolve o texto da entrega. Na dúvida, null (segue pergunta).
+export function perguntaFalsa(resposta) {
+  const m = String(resposta || '').match(/^\s*O trabalho ainda estava rodando em segundo plano depois de \d+ retomadas\.[\s\S]*?ltimo texto:\s*([\s\S]+)$/);
+  if (!m) return null;
+  const t = semAcento(m[1]);
+  const acabou = /\b(tarefa|trabalho|leitura|entrega|comandos?)\b[^.;!?\n]{0,30}\b(terminou|terminaram|terminada|concluid\w+|pront\w+|acabou|acabaram)\b/;
+  const nada = /\b(nao|nada|nenhum\w*)\b[^.;!?\n]{0,60}\b(rodando|em segundo plano|para esperar)\b/;
+  const segue = /\b(ainda (esta|estao) (rodando|carregando|enviando|processando|subindo)|continua rodando|vou (esperar|aguardar)|(quando|assim que) (\w+ ){0,4}(terminar|acabar)|nao (terminou|acabou|esta (pronta|concluida))|falta (terminar|fazer|subir|publicar))\b/;
+  return (nada.test(t) || acabou.test(t)) && !segue.test(t) ? m[1].trim() : null;
+}
 export function pareceEsperando(texto) { return ESPERA_FORA.test(lerEspera(texto)); }
 // A frase da resposta que diz o que estava esperando (vai na continuação: "confira se isto terminou").
 export function oqueEsperava(texto) {

@@ -7,7 +7,11 @@
 // Só em tarefa que mexe em algo E é entrega para cliente ou mexe com dinheiro (palavras abaixo), ou com revisar = true.
 // O agente atual não deixa o servidor pedir o Haiku: "leve" usa o modelo menor que o PC tiver configurado.
 
-export const REVISOR = { MAX_REVISOES: 2, LIMITE_REVISAO_MIN: 8 };
+// 22/12 (liberado pelo Leonardo: "PCs, os 3 concertos"): confere UMA vez. Achou erro → corrige e entrega, sem a segunda
+// conferida (de 7 revisadas em 21/12, 5 gastaram as 2 voltas e saíram com pendência igual). Aponta só erro que importa.
+// Voltar às 2: ajustar_pc { interruptor: "REVISOR.UMA_VEZ", valor: false }.
+export const REVISOR = { MAX_REVISOES: 2, LIMITE_REVISAO_MIN: 8, UMA_VEZ: true };
+export const maxRevisoes = () => (REVISOR.UMA_VEZ ? 1 : REVISOR.MAX_REVISOES);
 
 const ENTREGA = /legenda|\bpost(ar|agem|s)?\b|publica|an[uú]ncio|campanha|or[cç]amento|proposta|cobran[cç]a|relat[oó]rio|cat[aá]logo|v[ií]deo final|roteiro|pre[cç]o|r\$|verba|pagamento|fatura|boleto|mensagem (para|ao|à|a) (o |a )?cliente|e-?mail para/i;
 
@@ -33,9 +37,11 @@ export const REGRAS = [
 ];
 
 export function textoRevisao(volta) {
-  return 'REVISÃO ' + volta + ' de ' + REVISOR.MAX_REVISOES + ' (só revisar; não mexa em nada, não publique, não envie, não abra ' +
+  return 'REVISÃO ' + volta + ' de ' + maxRevisoes() + ' (só revisar; não mexa em nada, não publique, não envie, não abra ' +
     'programa nem navegador). Confira a entrega que você acabou de fazer contra as regras do Leonardo:\n- ' +
-    REGRAS.join('\n- ') + '\nConfira também se fez tudo o que o pedido pediu. Responda na PRIMEIRA linha só "APROVADO" ou ' +
+    REGRAS.join('\n- ') + '\nConfira também se fez tudo o que o pedido pediu. ' + (REVISOR.UMA_VEZ ? 'Aponte só erro de verdade: ' +
+    'dinheiro, número, data, conta, cliente trocado, regra acima quebrada ou parte do pedido que faltou. Não aponte gosto, ' +
+    'jeito de escrever, detalhe que já está dito na entrega nem centavo de arredondamento. ' : '') + 'Responda na PRIMEIRA linha só "APROVADO" ou ' +
     '"MELHORAR:" seguido de no máximo 5 itens curtos (o que está errado e onde). Nada mais.';
 }
 

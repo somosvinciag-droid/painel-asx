@@ -95,3 +95,17 @@ Só no PC do Leonardo (a 125 também soma o PC Gabriela). Tudo de uma vez: `IDEI
 | 47 | agente do contra lê o plano da tarefa grande (`CONTRA.LETRAS`, `CONTRA.MAX_DIA`) | `CONTRA.ligado` | Sim |
 | 10 | página repetida: ler só o que mudou (ferramentas/mudou.py no PC) | `MUDOU.ligado` | Sim |
 | 125 | os 2 PCs somam só "tal caminho acertou N de M" por lugar | `METODOS.ligado` | Sim |
+
+## 3 consertos de 22/12 (liberados pelo Leonardo; servidor/src/esteira.js e revisor.js)
+
+Sem publicar: `ajustar_pc { interruptor, valor: false }` (nos números, `valor: 0`). Voltar ao padrão: `valor: null`.
+Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agente 1.13.3): `py.bat --voltar <versão de antes>`.
+
+| Conserto | O que faz | Interruptor | Sem publicar? |
+|---|---|---|---|
+| 1 | O revisor confere uma vez: achou erro, corrige e entrega (antes, até 2 conferidas) | `REVISOR.UMA_VEZ` | Sim |
+| 2a | Tarefa de tela começa com pelo menos 20 min | `CONSERTOS.NAVEGADOR_MIN` | Sim (número) |
+| 2b | Tarefa de arquivo começa com pelo menos 10 min | `CONSERTOS.ARQUIVOS_MIN` | Sim (número) |
+| 2c | O nome da pasta "Claude no PC" no pedido não vira manutenção (5 min, fora das abas) | `CONSERTOS.CAMINHO` | Sim |
+| 3a | Caminho, nome de arquivo e "sem mouse" não tiram a tarefa das abas; login em outro navegador não tira as abas das outras tarefas | `CONSERTOS.FILA` | Sim |
+| 3b | "Continuo esperando?" de tarefa que já terminou é entregue como pronta | `CONSERTOS.FALSA` | Sim |

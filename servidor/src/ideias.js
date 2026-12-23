@@ -162,7 +162,7 @@ export function lugarPagina(t) {
 }
 function decodificar(x) { try { return decodeURIComponent(x); } catch (e) { return x; } }
 export function tarefaGrande(t) { return t.peso === 'forte' || (String(t.texto || '').length >= CONTRA.LETRAS && pedeAcao(t.texto) && !soLeitura(t.texto)); }
-export function pedeProva(t) { return !!t && !t.interna && t.tipo !== 'manutencao' && !DIZ_SO_LEITURA.test(semAcento(t.texto)) && (comDinheiroOuPublica(t) || tarefaGrande(t)); }
+export function pedeProva(t) { return !!t && !t.interna && t.tipo !== 'manutencao' && !t.soCaminho && !DIZ_SO_LEITURA.test(semAcento(t.texto)) && (comDinheiroOuPublica(t) || tarefaGrande(t)); }
 
 // ---------------------------------------------------------------- 35: provas (as broncas que se repetiram, sem dado de cliente)
 const EN = /\b(the|and|with|from|this|that|was|were|have|has|been|you|your|will|should|which|there)\b/gi;
@@ -606,7 +606,7 @@ export const ParteIdeias = {
 
   // ---- 47: agente do contra
   async querContra(t, a, pc) {
-    if (!CONTRA.ligado || !pcIdeias(pc) || t.interna || t.urgente || a.urgente === true || a.urgente === 'true' || a.sem_contra === true || a.sem_contra === 'true' || t.tipo === 'manutencao' || soLeitura(t.texto) || !tarefaGrande(t) || !pedeAcao(t.texto)) return false;
+    if (!CONTRA.ligado || !pcIdeias(pc) || t.interna || t.urgente || a.urgente === true || a.urgente === 'true' || a.sem_contra === true || a.sem_contra === 'true' || t.tipo === 'manutencao' || t.soCaminho || soLeitura(t.texto) || !tarefaGrande(t) || !pedeAcao(t.texto)) return false;
     if (!(await this.online(pc.id)).online) return false;
     const info = await this.s.get('pcInfo:' + pc.id);
     if (info && typeof info.livres === 'number' && info.livres < 2) return false;

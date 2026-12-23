@@ -1,0 +1,152 @@
+// Testes dos 3 consertos de 22/12 (revisor uma vez, mais tempo, fim da fila à toa e da pergunta falsa), com
+// armazenamento falso. Rodar: node servidor/teste/consertos.teste.mjs. Textos inventados: este repositório é público.
+import * as M from '../src/pc.js';
+import * as E from '../src/esteira.js';
+import { REVISOR } from '../src/revisor.js';
+import { IDEIAS } from '../src/ideias.js';
+IDEIAS.ligado = false;
+const { ParteDoPC } = M, C = E.CONSERTOS;
+const rst = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => rst(f, Math.max(1, ms / 1000));
+const enc = new TextEncoder();
+const sha256 = async s => Buffer.from(await crypto.subtle.digest('SHA-256', enc.encode(s))).toString('hex');
+const U = { json: (o, st = 200) => ({ st, o }), sha256, iguais: (a, b) => a === b };
+const req = (body, chave) => ({ url: 'https://teste.exemplo/x', json: async () => body, headers: { get: () => chave ? 'Bearer ' + chave : '' } });
+const K = 'a'.repeat(40), L = 'PC do Leonardo', S = 'sessao-12345678';
+let total = 0, ok = 0;
+const conf = (n, c, d) => { total++; if (c) ok++; console.log((c ? '  CERTO  ' : '  ERRADO ') + n + (c ? '' : '  ' + JSON.stringify(d))); };
+async function novo(abas = 0) {
+  const m = new Map(), av = [];
+  const s = {
+    async get(k) { return structuredClone(m.get(k)); },
+    async put(k, v) { if (typeof k === 'object') { for (const [a, b] of Object.entries(k)) m.set(a, structuredClone(b)); } else m.set(k, structuredClone(v)); },
+    async delete(k) { (Array.isArray(k) ? k : [k]).forEach(x => m.delete(x)); }
+  };
+  const P = new ParteDoPC({ ctx: { storage: s }, avisarCelular: async (texto, titulo) => { av.push(titulo); } });
+  P.av = av;
+  const r = await P.rota(req({ chave: K, nome: 'Leonardo' }), '/pc/registrar', U);
+  await P.ferramenta('ligar_pc', { codigo: r.o.codigo, apelido: L }, U);
+  P.poll = async (c = {}) => (await P.rota(req({ abas, versao: 'agente 1.13.2', nome: 'Leonardo', rodando: 0, livres: 9, ...c }, K), '/pc/pedidos', U)).o.tarefas;
+  P.T = a => P.ferramenta('tarefa_no_pc', { pc: L, ...a }, U);
+  P.ver = id => P.ferramenta('ver_tarefa_pc', { id, esperar: false }, U);
+  P.fim = (id, resposta, estado = 'feita', x = {}) => P.rota(req({ id, estado, resposta, sessao: S, ...x }, K), '/pc/resultado', U);
+  P.t = async id => (await P.tarefas()).find(x => x.id === id);
+  await P.poll();
+  return P;
+}
+const cl = (texto, tela, x = {}) => E.classificar({ texto, tela, pasta: 'geral', ...x });
+
+// 1) revisor uma vez
+{
+  const P = await novo();
+  let a = await P.T({ texto: 'Escreva a legenda do post de Natal', tela: false });
+  await P.poll(); await P.fim(a.id, 'Legenda: Feliz Natal #natal');
+  let it = (await P.poll()).find(x => x.id === a.id);
+  conf('1 manda revisar uma vez ("REVISÃO 1 de 1"), só erro de verdade', it && /REVISÃO 1 de 1/.test(it.texto) && /Aponte só erro de verdade/.test(it.texto) && /hashtag/.test(it.texto) && it.peso === 'leve', it);
+  await P.fim(a.id, 'MELHORAR: tirar a hashtag');
+  it = (await P.poll()).find(x => x.id === a.id);
+  conf('1 achou erro: manda corrigir', it && /revisor pediu/.test(it.texto) && /hashtag/.test(it.texto), it);
+  await P.fim(a.id, 'Legenda: Feliz Natal.');
+  let v = await P.ver(a.id);
+  conf('1 corrigiu: entrega na hora o texto corrigido, dizendo o que foi corrigido, sem 2ª conferida', v.estado === 'feita' && /^Legenda: Feliz Natal\./.test(v.resposta) && /conferi uma vez e corrigi: tirar a hashtag/.test(v.resposta) &&
+    !(await P.poll()).some(x => x.id === a.id) && P.av.some(x => /tarefa pronta/.test(x)), v);
+  a = await P.T({ texto: 'Escreva a legenda do post de Páscoa', tela: false });
+  await P.poll(); await P.fim(a.id, 'Legenda boa'); await P.poll(); await P.fim(a.id, 'APROVADO');
+  v = await P.ver(a.id);
+  conf('1 aprovada de primeira: entrega', v.estado === 'feita' && /Revisão: aprovada\)/.test(v.resposta), v);
+  a = await P.T({ texto: 'Escreva a legenda do post de Ano Novo', tela: false });
+  await P.poll(); await P.fim(a.id, 'Legenda X'); await P.poll(); await P.fim(a.id, 'MELHORAR: preço errado'); await P.poll();
+  await P.fim(a.id, 'Qual é o preço certo? 1) R$ 10 2) R$ 12', 'pergunta');
+  v = await P.ver(a.id);
+  conf('1 correção que precisa dele: a pergunta chega a ele', v.estado === 'pergunta' && /preço certo/.test(v.pergunta || v.resposta || ''), v);
+  REVISOR.UMA_VEZ = false;
+  a = await P.T({ texto: 'Escreva a legenda do post de Carnaval', tela: false });
+  await P.poll(); await P.fim(a.id, 'Y'); await P.poll(); await P.fim(a.id, 'MELHORAR: x'); await P.poll(); await P.fim(a.id, 'Y2');
+  it = (await P.poll()).find(x => x.id === a.id);
+  conf('1 desligado: volta às 2 conferidas', it && /REVISÃO 2 de 2/.test(it.texto), it);
+  REVISOR.UMA_VEZ = true;
+}
+// 2) tempo e tipo
+const PASTA = 'C:\\Users\\fulano\\Documents\\Claude no PC\\';
+const casos = [
+  ['SÓ LEITURA no Google Ads: confira o gasto de hoje. Rode python ' + PASTA + 'roteiros\\ler.py', true, 'leitura', 20],
+  ['No Google Ads, troque o lance. Salve o print em Documents\\Claude no PC\\respostas\\lance_22-12.png', true, 'tela', 20],
+  ['Só leitura. Na pasta Documents\\Claude no PC\\respostas, leia o resumo_22-12.md e me diga o total', false, 'arquivos', 10],
+  ['Leia "C:\\Users\\fulano\\Documents\\Claude no PC\\tarefas\\ab12\\dados.json" e conte as linhas', false, 'arquivos', 10],
+  ['Rode %USERPROFILE%\\Documents\\Claude no PC\\ferramentas\\mudou.py e me mande a saída', false, 'arquivos', 10],
+  ['Abra o site da loja e olhe o frete', true, 'leitura', 20],
+  ['Copie as fotos para a pasta nova', false, 'arquivos', 10]
+];
+for (const [t, tela, tipo, lim] of casos) { const c = cl(t, tela); conf('2 ' + tipo + ' ' + lim + ' min: ' + t.slice(0, 60), c.tipo === tipo && c.limite_min === lim, c); }
+for (const t of ['Limpe a memória RAM do PC', 'Reinicie o conector do PC', 'Atualize o Claude no PC', 'Libere espaço no disco e guarde a lista em Documents\\Claude no PC\\disco.md', 'Reinicie o agente do PC que fica em C:\\Users\\fulano\\Documents\\Claude no PC']) {
+  const c = cl(t, false); conf('2 manutenção de verdade continua (5 min, sem o modelo caro): ' + t.slice(0, 50), c.tipo === 'manutencao' && c.limite_min === 5 && c.sem_opus, c);
+}
+{ // nas que eram "manutenção" só pelo caminho, nenhuma volta automática nova (insistir, conferir, print)
+  const P = await novo(6);
+  for (const [t, tela, resp] of [['Na pasta Documents\\Claude no PC\\respostas, veja se existe a planilha de clientes', false, 'Não consegui encontrar a planilha. Ela não existe.'],
+    ['No site loja.com.br, troque o frete. Anote em Documents\\Claude no PC\\respostas\\f.md', true, 'Troquei o frete para R$ 9,90.']]) {
+    const a = await P.T({ texto: t, tela }); await P.poll(); await P.fim(a.id, resp); const x = await P.t(a.id);
+    conf('2 entrega de primeira, sem volta a mais: ' + t.slice(0, 40), x.estado === 'feita' && !x.voltasAuto && x.soCaminho === true, x);
+  }
+}
+{ // crédito igual ao de antes nas que eram "manutenção" só pelo caminho
+  let iguais = true; const dif = [];
+  for (const [t, tela] of casos) for (const x of [{}, { peso: 'normal', pesoDado: true }, { peso: 'forte', pesoDado: true }]) {
+    const n = cl(t, tela, x); C.CAMINHO = false; const a = cl(t, tela, x); C.CAMINHO = true;
+    if (n.peso !== a.peso || n.sem_opus !== a.sem_opus) { iguais = false; dif.push([t.slice(0, 40), x, n, a]); }
+  }
+  conf('2 peso e modelo iguais aos de antes em todos os casos (não gasta mais crédito)', iguais, dif);
+  const c = cl(casos[0][0], true, { peso: 'forte', pesoDado: true }); conf('2 forte continua podendo passar de 20 min só quando já podia', c.limite_min >= 20, c);
+  C.NAVEGADOR_MIN = 0; C.ARQUIVOS_MIN = 0; conf('2 desligado (0): volta a 8, 15 e 2', cl('Abra o site e olhe o frete', true).limite_min === 8 && cl('Abra o site e troque o frete', true).limite_min === 15 && cl('Copie as fotos', false).limite_min === 2); C.NAVEGADOR_MIN = 20; C.ARQUIVOS_MIN = 10;
+  const P = await novo(); const r = await P.T({ texto: 'No Google Ads, publique o anúncio. Print em Documents\\Claude no PC\\respostas\\x.png', tela: true, cliente: undefined });
+  conf('2 o PC recebe 20 min e a revisão dessas segue como era (não liga sozinha)', (await P.t(r.id)).limite_min === 20 && !(await P.t(r.id)).revisar, await P.t(r.id));
+}
+// 3) fila à toa
+const sn = t => E.soNavegador({ texto: t, tela: true, tipo: cl(t, true).tipo });
+for (const t of ['Em aba nova do Chrome já aberto, sem mouse, leia os pedidos da Shopee', 'No Google Ads leia o gasto e salve o resultado no arquivo respostas\\gasto.md',
+  'Abra o site da loja, sem usar o mouse nem teclado, e confira o frete', 'Leia os pedidos do TikTok com "C:\\Users\\fulano\\Documents\\Claude no PC\\roteiros\\ler.py"',
+  'No Gerenciador de Anúncios confira o gasto; anote em Documents\\Claude no PC\\respostas\\meta_22-12.md']) conf('3 vai para as abas: ' + t.slice(0, 60), sn(t), cl(t, true));
+for (const t of ['Abra o site e baixe o relatório', 'No site da loja, use o mouse para arrastar as fotos', 'Abra o site e anexe o arquivo da pasta Fotos', 'Edite o vídeo do site', 'Instale a extensão no Chrome',
+  'Suba na loja a foto que está em C:\\Fotos\\a.png fazendo upload', 'Abra o programa do banco e o site', 'Salve no site o vídeo do arquivo novo']) conf('3 continua na tela: ' + t.slice(0, 60), !sn(t), t);
+{
+  const texto = n => 'SÓ LEITURA no site loja' + n + '.com.br: confira o frete. Salve em Documents\\Claude no PC\\respostas\\f' + n + '.md, sem mouse';
+  E.ABAS.MAX = 6;   // como está em produção (ajustar_pc)
+  const juntas = async () => { const P = await novo(6); for (let i = 1; i <= 5; i++) await P.T({ texto: texto(i), tela: true }); return (await P.poll()).length; };
+  const depois = await juntas(); C.CAMINHO = C.FILA = false; const antes = await juntas(); C.CAMINHO = C.FILA = true;
+  conf('3 cinco leituras em sites diferentes: antes 1 começava e 4 esperavam; agora as 5 começam juntas', antes === 1 && depois === 5, { antes, depois });
+  const P = await novo(6); await P.T({ texto: 'No Google Ads, confira o gasto', tela: true }); await P.T({ texto: 'No Google Ads, confira os termos', tela: true });
+  conf('3 mesmo site e cliente continua um de cada vez', (await P.poll()).length === 1);
+}
+{ // SEM_ABA por motivo só daquela tarefa não tira as abas do PC inteiro
+  const caso = async motivo => {
+    const P = await novo(6); const a = await P.T({ texto: 'No site lojaum.com.br, confira o frete', tela: true });
+    await P.poll(); await P.fim(a.id, 'SEM_ABA: ' + motivo);
+    const b = await P.T({ texto: 'No site lojadois.com.br, confira o frete', tela: true }); await P.poll();
+    const c = await P.T({ texto: 'No site lojatres.com.br, confira o frete', tela: true }); await P.poll();
+    return { a: !!(await P.t(a.id)).semAba && !(await P.t(a.id)).aba, outras: [(await P.t(b.id)).aba, (await P.t(c.id)).aba].filter(Boolean).length };
+  };
+  let r = await caso('o WhatsApp Web logado está no Edge. No modo abas só o Playwriter funciona, e ele só controla o Chrome');
+  conf('3 login no Edge: só ela vai para a tela, as outras 2 seguem em abas', r.a && r.outras === 2, r);
+  r = await caso('a extensão não conectou'); conf('3 extensão quebrada: o PC fica sem abas, como antes', r.a && r.outras === 0, r);
+  C.FILA = false; r = await caso('o login está no Edge'); C.FILA = true; conf('3 desligado: 30 min sem abas para todas, como antes', r.a && r.outras === 0, r);
+}
+// 3b) pergunta falsa
+const Q = 'O trabalho ainda estava rodando em segundo plano depois de 3 retomadas. Continuo esperando? 1) Sim 2) Não\nÚltimo texto: ';
+for (const t of ['Não há nada rodando em segundo plano, e a tarefa já terminou.\nHoje a loja teve 2 pedidos, aguardando envio.', 'Não há comando em segundo plano para esperar, e a tarefa está concluída.', 'Não há nada rodando. Repito o relatório completo aqui, porque o painel guarda só a última mensagem.'])
+  conf('3b pronta: ' + t.slice(0, 50), E.perguntaFalsa(Q + t) === t, E.perguntaFalsa(Q + t));
+for (const t of ['A coleta ainda está rodando em segundo plano.', 'Vou aguardar o render terminar.', 'A tarefa não terminou: falta subir 3 fotos.', 'Nada pronto ainda.', '']) conf('3b na dúvida segue pergunta: ' + (t || '(vazio)'), E.perguntaFalsa(Q + t) === null, E.perguntaFalsa(Q + t));
+conf('3b outra pergunta nunca é tocada', E.perguntaFalsa('Posso publicar? A tarefa está pronta. 1) Sim 2) Não') === null);
+{
+  const P = await novo(); const a = await P.T({ texto: 'Leia a planilha e me diga o total', tela: false }); await P.poll();
+  await P.fim(a.id, Q + 'Não há nada rodando em segundo plano, e a tarefa já terminou. Total 5.', 'pergunta');
+  const v = await P.ver(a.id);
+  conf('3b agente antigo: chega como pronta, sem pergunta no celular', v.estado === 'feita' && /Total 5/.test(v.resposta) && !/Continuo esperando/.test(v.resposta) && !P.av.some(x => /ergunta/.test(x)), [v, P.av]);
+  C.FALSA = false; const b = await P.T({ texto: 'Leia a planilha e me diga a média', tela: false }); await P.poll();
+  await P.fim(b.id, Q + 'Não há nada rodando em segundo plano, e a tarefa já terminou.', 'pergunta');
+  conf('3b desligado: pergunta como antes', (await P.ver(b.id)).estado === 'pergunta'); C.FALSA = true;
+}
+for (const t of ['1. Pedido A, R$ 10, aguardando envio\n2. Pedido B, aguardando pagamento', '| Total | Pagos | Aguardando |\n|---|---|---|\n| 5 | 4 | 1 |', '2 pedidos aguardando retirada na loja'])
+  conf('3b situação do pedido não é espera: ' + t.slice(0, 40).replace(/\n/g, ' '), !E.pareceEsperando(t), t);
+for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a análise da Meta terminar.', 'O vídeo ainda está processando no YouTube.', 'Aguardando o código por e-mail.'])
+  conf('3b espera de fora de verdade continua valendo: ' + t, E.pareceEsperando(t), t);
+console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');
+process.exit(ok === total ? 0 : 1);

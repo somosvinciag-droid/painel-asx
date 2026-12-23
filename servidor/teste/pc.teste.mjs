@@ -3,6 +3,12 @@ import { ParteDoPC } from '../src/pc.js';
 // 22/12: estes testes medem o que já existia; as ideias da noite têm o seu arquivo (ideias.teste.mjs). COM_IDEIAS=1 roda os dois juntos.
 import { IDEIAS } from '../src/ideias.js';
 if (!process.env.COM_IDEIAS) IDEIAS.ligado = false;
+// 22/12: idem para os 3 consertos (consertos.teste.mjs). COM_CONSERTOS=1 roda com eles ligados.
+import { CONSERTOS as C22 } from '../src/esteira.js';
+import { REVISOR as R22 } from '../src/revisor.js';
+const PADRAO22 = { ...C22 };
+const consertos22 = liga => { Object.assign(C22, liga ? PADRAO22 : { CAMINHO: false, NAVEGADOR_MIN: 0, ARQUIVOS_MIN: 0, FILA: false, FALSA: false }); R22.UMA_VEZ = liga; };
+if (!process.env.COM_CONSERTOS) consertos22(false);
 let off = 0; const realNow = Date.now;
 // 18/12 (25S): o relógio dos testes começa sempre às 10 h de Brasília de hoje (lembrete de pergunta depende da hora).
 const BASE = (() => { const d = new Date(realNow()); d.setUTCHours(13, 0, 0, 0); return d.getTime() - realNow(); })();
@@ -5283,7 +5289,8 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { readFileSync } = await import('node:fs');
   const ler = r => readFileSync(new URL(r, import.meta.url), 'utf8');
   const I22 = await import('../src/ideias.js');   // 22/12: ideias
-  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : undefined);
+  const R23 = await import('../src/revisor.js'); consertos22(true);   // 22/12: 3 consertos (a conferência é do padrão do código)
+  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : undefined);
   const PADRAO_NAO = ['CEDO.AGIR'];   // nasce desligado (só mede)
   const existe = n => { const [o, c] = n.split('.'); const x = objDe(o); return !!x && typeof x === 'object' && Object.prototype.hasOwnProperty.call(x, c); };
   const sim = M.INTERR_SIM, num = Object.keys(M.INTERR_NUM);
@@ -5302,6 +5309,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   M.aplicarInterruptores({});
   const naoVoltou = sim.filter(n => { const [o, c] = n.split('.'); return objDe(o)[c] !== !PADRAO_NAO.includes(n); });
   if (!process.env.COM_IDEIAS) IDEIAS.ligado = false;
+  if (!process.env.COM_CONSERTOS) consertos22(false);
   conf('33BU cada interruptor mexe no objeto que o código usa e volta ao padrão', naoMudou.length === 0 && naoVoltou.length === 0, { naoMudou, naoVoltou });
   const guardas = ['VIGIA.GUARDA', 'VIGIA.GUARDA_ANUNCIO', 'PC_DONO.ligado', 'INTERRUPTORES.ligado'];
   conf('33BU guardas fora da lista branca (e existem no código)', guardas.every(n => existe(n) && !(n in M.INTERR_PADRAO) && M.valorInterruptorOk(n, false) !== null), guardas.filter(n => !existe(n) || n in M.INTERR_PADRAO));
