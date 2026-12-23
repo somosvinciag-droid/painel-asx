@@ -148,5 +148,13 @@ for (const t of ['1. Pedido A, R$ 10, aguardando envio\n2. Pedido B, aguardando 
   conf('3b situação do pedido não é espera: ' + t.slice(0, 40).replace(/\n/g, ' '), !E.pareceEsperando(t), t);
 for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a análise da Meta terminar.', 'O vídeo ainda está processando no YouTube.', 'Aguardando o código por e-mail.'])
   conf('3b espera de fora de verdade continua valendo: ' + t, E.pareceEsperando(t), t);
+// 23/12: tarefa parada pela memória do PC diz o motivo (não "falta ~1 min")
+{
+  const P = await novo(); const a = await P.T({ texto: 'Leia o arquivo de notas', tela: false }); await P.poll({ ram_pct: 91, rodando: 1 });
+  let v = await P.ver(a.id); conf('memória: nos primeiros 45 s não fala nada', !v.esperando, v);
+  const l = await P.tarefas(); l.find(x => x.id === a.id).criado -= 6 * 60e3; await P.gravarTarefas(l);
+  v = await P.ver(a.id); conf('memória: diz que espera a memória, quanto e há quanto tempo', /memória do PC do Leonardo \(91% em uso, esperando há 6 min\)/.test(v.esperando || '') && !v.previsao, v);
+  await P.poll({ ram_pct: 60 }); v = await P.ver(a.id); conf('memória: baixou, não fala mais', !v.esperando, v);
+}
 console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');
 process.exit(ok === total ? 0 : 1);

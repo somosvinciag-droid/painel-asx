@@ -43,6 +43,8 @@ const PC_AVISO_REPETIDO_MS = 10 * 60 * 1000;   // 18/12: mesmo aviso (título + 
 // mostra só o último estado de cada tarefa. false = cada aviso sai separado, como antes.
 // Para desligar: NTFY_SEQ.ligado = false (objeto para os testes poderem trocar).
 export const NTFY_SEQ = { ligado: true };
+// 23/12 (noite): tarefa na fila porque a RAM do PC passou do teto (o agente segura acima de 85%).
+export const MEMORIA = { ligado: true, PCT: 85, DEPOIS_MS: 45e3 };
 // Só letras, números, - e _ (até 64, regra do ntfy).
 export function seqNtfy(chave) {
   const s = String(chave == null ? '' : chave).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 61);
@@ -203,14 +205,14 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 // entre DOs/testes). valor null ou voltar = true = volta ao padrão do código. Desligar tudo: INTERRUPTORES.ligado = false.
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
-  CONSERTOS, REVISOR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
+  CONSERTOS, REVISOR, MEMORIA, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
   IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS };
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
+  'MEMORIA.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
@@ -1077,6 +1079,7 @@ export class ParteDoPC {
       if (c[k] !== undefined && ['string', 'number', 'boolean'].includes(typeof c[k])) info[k] = typeof c[k] === 'string' ? c[k].slice(0, 300) : c[k];
     }
     // 28AA: o agente que sabe trabalhar em abas separadas diz quantas (0 a 4). Sem o campo: só a trava da tela.
+    if (Number.isInteger(c.ram_pct) && c.ram_pct >= 0 && c.ram_pct <= 100) info.ram_pct = c.ram_pct;   // 23/12: para dizer por que a tarefa espera
     if (Number.isInteger(c.abas) && c.abas >= 0) info.abas = Math.min(ABAS.MAX, c.abas);
     await this.s.put({ ['pcVisto:' + pc.id]: Date.now(), ['pcInfo:' + pc.id]: { ...info, recebido: Date.now() } });
     // 32AV: o agente pode dizer no "aviso" que está esperando o uso humano; conta para a tarefa dona da tela.
@@ -1971,7 +1974,10 @@ export class ParteDoPC {
       }
       if (t.retentou) m.retentou = 'Deu um erro passageiro e está tentando de novo sozinho (uma vez).';
       if (t.voltar) m.conferindo = 'Volta ' + t.voltar.vezes + ' de ' + VIGIA.VOLTAR_MIN.length + ': conferindo se terminou: ' + curto(t.voltar.oque, 100);
-      if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + '; falta ~' + prev.falta_min + ' min';
+      // 23/12: parada pela memória do PC dizia "falta ~1 min" por 16 min. Agora diz o que ela espera.
+      const memo = MEMORIA.ligado && t.estado === 'fila' && !t.aguardando && !t.comecou && Date.now() - t.criado > MEMORIA.DEPOIS_MS ? await this.s.get('pcInfo:' + (t.pc || 'pc1')) : null;
+      if (memo && memo.ram_pct > MEMORIA.PCT && Date.now() - (memo.recebido || 0) < VIGIA.OFFLINE_MS) m.esperando = 'a memória do ' + m.pc + ' (' + memo.ram_pct + '% em uso, esperando há ' + Math.round((Date.now() - t.criado) / 60000) + ' min): começa sozinha quando liberar';
+      else if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + '; falta ~' + prev.falta_min + ' min';
       return m;
     }
     const r = {

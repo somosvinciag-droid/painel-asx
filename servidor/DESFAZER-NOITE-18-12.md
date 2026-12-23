@@ -109,3 +109,9 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | 2c | O nome da pasta "Claude no PC" no pedido não vira manutenção (5 min, fora das abas) | `CONSERTOS.CAMINHO` | Sim |
 | 3a | Caminho, nome de arquivo e "sem mouse" não tiram a tarefa das abas; login em outro navegador não tira as abas das outras tarefas | `CONSERTOS.FILA` | Sim |
 | 3b | "Continuo esperando?" de tarefa que já terminou é entregue como pronta | `CONSERTOS.FALSA` | Sim |
+
+## Noite de 23/12 (pedido do Leonardo: melhorar o sistema interno dos PCs)
+
+| O que faz | Interruptor | Sem publicar? |
+|---|---|---|
+| Tarefa parada porque a memória do PC está cheia diz isso, em vez de "falta ~1 min" | `MEMORIA.ligado` | Sim |
