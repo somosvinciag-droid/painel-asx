@@ -20,7 +20,21 @@ export const LIMITE_MAX_MIN = 45;     // o limite de sempre do agente (e o da co
 //  NAVEGADOR_MIN: tarefa de tela começa com pelo menos 20 min (eram 8 ou 15). ARQUIVOS_MIN: a de arquivo, 10 (eram 2).
 //  FILA: caminho, nome de arquivo, "sem mouse" e "salve o resultado em arquivo" não tiram mais a tarefa das abas.
 //  FALSA: "Continuo esperando?" de tarefa que já diz que terminou é entregue como pronta (o PC 1.13.3+ nem pergunta).
-export const CONSERTOS = { CAMINHO: true, NAVEGADOR_MIN: 20, ARQUIVOS_MIN: 10, FILA: true, FALSA: true, FALSA_ANTIGA: true };
+export const CONSERTOS = { CAMINHO: true, NAVEGADOR_MIN: 20, ARQUIVOS_MIN: 10, FILA: true, FALSA: true, FALSA_ANTIGA: true,
+  // 23/12, medido no notebook (5 dias, 67 conferências "tente mais 2 caminhos"/"confira de outros 2 jeitos"): em 43 de 63 a
+  // resposta nova perdeu mais da metade dos números da anterior, porque só falava do que foi conferir. NAO_PERDE guarda a
+  // de antes embaixo quando isso acontece; UMA_CONFERIDA: conferiu uma vez, não manda tentar de novo.
+  NAO_PERDE: true, UMA_CONFERIDA: true };
+const numerosDe = x => [...new Set(String(x || '').split(/\n\s*(?:COMO FIZ|TEMPOS|ARQUIVOS):/i)[0].match(/\d[\d.,:/]*\d/g) || [])];
+export const TITULO_ANTES = 'O QUE JÁ TINHA RESPONDIDO ANTES DE CONFERIR (se algo for diferente, vale o de cima):';
+// A resposta depois da conferência, com a de antes junto quando a nova perdeu conteúdo.
+export function semPerder(antes, nova) {
+  const a = String(antes || '').trim(), n = String(nova || '').trim();
+  if (!CONSERTOS.NAO_PERDE || !a || !n || a === n || n.includes(a)) return nova;
+  const na = numerosDe(a), sumiram = na.filter(x => !n.includes(x)).length;
+  const perdeu = (a.length > 300 && n.length < a.length / 2) || (na.length >= 3 && sumiram > na.length / 2);
+  return perdeu ? (n + '\n\n' + TITULO_ANTES + '\n' + a).slice(0, 20000) : nova;
+}
 // Tira caminhos do Windows, a pasta do conector e nomes de arquivo (texto já sem acento e minúsculo).
 export function semCaminhos(t) {
   return String(t || '')

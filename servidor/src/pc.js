@@ -74,7 +74,7 @@ const TOQUE_PERIGO = /\bpag(ar|o|a|as|ue\w*|ou|amos|amento\w*|ando)\b|\bcompr\w*
 
 import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, semAcento as semAcentoF } from './fichas.js';
 import { REVISOR, maxRevisoes, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
-import { CONSERTOS, perguntaFalsa, semAbaSoDela, classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, chaveDoDeslogado, LOGIN_LUGAR, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, LIBERADO, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
+import { CONSERTOS, semPerder, TITULO_ANTES, perguntaFalsa, semAbaSoDela, classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, chaveDoDeslogado, LOGIN_LUGAR, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, LIBERADO, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
 // 22/12: as ideias que o Leonardo escolheu (cada uma com interruptor próprio). Ver ideias.js.
 import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, textoPasso, textoProva, foiRuim, sinaisDe, VERSAO_IDEIAS } from './ideias.js';
 
@@ -92,9 +92,10 @@ function semAcento(x) {
 const DESISTIU = /\bnao (consegui\w*|encontr(ei|amos|ou|ado|ada|ados|adas)\b|achei|localizei|foi possivel|e possivel|da\b|deu\b|tenho acesso|tem acesso|existe)|\bimpossivel\b|\bsem acesso\b/;
 const DO_LEONARDO = /senha|\bsms\b|\b2fa\b|dois fatores|duas etapas|captcha|nao sou um robo|pagamento|\bcartao|\bpagar\b|aceit\w* (os |as )?termos|termos de (uso|servico)|criar (uma )?conta|criacao de conta|\bcodigo (de )?(verificacao|seguranca|confirmacao|autenticacao|acesso|login|enviado|que (chegou|foi enviado))|\bcodigo (por|via|no|do|pelo) (sms|e-?mail|celular|whatsapp|app|aplicativo)/;
 export function desistiu(resposta) { const r = semAcento(resposta); return DESISTIU.test(r) && !DO_LEONARDO.test(r); }
+const TEXTO_INTEIRA = 'A sua próxima resposta SUBSTITUI a anterior: entregue de novo a resposta inteira, com todos os itens e números do pedido, já corrigida. Seja direto.';
 const TEXTO_INSISTIR = 'Antes de dizer que não dá: tente mais 2 caminhos DIFERENTES dos que já tentou (ex.: outro menu, a busca, outra pasta, ' +
   'outro perfil do navegador já logado, outro jeito de chegar no mesmo lugar). Não faça nada que precise de senha, código, pagamento ou aceitar ' +
-  'termos: isso é do Leonardo. Se ainda assim não der, termine listando os 3 caminhos que tentou e o que precisa do Leonardo. Seja direto.';
+  'termos: isso é do Leonardo. Se ainda assim não der, termine listando os 3 caminhos que tentou e o que precisa do Leonardo. ' + TEXTO_INTEIRA;
 // Revisor R (R9): "não achei, onde está?" vinha como pergunta direto para ele. Agora procura sozinho antes (1 vez).
 const TEXTO_INSISTIR_PERGUNTA = 'Antes de perguntar ao Leonardo, procure sozinho: ficha do cliente, pastas do cliente, histórico de tarefas e os 3 ' +
   'caminhos diferentes. Só pergunte se os 3 falharem, dizendo o que tentou. Não publique, apague, pague, envie nem troque nada sem o Leonardo.';
@@ -115,7 +116,7 @@ export function negativoSemProva(resposta) {
   return NEGATIVO.test(cabeca) && !PROVA_CONFERIU.test(r);
 }
 const TEXTO_CONFERIR = 'Antes de concluir, confira de outros 2 jeitos (outra busca, outra tela, recarregar) e diga onde olhou; se confirmar, ' +
-  'mande print como prova. Não publique, apague, pague, envie nem troque nada. Seja direto.';
+  'mande print como prova. Não publique, apague, pague, envie nem troque nada. ' + TEXTO_INTEIRA;
 // 31AP (18/12, "confirme pra mim com print"): tarefa de tela que mexeu em algo e voltou feita sem citar print/captura
 // nem .png/.jpg → UMA continuação leve pedindo o print (sem mudar nada). Desligar: PRINT_PROVA.ligado = false;
 // sem_print = true na tarefa também.
@@ -221,7 +222,7 @@ export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_P
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
+  'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
@@ -938,8 +939,9 @@ export class ParteDoPC {
     try {
       let chave = this.chaveLogin(t);
       if (!chave || !['feita', 'erro', 'pergunta'].includes(t.estado)) return null;
-      const deslogado = pareceDeslogado(t.resposta, t.estado);
-      if (deslogado) chave = chaveDoDeslogado(t.resposta, chave, t.cliente);
+      const final = String(t.resposta || '').split(TITULO_ANTES)[0];   // o que valia antes de conferir não conta
+      const deslogado = pareceDeslogado(final, t.estado);
+      if (deslogado) chave = chaveDoDeslogado(final, chave, t.cliente);
       if (!chave) return null;
       if (!deslogado && t.estado !== 'feita') return null;   // erro/pergunta sem sinal de login: não diz nada do login
       const l = await this.logins();
@@ -1390,6 +1392,8 @@ export class ParteDoPC {
     if (pausaVolta) { soltarAntes(t); t.estado = 'feita'; delete t.pausada; await contarMadrugada(this.s, 'volta'); }   // 33BM
     else if (t.cancelou && t.estado === 'cancelada' && t.antesPrint === undefined) soltarAntes(t);
     const antesV = t.antesVolta; delete t.antesVolta; fecharUso(t, Date.now());   // 33BB: a volta chegou e voltou; a espera por uso acabou
+    // 23/12: a conferência não apaga mais o que a primeira resposta trazia.
+    if (antesV !== undefined && estado === 'feita' && t.estado === 'feita' && !t.rev && t.antesPrint === undefined && (t.insistiu || t.conferiuNegativo)) t.resposta = semPerder(antesV, t.resposta);
     // Revisor AT: a volta do print cobrado (31AP) só traz "print salvo em…": a entrega de verdade é a de antes (vai junto
     // ao aviso, ao ver_tarefa_pc e à revisão). Sem print (erro/pergunta da volta) a tarefa fica feita, com a nota.
     // Revisor AW: a pausa automática no meio da volta do print também fecha como feita (não vira "Continuo?" que, com
@@ -1671,6 +1675,7 @@ export class ParteDoPC {
     const ok = ['feita', 'erro', 'pergunta'];
     if (!ok.includes(estado) || !ok.includes(t.estado)) return false;
     if (parouSozinha || t.rev || t.cancelou || t.insistiu || !t.sessao || t.sem_insistir) return false;
+    if (CONSERTOS.UMA_CONFERIDA && t.conferiuNegativo && t.estado === 'feita') return false;   // 23/12: já conferiu de 2 jeitos
     if (t.estado === 'pergunta') {
       const r = semAcento(t.resposta);
       if (temDinheiro(t.texto + '\n' + (t.resposta || '')) || TOQUE_PERIGO.test(semAcento(t.texto)) || TOQUE_PERIGO.test(r)) return false;

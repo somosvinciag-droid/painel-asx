@@ -236,5 +236,22 @@ for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a aná
   conf('login: guardado no lugar certo e o Drive fica limpo', l['pc1|loja-integrada']?.estado === 'deslogado' && !l['pc1|google-drive'], l);
   E.LOGIN_LUGAR.ligado = false; conf('login desligado: como antes', ch('A Loja Integrada pediu login.', 'google-drive', '') === 'google-drive'); E.LOGIN_LUGAR.ligado = true;
 }
+// 23/12: a conferência automática não apaga a primeira resposta, e só confere uma vez
+{
+  const A = 'Li o registro.\n1) O programa abriu às 03:38 e teve 0 erros.\n2) Memória em 92%, com 1,9 GB livres; Chrome 8,73 GB.\n3) Não encontrei o arquivo confirmado.txt.';
+  const f = E.semPerder;
+  conf('não perde: resposta nova sem os números leva a de antes embaixo', f(A, 'Conferi de 2 jeitos: o arquivo não existe.').includes(E.TITULO_ANTES + '\n' + A));
+  conf('não perde: a nova vem primeiro', f(A, 'Conferi de 2 jeitos: o arquivo não existe.').startsWith('Conferi de 2 jeitos'));
+  conf('não perde: a nova trouxe tudo: vai só ela', f(A, A.replace('Não encontrei', 'Conferi de 2 jeitos: não existe')) === A.replace('Não encontrei', 'Conferi de 2 jeitos: não existe'));
+  conf('não perde: resposta curta sem número não repete', f('Não achei o arquivo.', 'Achei em outra pasta.') === 'Achei em outra pasta.');
+  conf('não perde: TEMPOS e COMO FIZ não contam como número da resposta', f('Não achei.\nTEMPOS: 10 s; 20 s; 35 s; 40 s', 'Achei em outra pasta.') === 'Achei em outra pasta.');
+  const vai = async P => { const a = await P.T({ texto: 'Leia o registro do programa e a memória', tela: false }); await P.poll(); await P.fim(a.id, A); await P.poll(); await P.fim(a.id, 'Conferi também em outra pasta: não encontrei o confirmado.txt, ele não existe.'); return a.id; };
+  let P = await novo(); let id = await vai(P); let t = (await P.tarefas()).find(x => x.id === id);
+  conf('uma conferida: entrega depois da primeira, com a resposta inteira', t.estado === 'feita' && t.voltasAuto === 1 && t.resposta.includes('Chrome 8,73 GB') && t.resposta.startsWith('Conferi também'), t);
+  C.UMA_CONFERIDA = false; C.NAO_PERDE = false;
+  P = await novo(); id = await vai(P); t = (await P.tarefas()).find(x => x.id === id);
+  conf('desligado: como antes (manda tentar de novo e perde a resposta)', t.estado !== 'feita' || !t.resposta.includes('Chrome'), t);
+  C.UMA_CONFERIDA = true; C.NAO_PERDE = true;
+}
 console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');
 process.exit(ok === total ? 0 : 1);
