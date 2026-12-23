@@ -170,6 +170,9 @@ for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a aná
   conf('curtas: todas as perguntas continuam no estado_pc, com id e começo do texto', ids.every(i => est.tarefas_em_andamento.some(x => x.id === i && /Preciso saber/.test(x.pergunta))), est);
   conf('curtas: a pergunta inteira vem no ver_tarefa_pc e em perguntas_pc', /1\) A 2\) B/.test(ver.pergunta) && (await F('perguntas_pc')).perguntas.length === 4, ver);
   conf('curtas: a linha "esperando você" conta as 4 e nomeia as 2 de hoje', /^4 pergunta\(s\): /.test(lis.esperando_voce) && lis.esperando_voce.includes(ids[2]) && !lis.esperando_voce.includes(ids[0]) && /e mais 2 de mais de 24 h/.test(lis.esperando_voce), lis.esperando_voce);
+  const g = await P.T({ texto: 'Leia a nota gigante. ' + 'passo '.repeat(500), tela: false }); await P.poll(); await P.fim(g.id, 'Pronto.');
+  const v1 = await F('ver_tarefa_pc', { id: g.id, completo: true }), v2 = await F('ver_tarefa_pc', { id: g.id, completo: true, pedido: true });
+  conf('curtas: ver completo não repete o pedido gigante, e pedido = true traz inteiro', v1.pedido.length < 1100 && v1.resposta === 'Pronto.' && v2.pedido.length > 2900, [v1.pedido.length, v2.pedido.length]);
   conf('curtas: listar com completo = true volta como antes', tudo.tarefas.find(x => x.id === f.id).resposta.length === 1500, tudo.tarefas[0]);
 }
 console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');

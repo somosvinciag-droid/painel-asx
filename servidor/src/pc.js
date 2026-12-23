@@ -47,7 +47,7 @@ export const NTFY_SEQ = { ligado: true };
 // 23/12 (noite): o que as ferramentas devolvem é relido pela conversa inteira a cada resposta dela. estado_pc trazia o
 // texto todo das perguntas de dias atrás, gasto_pc umas 190 linhas de "de onde", listar 1500 letras por tarefa pronta.
 // Curto: só o que se usa. O resto vem com completo = true (listar), tudo = true (gasto_pc), ver_tarefa_pc ou perguntas_pc.
-export const CURTAS = { ligado: true, PERG_H: 24, GRUPOS: 15, RESPOSTA: 500 };
+export const CURTAS = { ligado: true, PERG_H: 24, GRUPOS: 15, RESPOSTA: 500, PEDIDO: 1000 };
 export const MEMORIA = { ligado: true, PCT: 85, DEPOIS_MS: 45e3 };
 // Só letras, números, - e _ (até 64, regra do ntfy).
 export function seqNtfy(chave) {
@@ -2441,7 +2441,12 @@ export class ParteDoPC {
         await this.esperarFim(t.id, PC_ESPERA_VER_MS);
       }
       const atual = (await this.tarefas()).find(x => x.id === t.id) || t;
-      return this.resumoTarefa(atual, !!a.completo);
+      const r = await this.resumoTarefa(atual, !!a.completo);
+      if (CURTAS.ligado) {   // 23/12: o pedido é de quem mandou; ver de novo inteiro só com pedido = true. Pronta: 2 últimos passos bastam.
+        if (a.completo && r.pedido && r.pedido.length > CURTAS.PEDIDO + 200 && a.pedido !== true && a.pedido !== 'true') r.pedido = r.pedido.slice(0, CURTAS.PEDIDO) + '… (inteiro: pedido = true)';
+        if (!a.completo && atual.estado === 'feita' && r.andamento) r.andamento = r.andamento.slice(-2);
+      }
+      return r;
     }
 
     if (nome === 'responder_tarefa_pc') {
