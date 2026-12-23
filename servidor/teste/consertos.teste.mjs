@@ -197,5 +197,20 @@ for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a aná
   conf('3d pedido que mexe continua guardado', nl('Não consegui trocar o pixel da campanha.', 'Troque o pixel da campanha, R$ 50') === true);
   E.VIGIA.LEITURA_FECHA = false; conf('3d desligado: guardada como antes', nl('Não consegui ler o saldo da campanha.') === true); E.VIGIA.LEITURA_FECHA = true;
 }
+// 23/12: resultado que saía da lista das 60 sumia
+{
+  const P = await novo(); const ids = [];
+  const l = []; for (let i = 0; i < 70; i++) l.push({ id: 'velha' + i, pc: 'pc1', texto: 'Leia a nota ' + i, estado: i === 3 ? 'pergunta' : 'feita', resposta: 'Resultado ' + i + '. ' + 'x'.repeat(900), criado: Date.now() - 9e6, atualizado: Date.now() - 8e6, tela: false, extra: 'y'.repeat(500) });
+  M.ARQUIVO.ligado = false; await P.gravarTarefas(structuredClone(l)); conf('arquivo desligado: some como antes', !!(await P.ver('velha0')).erro);
+  M.ARQUIVO.ligado = true; await P.gravarTarefas(structuredClone(l));
+  const v = await P.ferramenta('ver_tarefa_pc', { id: 'velha0', completo: true }, U);
+  conf('arquivo: o que saiu da lista é achado pelo id, com o resultado inteiro', /^Resultado 0\./.test(v.resposta) && v.resposta.length > 900 && v.estado === 'feita' && /7 dias/.test(v.guardada), v);
+  conf('arquivo: a lista segue com 60 e a pergunta aberta não sai', (await P.tarefas()).length === 61 && (await P.tarefas()).some(x => x.id === 'velha3') && !(await P.s.get('pcArq:velha3')));
+  conf('arquivo: id inventado continua não achado', !!(await P.ver('naoexiste')).erro);
+  await P.arquivar([{ id: 'nova', estado: 'feita', resposta: 'ok', texto: 'a' }], Date.now() + 8 * 864e5);
+  conf('arquivo: passou de 7 dias, sai', !(await P.s.get('pcArq:velha0')) && !!(await P.s.get('pcArq:nova')) && (await P.s.get('pcArq')).length === 1);
+  const put = P.s.put; P.s.put = async (k, x) => { if (String(k).startsWith('pcArq')) throw new Error('cheio'); return put(k, x); };
+  await P.gravarTarefas(structuredClone(l)); conf('arquivo: se guardar falhar, a lista continua funcionando', (await P.tarefas()).length === 61); P.s.put = put;
+}
 console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');
 process.exit(ok === total ? 0 : 1);

@@ -48,6 +48,9 @@ export const NTFY_SEQ = { ligado: true };
 // texto todo das perguntas de dias atrás, gasto_pc umas 190 linhas de "de onde", listar 1500 letras por tarefa pronta.
 // Curto: só o que se usa. O resto vem com completo = true (listar), tudo = true (gasto_pc), ver_tarefa_pc ou perguntas_pc.
 export const CURTAS = { ligado: true, PERG_H: 24, GRUPOS: 15, RESPOSTA: 500, PEDIDO: 1000 };
+// 23/12 (noite): a lista guarda só as últimas 60 tarefas (umas 8 h de serviço). O resultado que saía dela sumia, e a conversa
+// que voltava pelo id recebia "Não achei essa tarefa" e mandava fazer tudo de novo. Agora fica guardado 7 dias.
+export const ARQUIVO = { ligado: true, DIAS: 7, MAX: 1500, CHAVE: 'pcArq' };
 export const MEMORIA = { ligado: true, PCT: 85, DEPOIS_MS: 45e3 };
 // Só letras, números, - e _ (até 64, regra do ntfy).
 export function seqNtfy(chave) {
@@ -209,14 +212,14 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 // entre DOs/testes). valor null ou voltar = true = volta ao padrão do código. Desligar tudo: INTERRUPTORES.ligado = false.
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
-  CONSERTOS, REVISOR, MEMORIA, CURTAS, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
+  CONSERTOS, REVISOR, MEMORIA, CURTAS, ARQUIVO, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
   IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS };
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'MEMORIA.ligado', 'CURTAS.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
+  'MEMORIA.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
@@ -464,9 +467,25 @@ export class ParteDoPC {
     this.numerar(lista);
     if (lista.length > PC_MAX_TAREFAS) {
       const corte = lista.length - PC_MAX_TAREFAS;
-      lista = lista.filter((t, i) => i >= corte || ABERTAS.includes(t.estado) || t.voltar);   // 18/12: com volta marcada também fica
+      const fica = (t, i) => i >= corte || ABERTAS.includes(t.estado) || t.voltar;   // 18/12: com volta marcada também fica
+      const saem = lista.filter((t, i) => !fica(t, i));
+      lista = lista.filter(fica);
+      if (ARQUIVO.ligado && saem.length) try { await this.arquivar(saem); } catch (e) { /* guardar é um extra: nunca segura a lista */ }
     }
     await this.s.put('pcTarefas', lista);
+  }
+
+  async arquivar(saem, agora = Date.now()) {
+    const idx = ((await this.s.get(ARQUIVO.CHAVE)) || []).filter(x => !saem.some(t => t.id === x.id));
+    for (const t of saem) {
+      const { extra, continuar, antesVolta, antesPrint, imagens, ...resto } = t;   // só o que alguém vai ler
+      await this.s.put(ARQUIVO.CHAVE + ':' + t.id, { ...resto, resposta: String(t.resposta || '').slice(0, 20000) });
+      idx.push({ id: t.id, em: agora });
+    }
+    const corte = Math.max(0, idx.length - ARQUIVO.MAX), velho = (x, i) => i < corte || agora - x.em > ARQUIVO.DIAS * 864e5;
+    const fora = idx.filter(velho).slice(0, 100);
+    if (fora.length) await this.s.delete(fora.map(x => ARQUIVO.CHAVE + ':' + x.id));
+    await this.s.put(ARQUIVO.CHAVE, idx.filter(x => !fora.includes(x)));
   }
 
   // 18/12 (o "pode mandar" dele foi para a pergunta errada): cada pergunta aberta tem um número curto e estável
@@ -2436,7 +2455,10 @@ export class ParteDoPC {
       const lista = await this.tarefas();
       if (!a.id) return this.pedirId(lista, 'Diga o id da tarefa (campo id): sem ele eu poderia mostrar a tarefa de outra conversa.', 4);
       const t = lista.find(x => x.id === String(a.id));
-      if (!t) return { erro: 'Não achei essa tarefa.' };
+      if (!t) {
+        const g = ARQUIVO.ligado && /^[\w-]{4,40}$/.test(String(a.id)) ? await this.s.get(ARQUIVO.CHAVE + ':' + a.id) : null;
+        return g ? { ...(await this.resumoTarefa(g, !!a.completo)), guardada: 'já saiu da lista; fica guardada ' + ARQUIVO.DIAS + ' dias' } : { erro: 'Não achei essa tarefa.' };
+      }
       if (['fila', 'rodando'].includes(t.estado) && a.esperar !== false) {
         await this.esperarFim(t.id, PC_ESPERA_VER_MS);
       }
