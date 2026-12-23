@@ -20,7 +20,7 @@ export const LIMITE_MAX_MIN = 45;     // o limite de sempre do agente (e o da co
 //  NAVEGADOR_MIN: tarefa de tela começa com pelo menos 20 min (eram 8 ou 15). ARQUIVOS_MIN: a de arquivo, 10 (eram 2).
 //  FILA: caminho, nome de arquivo, "sem mouse" e "salve o resultado em arquivo" não tiram mais a tarefa das abas.
 //  FALSA: "Continuo esperando?" de tarefa que já diz que terminou é entregue como pronta (o PC 1.13.3+ nem pergunta).
-export const CONSERTOS = { CAMINHO: true, NAVEGADOR_MIN: 20, ARQUIVOS_MIN: 10, FILA: true, FALSA: true };
+export const CONSERTOS = { CAMINHO: true, NAVEGADOR_MIN: 20, ARQUIVOS_MIN: 10, FILA: true, FALSA: true, FALSA_ANTIGA: true };
 // Tira caminhos do Windows, a pasta do conector e nomes de arquivo (texto já sem acento e minúsculo).
 export function semCaminhos(t) {
   return String(t || '')
@@ -626,7 +626,12 @@ export const VIGIA = { TRAVOU_MS: 12 * 60e3, TRAVOU_TELA_MS: 8 * 60e3, TRAVOU_VI
   // 33BQ: pergunta que fala de anúncio (orçamento, verba, lance, público, conjunto, criativo, Meta/Google Ads, pixel,
   // catálogo...) junto de um verbo de mudança (subir, trocar, duplicar, ligar, publicar...) nunca encerra sozinha.
   // GUARDA_ANUNCIO = false volta ao de antes.
-  GUARDA_ANUNCIO: true };
+  GUARDA_ANUNCIO: true,
+  // 23/12: pedido "só leitura" cuja pergunta é só "não consegui abrir/ler/achar" não segura dinheiro nem campanha (nada
+  // foi nem seria mudado): pode encerrar nas 24 h, com o "último aviso" antes. Medido: "saldo", "campanha" e "ligar a
+  // extensão" + "Business" prendiam essas perguntas para sempre (3 e 4 dias). Só vale para pergunta nova (LEITURA_DESDE).
+  // LEITURA_FECHA = false volta ao de antes.
+  LEITURA_FECHA: true, LEITURA_DESDE: Date.UTC(2026, 11, 23, 5, 0) };
 // 32AY: pergunta que só ele fecha (ver VIGIA.GUARDA): dinheiro (temDinheiro) ou campanha/anúncio/publicação.
 const SO_ELE_FECHA = /\bpublic|\bcampanha|\banunci|impulsion/;
 // Rodada 13 (visto ao vivo: pergunta de 26 h sem dinheiro não fechava): no pedido, ignora o que vem depois de "não"
@@ -637,6 +642,11 @@ const CREDITO = /\bgast\w*\s+(\w+\s+){0,2}(credito|token)/g;
 const ANUNCIO_TERMO = /\b(orcament|verba|lances?\b|publico|conjunto|ad ?sets?\b|criativ|meta ads|gerenciador|business|google ads|campanha|anunci|impulsion|boost|pixel|catalogo)/;
 const MUDA_VERBO = /\b(sub(o|a|e|ir|imos)\b|aument|baix|diminu|reduz|troc|mud|alter|public|duplic|deslig|lig|paus|par(o|ar|e)\b|desativ|reativ|ativ|cri(o|a|e|ar|amos)\b|exclu|apag|remov|edit|ajust|coloc)/;
 const anuncioMuda = q => VIGIA.GUARDA_ANUNCIO !== false && ANUNCIO_TERMO.test(q) && MUDA_VERBO.test(q);
+// Começa dizendo que não conseguiu ver/abrir/achar e não oferece mexer em nada de anúncio, verba ou publicação.
+const NAO_LEU = /^\W*(pergunta:\s*)?(eu |ainda )?nao (consegui|deu para|pude|achei|encontrei)( \w+){0,2}?\b/;
+const OFERECE_MUDAR = /\b(posso|quer que eu|devo|autoriza\w*|libera\w*)\b[^.?!\n]{0,80}\b(public|posta|pag|gast|troc|mud|alter|paus|ativ|deslig|cri[ae]|sub[aei]|aument|baix|duplic|remov|apag|exclu)/;
+const COMANDO_MUDAR = /\b(duplico|ligo|desligo|pauso|ativo|desativo|reativo|troco|mudo|altero|subo|aumento|baixo|publico (agora|ja|o|a|os|as)|crio|apago|removo|excluo|pago)\b/;
+export function soNaoLeu(q) { return NAO_LEU.test(q) && !OFERECE_MUDAR.test(q) && !COMANDO_MUDAR.test(q); }
 export function naoEncerra(t) {
   if (VIGIA.GUARDA === false || !t) return false;
   if (VIGIA.GUARDA_SO_PERGUNTA === false) {
@@ -648,6 +658,7 @@ export function naoEncerra(t) {
   // só a pergunta decide. SO_LEITURA_PERGUNTA = false volta ao de antes.
   if (VIGIA.SO_LEITURA_PERGUNTA !== false && /\b(so|somente|apenas)\s+(de\s+)?(leitura|ler)\b/.test(bruto)) {
     const q = semAcento(t.resposta || '').replace(CREDITO, ' ');
+    if (VIGIA.LEITURA_FECHA !== false && (t.atualizado || t.criado || 0) >= VIGIA.LEITURA_DESDE && soNaoLeu(q)) return false;
     // Revisor BL: "Desativo o conjunto 2?", "Vi o boost ligado. Desligo?" (pausar/ativar/desligar algo de anúncio) segue guardada.
     return temDinheiro(q) || SO_ELE_FECHA.test(q) || anuncioMuda(q) || (/\b(paus|ativ|desativ|reativ|deslig|lig)\w*/.test(q) && /\b(conjunto|ad ?sets?|boost|impulsion|anunci|campanha)/.test(q));
   }
@@ -958,6 +969,16 @@ export async function vigiar(P, agora = Date.now()) {
   };
   for (const t of lista) {
     if (t.estado !== 'pergunta') continue;
+    // 23/12: "Continuo esperando?" que já estava parada quando o conserto 3b entrou, e a tarefa já tinha terminado: vira
+    // entrega (o texto fica inteiro, nada vai ao PC, sem aviso no celular, com a data de antes).
+    const pronta = CONSERTOS.FALSA && CONSERTOS.FALSA_ANTIGA ? perguntaFalsa(t.resposta) : null;
+    if (pronta) {
+      t.estado = 'feita'; t.resposta = pronta;
+      delete t.aguardando; delete t.continuar; delete t.item;
+      t.progresso = (t.progresso || []).concat('Era só o "Continuo esperando?" de tarefa que já tinha terminado: ficou como entregue.');
+      mudouLista = true; (feito.entregues = feito.entregues || []).push(t.id); P.avisarMudanca(t.id, t);
+      continue;
+    }
     vivas.add(t.id);
     const desde = t.atualizado || t.criado || agora;
     const x = v.perg[t.id] = v.perg[t.id] || {};

@@ -175,5 +175,27 @@ for (const t of ['O anúncio está em análise pelo Google.', 'Aguardando a aná
   conf('curtas: ver completo não repete o pedido gigante, e pedido = true traz inteiro', v1.pedido.length < 1100 && v1.resposta === 'Pronto.' && v2.pedido.length > 2900, [v1.pedido.length, v2.pedido.length]);
   conf('curtas: listar com completo = true volta como antes', tudo.tarefas.find(x => x.id === f.id).resposta.length === 1500, tudo.tarefas[0]);
 }
+// 23/12: perguntas de dias atrás que não encerravam
+{
+  const velha = async (P, texto, pergunta, h, quando = Date.now()) => {
+    const a = await P.T({ texto, tela: false }); await P.poll(); C.FALSA = false; await P.fim(a.id, pergunta, 'pergunta'); C.FALSA = true;
+    const l = await P.tarefas(); const x = l.find(y => y.id === a.id); x.atualizado = quando - h * 3600e3; await P.gravarTarefas(l); return a.id;
+  };
+  const FIM = 'Não há nada rodando em segundo plano, e a tarefa já terminou.\nVendeu R$ 55,90 na campanha.';
+  const P = await novo(); const a = await velha(P, 'Só leitura. Veja os pedidos da campanha', Q + FIM, 30);
+  const b = await velha(P, 'Só leitura. Veja os pedidos', Q + 'A coleta ainda está rodando em segundo plano.', 5), c = await velha(P, 'Suba a campanha de R$ 50', 'Posso publicar? 1) Sim 2) Não', 40);
+  const antes = (await P.t(a)).atualizado; P.av.length = 0;
+  C.FALSA_ANTIGA = false; await E.vigiar(P); conf('3c desligado: a falsa antiga segue pergunta', (await P.t(a)).estado === 'pergunta'); C.FALSA_ANTIGA = true;
+  P.av.length = 0; const f = await E.vigiar(P), v = await P.t(a);
+  conf('3c a falsa antiga vira entrega, com o texto inteiro e a data de antes', v.estado === 'feita' && v.resposta === FIM && v.atualizado === antes && f.entregues.join() === a && !P.av.some(x => /55,90/.test(JSON.stringify(x))), [v, P.av]);
+  conf('3c as de verdade continuam pergunta', (await P.t(b)).estado === 'pergunta' && (await P.t(c)).estado === 'pergunta');
+  const T = Date.UTC(2026, 11, 24, 12), nl = (resposta, texto = 'SÓ LEITURA. Veja o saldo da campanha', q = T) => E.naoEncerra({ texto, resposta, atualizado: q });
+  for (const r of ['Não consegui ler o saldo da campanha. O Chrome não está com a porta ligada. Quer abrir o Chrome ou criar o token?', 'não achei a conta da campanha "X". Para continuar, me diga o número da conta.', 'Não consegui chegar ao Business. 1. Ligar a extensão no perfil K 2. Usar outro navegador'])
+    conf('3d só leitura que não conseguiu abrir pode encerrar: ' + r.slice(0, 40), nl(r) === false && nl(r, undefined, Date.UTC(2026, 11, 22)) === true);
+  for (const r of ['Não consegui ler o saldo. Posso trocar o orçamento da campanha para R$ 50?', 'Vi a campanha ligada gastando R$ 80. Pauso?', 'Não consegui ver o público. Desativo o conjunto da campanha?', 'O gasto de R$ 300 está certo?', 'Não achei o criativo. Devo publicar outro anúncio?'])
+    conf('3d oferece mexer: continua guardada: ' + r.slice(0, 40), nl(r) === true);
+  conf('3d pedido que mexe continua guardado', nl('Não consegui trocar o pixel da campanha.', 'Troque o pixel da campanha, R$ 50') === true);
+  E.VIGIA.LEITURA_FECHA = false; conf('3d desligado: guardada como antes', nl('Não consegui ler o saldo da campanha.') === true); E.VIGIA.LEITURA_FECHA = true;
+}
 console.log('\n3 consertos: ' + ok + ' de ' + total + ' certos (' + Math.round(ok / total * 100) + '%)');
 process.exit(ok === total ? 0 : 1);
