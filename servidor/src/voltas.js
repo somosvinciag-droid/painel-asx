@@ -32,7 +32,7 @@ export function linhasDe(r) { return corpo(r).split('\n').map(l => l.replace(/^[
 export function parteQueFalta(resposta) { const l = linhasDe(resposta); return l.length ? l.filter(x => FALTA.test(sa(x))).length / l.length : 1; }
 const quantosNumeros = r => new Set(corpo(r).match(/\d[\d.,:/%]*\d|\d%/g) || []).size;
 export function leituraQuaseInteira(t) {
-  return dizSoLe(t.texto) && pedidoAceitaLacuna(t.texto) && quantosNumeros(t.resposta) >= VOLTAS.MIN_NUMEROS && parteQueFalta(t.resposta) <= VOLTAS.MAX_FALTA;
+  return dizSoLe(t.texto) && !PODE_MUDAR.test(sa(t.texto)) && pedidoAceitaLacuna(t.texto) && quantosNumeros(t.resposta) >= VOLTAS.MIN_NUMEROS && parteQueFalta(t.resposta) <= VOLTAS.MAX_FALTA;
 }
 // O pedido mandou dizer uma frase própria se algo não existisse ('diga "a API não mostra a origem"') e ela veio.
 export function respostaPrevista(t) {
@@ -76,6 +76,7 @@ export function separarItens(itens) {
   const x = String(itens || '').trim();
   const l = x.split(/\n+|\s+(?=\d{1,2}[.)]\s+\S)/).map(s => s.trim()).filter(Boolean);
   const vale = [], forma = [];
+  if (!/\[(erro|faltou|jeito|forma)\]/.test(sa(x))) return { vale: l, forma };   // sem marca nenhuma o revisor não separou: tudo é erro
   for (const i of l) (FORMA.test(sa(i)) && !ERRO.test(sa(i).replace(/\bnao ha erro( de \w+)?/g, ' ')) ? forma : vale).push(i);
   return { vale, forma };
 }

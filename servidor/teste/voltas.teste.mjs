@@ -71,20 +71,21 @@ conf('2 publicação: cobra o print', !V.soOlhou(T('Poste o story', 'O story est
 // 3) revisor
 const casosErro = ['1. Preço errado: R$ 10 é R$ 12', '1. A soma não fecha: faltam 4', '1. Faltou o item 3 do pedido', '1. Nome de outro cliente', '1. Palpite sem marcar', 'conta trocada', '[ERRO] hora errada', '1. Faltou a data', '[FALTOU] TEMPOS e o gasto R$ 5', '1. Não li a cidade e escrevi zero'];
 conf('3 erro de número, conta, cliente, pedido e palpite sempre volta', casosErro.every(x => V.separarItens(x).vale.length), casosErro.filter(x => !V.separarItens(x).vale.length));
-const casosForma = ['1. Faltou a linha TEMPOS', '1. Faltou a hora da leitura', '1. Não abri a imagem do print para conferir', '1. O print foi feito antes. Não há erro de número'];
+const casosForma = ['1. [JEITO] Faltou a linha TEMPOS', '1. [JEITO] Faltou a hora da leitura', '1. [JEITO] Não abri a imagem do print para conferir', '1. [JEITO] O print foi feito antes. Não há erro de número'];
+conf('3 sem marca nenhuma, tudo é erro (nada se perde)', V.separarItens('1. Falta a hora: os números são das 14h, não de agora').vale.length === 1);
 conf('3 detalhe de forma não volta', casosForma.every(x => !V.separarItens(x).vale.length), casosForma.filter(x => V.separarItens(x).vale.length));
-conf('3 misturado: sai só o de forma', (s => s.vale.length === 1 && s.forma.length === 1 && /somas/.test(s.vale[0]))(V.separarItens('1. Faltou a linha TEMPOS 2. As somas não batem')));
+conf('3 misturado: sai só o de forma', (s => s.vale.length === 1 && s.forma.length === 1 && /somas/.test(s.vale[0]))(V.separarItens('1. [JEITO] Faltou a linha TEMPOS 2. [ERRO] As somas não batem')));
 {
   const P = await novo();
   const pede = async (x = {}) => { const a = await P.T({ texto: 'Escreva o resumo de vendas do mês para o cliente', tela: false, revisar: true }); await P.poll(); await P.fim(a.id, 'Vendas: 12 pedidos, R$ 300,00. Meta: 20 pedidos.', 'feita', x); return a.id; };
   let id = await pede(g(0.2)), it = (await P.poll()).find(x => x.id === id);
   conf('3 pedido da revisão traz as marcas e a volta única', it && /\[ERRO\]/.test(it.texto) && /CORRIGI:/.test(it.texto) && it.peso === 'leve', it);
-  await P.fim(id, 'MELHORAR: 1. Faltou a linha TEMPOS', 'feita', g(0.25));
+  await P.fim(id, 'MELHORAR: 1. [JEITO] Faltou a linha TEMPOS', 'feita', g(0.25));
   let v = await P.ver(id, true);
   conf('3 só forma: entrega como estava, com o detalhe anotado', v.estado === 'feita' && /^Vendas: 12 pedidos/.test(v.resposta) && /só detalhe de forma/.test(v.revisao) && !(await P.poll()).some(x => x.id === id), v);
   conf('3 minutos e custo de cada volta guardados', (v.voltas_extras || []).length === 1 && /revisão: .*US\$ 0,05/.test(v.voltas_extras[0]), v.voltas_extras);
   id = await pede(); await P.poll();
-  await P.fim(id, 'MELHORAR: 1. Faltou a hora da leitura');
+  await P.fim(id, 'MELHORAR: 1. [JEITO] Faltou a hora da leitura');
   v = await P.ver(id, true);
   conf('3 cobrou a hora: o servidor põe a dele', /Hora: feito das \d\d:\d\d às \d\d:\d\d/.test(v.resposta), v.resposta);
   id = await pede(); await P.poll();

@@ -27,7 +27,7 @@ const DIGA = /^(e )?(me )?(diga|responda|conte|avise|informe)\b/;
 // As frases que dizem o que se quer (até 2), já sem acento, cuidados, parênteses e caminhos. Pedido que só tem cuidados
 // antes da lista numerada: valem os primeiros itens.
 export function objetivoDe(texto) {
-  let t = limpo(texto);
+  let t = limpo(texto).replace(/\b(para|na|nesta) (a )?pasta (desta|da) tarefa\b/g, ' ');
   const m = t.match(/\bobjetivo\b[^:\n]{0,40}:/);
   if (m) t = t.slice(m.index + m[0].length);
   t = semLugares(t).replace(/\([^()\n]{0,200}\)/g, ' ');
@@ -79,7 +79,7 @@ export function trabalhoDe({ texto, tela, pasta, tipo, lugar, le }) {
   if (pasta === 'editor' || tipo === 'video') return 'editor';
   if (tipo === 'manutencao') return 'pc';
   if (tela) return 'tela:' + (lugar || 'geral') + (le ? ':le' : ':mexe');
-  const t = semCuidados(semLugares(semVolta(limpo(texto)))).replace(/[ \t]+/g, ' ');
+  const t = semCuidados(semLugares(semVolta(limpo(texto)))).replace(/\b(para|na|nesta) (a )?pasta (desta|da) tarefa\b/g, ' ').replace(/[ \t]+/g, ' ');
   if (MIDIA.test(t)) return 'midia';
   if (NUVEM.test(t)) return 'nuvem';
   if (GRANDE.test(objetivoDe(texto)) || (t.match(new RegExp(GRANDE.source, 'g')) || []).length >= 2) return 'grande';

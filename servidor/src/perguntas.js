@@ -45,7 +45,15 @@ export function podeFecharSozinha(t) {
   if (!t || t.estado !== 'pergunta' || t.urgente || t.pasta === 'editor' || t.interna) return false;
   const q = sa(t.resposta), p = sa(t.texto);
   const pedeMudar = /\bas unicas mudancas\b|\bmudancas? \(so estas/.test(p);
-  return dizSoLe(t.texto) && !pedeMudar && soNaoLeu(q) && !naoEncerra(t) && !SENSIVEL.test(q);
+  return dizSoLe(t.texto) && !pedeMudar && soNaoLeu(q) && !naoEncerra(t) && !SENSIVEL.test(q) && soPedeReler(q);
+}
+// Só fecha se TODA frase com "?" é "tento/leio de novo?" (ou "qual prefere?") e nada no texto é decisão ou notícia de dinheiro, publicação, conta ou acesso.
+const RELER = /\b(tent\w+|le(io|r|ia)|abr(o|ir)|olh(o|ar)) (\w+ ){0,3}(de novo|outra vez|novamente|depois|mais tarde)\b|\bo que (eu )?faco\b|\bqual (voce |delas |deles )?prefere\b/;
+const DECIDE = /\b(paus|desativ|ativ(o|a|ar|e)\b|deslig|lig(o|a|ar|ue)\b|deix(o|a|ar)\b|aument|baix(o|a|ar)\b|coloc|recarreg|recarga\b.*\?|assin|compr|reenvi|solt(o|a|ar)\b|no ar\b|aceit|negativ|permito|vincul|avis(o|a|ar)\b|mand(o|a|ar)\b|envi(o|a|ar)\b|entro\b|administrador|continuo\b|sigo\b)/;
+const NOTICIA = /\b(sem saldo|recusad|reprovad|suspens|bloquead|dobrou|disparou|cartao|cobranca)\b/;
+function soPedeReler(q) {
+  const f = q.match(/[^.?!\n]*\?/g) || [];
+  return !NOTICIA.test(q) && f.every(x => RELER.test(x) && !DECIDE.test(x)) && (f.length > 0 || !/\b(libera|autoriza|aprova|decid|escolh)\w*/.test(q));
 }
 // { fecha, prova } ou null. logins = pcLogins do servidor.
 export function motivoAcabou(t, lista, logins = {}, agora = Date.now()) {
