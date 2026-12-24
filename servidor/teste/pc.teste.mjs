@@ -5292,8 +5292,9 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const ler = r => readFileSync(new URL(r, import.meta.url), 'utf8');
   const I22 = await import('../src/ideias.js');   // 22/12: ideias
   const T23 = await import('../src/trava.js');   // 23/12: trava do valor atual
+  const V24 = { ...(await import('../src/voltas.js')), ...(await import('../src/perguntas.js')) };   // 24/12: voltas extras e perguntas
   const R23 = await import('../src/revisor.js'); consertos22(true);   // 22/12: 3 consertos (a conferência é do padrão do código)
-  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : Object.prototype.hasOwnProperty.call(T23, o) ? T23[o] : undefined);
+  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : Object.prototype.hasOwnProperty.call(T23, o) ? T23[o] : Object.prototype.hasOwnProperty.call(V24, o) ? V24[o] : undefined);
   const PADRAO_NAO = ['CEDO.AGIR'];   // nasce desligado (só mede)
   const existe = n => { const [o, c] = n.split('.'); const x = objDe(o); return !!x && typeof x === 'object' && Object.prototype.hasOwnProperty.call(x, c); };
   const sim = M.INTERR_SIM, num = Object.keys(M.INTERR_NUM);
