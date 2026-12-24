@@ -5406,6 +5406,14 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   off += 31 * 60e3;
   e = await F(P, 'estado_pc', {}); pcL = e.pcs.find(x => x.apelido === L);
   conf('33CA depois de 30 min o PC volta a ter abas', (await P.abasDoPc(idL)) === 2 && !pcL.abas_off_ate, pcL);
+  // 24/12: o próprio PC conferiu (sem_aba_min): castigo curto; valor torto ou maior fica no normal
+  P = await setup(); const idC = await idDe(P, L); await poll(P, K1, A2);
+  const cx = await T(P, { texto: nav1, pc: L, tela: true }); await poll(P, K1, A2);
+  const rc = await fimR(P, K1, { id: cx.id, estado: 'feita', resposta: 'SEM_ABA: a janela do Chrome está fechada neste PC', sem_aba_min: 5 });
+  const dentro = await P.abasDoPc(idC); off += 6 * 60e3;
+  conf('33CA conferido pelo PC: volta para a fila e fica sem abas só 5 min', rc.o.sem_aba === true && dentro === 0 && (await P.abasDoPc(idC)) === 2, [rc.o, dentro]);
+  conf('33CA castigoAba: 5 → 5 min; 999, 0, texto ou nada → 30 min', E.castigoAba(5) === 300e3 && [999, 0, '5', undefined, NaN].every(x => E.castigoAba(x) === E.ABAS.CASTIGO_MS));
+  conf('33CA motivos do PC contam como navegador quebrado, não como coisa só da tarefa', ['a janela do Chrome está fechada neste PC', 'a extensão não conectou em 12 s, com o Chrome aberto (deve ser a janela de outra conta)', 'a porta 19988 do Playwriter está com outro programa'].every(x => !E.semAbaSoDela(x)));
   off = base0;
   // PC liberado
   P = await setup();

@@ -16,7 +16,7 @@ import { acharFicha, citados, fichas } from './fichas.js';
 
 export const COMANDO = { ligado: true, FIGURAS: true, LIMITE_MIN: 5, LIMITE_PESADO_MIN: 20, VERSAO_MIN: '1.15.0' };
 export const FIGURA = { MAX: 3, KB: 400, HORAS: 24, GUARDADAS: 60, INDICE: 'pcFigs' };
-const PESADOS = ['preparo'];          // transcreve e corta: precisa de mais tempo
+const PESADOS = ['preparo', 'letreiro', 'trocar', 'pedido'];   // transcreve, corta ou monta: precisa de mais tempo
 
 const PRIMEIRA = /^\s*COMANDO\s*:\s*(.*)$/i;
 // Só a 1ª linha conta: "COMANDO:" no meio de um pedido normal não vira comando.
