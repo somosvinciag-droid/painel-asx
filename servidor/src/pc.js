@@ -1038,7 +1038,7 @@ export class ParteDoPC {
     const agora = Date.now();
     // Revisor AD: o agente parou de dizer abas → quem ainda roda numa aba volta a segurar a tela (uma por vez, como antes).
     const comAbas = await this.abasDoPc(id) > 0;
-    return lista.find(t => (!comAbas || !t.aba) && this.vivaNaTela(t, id, agora)) || null;
+    return lista.find(t => (!comAbas || !t.aba) && !(t.aba && t.solto) && this.vivaNaTela(t, id, agora)) || null;
   }
 
   // 28AA: quantas abas o agente deste PC disse que sabe usar (0 = só a trava da tela, como antes).

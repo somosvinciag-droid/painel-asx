@@ -876,7 +876,9 @@ export function parouPeloMouse(texto) {
   const t = semAcento(texto).trim();
   if (/^\W*pergunta:/m.test(t)) return false;
   const fim = t.slice(-600).replace(/\b(nao|sem)\b (\w+ ){0,3}(esperando|aguardando|usando|mexendo)\b/g, ' ');
-  return ELE_LARGAR.test(fim) || (USANDO_PC.test(fim) && INACABADA.test(fim));
+  if (/\?/.test(fim) || /^\W*pergunta\b/m.test(t) || temDinheiro(fim) || /\b(senha|codigo|login|captcha|ok dele|aprov\w*|autoriz\w*|confirm\w*|public\w*)\b/.test(fim)) return false;
+  const f2 = fim.replace(/\bnao (falta|faltam|faltou)\b[^.;\n]*|\bnada pendente\b|\b(nenhuma?|sem) (coisa )?pendente\w*|\bnao (deu|fiz) (nenhum\w*|erro|problema|mudanca)\b[^.;\n]*/g, ' ');
+  return (ELE_LARGAR.test(f2) && /\b(mouse|teclado|pc|computador|tela)\b/.test(f2)) || (USANDO_PC.test(f2) && INACABADA.test(f2));
 }
 export function pareceEsperando(texto) { return ESPERA_FORA.test(lerEspera(texto)) || parouPeloMouse(texto); }
 // A frase da resposta que diz o que estava esperando (vai na continuação: "confira se isto terminou").
