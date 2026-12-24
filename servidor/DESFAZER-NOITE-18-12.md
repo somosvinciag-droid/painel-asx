@@ -126,3 +126,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 23/12: pedido que muda lance, verba ou campanha diz quanto está hoje, a hora da leitura e o objetivo (até 26/12 15h só avisa) | `TRAVA.ligado` | Sim |
 | — | 23/12: a mesma trava, só avisando para sempre (nunca segura o pedido) | `TRAVA.BARRA` | Sim |
 | — | 23/12: quantos minutos a leitura do valor vale | `TRAVA.LEITURA_MIN` | Sim |
+| — | 24/12: "COMANDO: programa subcomando" roda no PC sem abrir a IA (agente 1.15.0+) | `COMANDO.ligado` | Sim |
+| — | 24/12: as figuras (JPG) do comando voltam para a conversa; ficam guardadas 24 h | `COMANDO.FIGURAS` | Sim |
+| — | 24/12: limite em minutos do comando comum | `COMANDO.LIMITE_MIN` | Sim |
+| — | 24/12: limite em minutos do comando pesado (preparo) | `COMANDO.LIMITE_PESADO_MIN` | Sim |

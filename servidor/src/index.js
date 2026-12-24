@@ -614,7 +614,10 @@ export class Central {
                 { type: 'text', text: r.legenda || ('Foto da câmera ' + (r.camera || '') + ' da central.') }
               ] }));
             } else {
-              respostas.push(okMcp(id, { content: [{ type: 'text', text: JSON.stringify(r) }], isError: !!(r && r.erro) }));
+              // 24/12: figuras de um COMANDO do PC (comando.js): vão como imagem, fora do texto.
+              const imagens = (r && Array.isArray(r.imagens_mcp) && r.imagens_mcp) || [];
+              if (imagens.length) delete r.imagens_mcp;
+              respostas.push(okMcp(id, { content: [{ type: 'text', text: JSON.stringify(r) }].concat(imagens.map(data => ({ type: 'image', data, mimeType: 'image/jpeg' }))), isError: !!(r && r.erro) }));
             }
           }
         } else if (temId) {
