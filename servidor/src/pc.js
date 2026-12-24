@@ -21,6 +21,9 @@ const PC_ESPERA_MS = 20 * 1000;
 const PC_ESPERA_FERRAMENTA_MS = 22 * 1000;
 const PC_CODIGO_MS = 15 * 60 * 1000;
 const PC_MAX_TAREFAS = 60;
+const LISTA_MAX = 1.6e6;   // 24/12: bytes da lista de tarefas (o teto de uma chave é 2 MB)
+// Texto com emoji, travessão ou aspas curvas ocupa 2 bytes por letra na gravação.
+const pesoGuardado = t => { const s = JSON.stringify(t) || ''; return s.length * (/[^\x00-\xff]/.test(s) ? 2 : 1); };
 const PC_MAX_LINHAS = 40;
 const PC_MAX_PCS = 6;
 // Trava de tela: num mesmo PC só UMA tarefa que usa tela/mouse/teclado/navegador roda por vez; as outras esperam.
@@ -79,6 +82,12 @@ import { CONSERTOS, semPerder, TITULO_ANTES, perguntaFalsa, semAbaSoDela, classi
 import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, textoPasso, textoProva, foiRuim, sinaisDe, VERSAO_IDEIAS } from './ideias.js';
 // 23/12: trava do valor atual nos pedidos que mudam lance, verba ou campanha. Ver trava.js.
 import { TRAVA, conferirTrava } from './trava.js';
+// 24/12: comandos diretos (sem IA) e as figuras que voltam deles. Ver comando.js.
+import { COMANDO, ParteComando, ehComando, lerComando } from './comando.js';
+import { TIPO, BASE, trabalhoDe, continuaDe, limitePesada, anotacao, prever, textoPrevisao } from './tipo.js';
+// 24/12: volta extra só quando pode mudar a resposta; pergunta sem motivo fecha com a prova; resposta de fato não se pergunta 2 vezes.
+import { VOLTAS, porQueNaoInsistir, soOlhou, separarItens, lerParecer, corrigidaServe, custoDaRodada, abrirVolta, anotarVolta, textoVoltas, TEXTO_MARCAS, TEXTO_UMA_VOLTA, linhaHora } from './voltas.js';
+import { PERG_VELHA, JA_DISSE, motivoAcabou, fatoRespondido, guardarFato, linhaJaDisse } from './perguntas.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -218,14 +227,15 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
   CONSERTOS, REVISOR, MEMORIA, PASSOU, CURTAS, ARQUIVO, LOGIN_LUGAR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
-  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA };
+  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO, VOLTAS, PERG_VELHA, JA_DISSE };
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
   'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
-  'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA'];
+  'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA', 'COMANDO.ligado', 'COMANDO.FIGURAS', 'TIPO.OBJETIVO', 'TIPO.PESADA', 'TIPO.FAIXA',
+  'VOLTAS.ligado', 'VOLTAS.LACUNA', 'VOLTAS.TENTOU', 'VOLTAS.PRINT', 'VOLTAS.FORMA', 'VOLTAS.UMA_VOLTA', 'VOLTAS.CONTAR', 'VOLTAS.CUSTO_SESSAO', 'PERG_VELHA.ligado', 'JA_DISSE.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
 // PC_DONO.ligado (desligado, o PC de outra pessoa vira "dele" e ganha o botão de mandar tarefa de cliente para lá).
@@ -236,7 +246,7 @@ export const INTERR_NUM = { 'AUTO.MAX': [0, 10], 'AUTO.RESERVA': [0, 5], 'OUTRO_
   'VIGIA.PERG_MANHA': [5, 10], 'VIGIA.PERG_NOITE': [18, 23], 'VIGIA.PERG_MAX': [0, 20], 'VIGIA.RESUMO_HORA': [0, 23], 'BOM_DIA.DESDE_HORA': [18, 23],
   'BOM_DIA.LINHAS': [1, 20], 'LIMITE_REAL.FATOR': [1, 3, true], 'LIMITE_REAL.TETO_MIN': [10, 60], 'PRINT_PROVA.LIMITE_MIN': [1, 30], 'ABAS.MAX': [1, 8], 'CONSERTOS.NAVEGADOR_MIN': [0, 45], 'CONSERTOS.ARQUIVOS_MIN': [0, 45],
   'LENTAS.META_MIN': [1, 120], 'LENTAS.META_VIDEO_MIN': [1, 240], 'PAINEL.PRONTAS_MAX': [1, 20], 'NOVIDADES.MAX': [0, 20],
-  'CEDO.NOTA': [0, 10, true], 'PALPITE.MIN': [2, 120], 'TREINO.MAX': [0, 4], 'TREINO.TETO_USD': [0, 5, true], 'CONTRA.MAX_DIA': [0, 60], 'CONTRA.LETRAS': [500, 8000], 'TRAVA.LEITURA_MIN': [10, 240] };
+  'CEDO.NOTA': [0, 10, true], 'PALPITE.MIN': [2, 120], 'TREINO.MAX': [0, 4], 'TREINO.TETO_USD': [0, 5, true], 'CONTRA.MAX_DIA': [0, 60], 'CONTRA.LETRAS': [500, 8000], 'TRAVA.LEITURA_MIN': [10, 240], 'COMANDO.LIMITE_MIN': [1, 30], 'COMANDO.LIMITE_PESADO_MIN': [1, 45], 'TIPO.MIDIA_MIN': [10, 45], 'TIPO.GRANDE_MIN': [10, 45] };
 const interrAlvo = n => { const [o, c] = n.split('.'); return [INTERR_OBJ[o], c]; };
 // Padrão do código (lido ao carregar o módulo, antes de qualquer mudança).
 export const INTERR_PADRAO = Object.fromEntries([...INTERR_SIM, ...Object.keys(INTERR_NUM)].map(n => { const [o, c] = interrAlvo(n); return [n, o[c]]; }));
@@ -477,6 +487,15 @@ export class ParteDoPC {
       lista = lista.filter(fica);
       if (ARQUIVO.ligado && saem.length) try { await this.arquivar(saem); } catch (e) { /* guardar é um extra: nunca segura a lista */ }
     }
+    // 24/12: a lista mora numa chave só, que aceita até 2 MB. Com a resposta inteira dos comandos (até 20 mil letras cada)
+    // ela podia passar disso e aí nada mais gravava. Perto do teto, as acabadas mais velhas vão antes para o arquivo.
+    const pesos = lista.map(pesoGuardado);
+    let peso = pesos.reduce((x, y) => x + y, 0);
+    if (peso > LISTA_MAX) {
+      const saem = [];
+      lista = lista.filter((t, i) => { if (peso <= LISTA_MAX || ABERTAS.includes(t.estado) || t.voltar) return true; peso -= pesos[i]; saem.push(t); return false; });
+      if (ARQUIVO.ligado && saem.length) try { await this.arquivar(saem); } catch (e) { /* idem */ }
+    }
     await this.s.put('pcTarefas', lista);
   }
 
@@ -705,7 +724,7 @@ export class ParteDoPC {
   // estar ligado, com vaga e (tarefa de tela) com a tela livre; o mapa de logins não pode prender a tarefa ao PC atual,
   // o login não pode estar deslogado lá e a ficha do cliente não pode citar um PC.
   async podeMudarPc(t, lista, agora = Date.now()) {
-    if (t.interna) return null;
+    if (t.interna || ehComando(t)) return null;   // comando: o arquivo é daquele PC, e o outro pode nem conhecer COMANDO
     if (OUTRO_PC.ligado === false || !TOQUE || !t || t.estado !== 'fila' || t.comecou || t.sessao || t.continuar || t.movidaDe ||
       t.pasta === 'editor' || t.pausada || t.cancelou || t.ceder) return null;
     const de = t.pc || 'pc1';
@@ -811,7 +830,7 @@ export class ParteDoPC {
   }
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
-  async vigiar(agora) { await this.interruptores(); const r = await vigiar(this, agora); try { r.ideias = await this.vigiarIdeias(agora); } catch (e) { r.ideias = 'erro: ' + String(e && e.message).slice(0, 120); } return r; }   // 33BN: interruptores antes
+  async vigiar(agora) { await this.interruptores(); const r = await vigiar(this, agora); try { await this.limparFiguras(agora); } catch (e) { /* tenta no próximo minuto */ } try { r.ideias = await this.vigiarIdeias(agora); } catch (e) { r.ideias = 'erro: ' + String(e && e.message).slice(0, 120); } return r; }   // 33BN: interruptores antes
   async painel() { await this.interruptores(); return painelHtml(await dadosPainel(this)); }   // Revisor BR: antes de montar os dados
 
   // Último sinal de que a tarefa existe no PC: andamento, sinal de vida (ids) ou entrega.
@@ -1350,8 +1369,7 @@ export class ParteDoPC {
       const motivo = curto(String((linhaSemAba && linhaSemAba[1]) || (typeof c.sem_aba === 'string' ? c.sem_aba : '') || 'o navegador em abas não funcionou').trim(), 200);
       const parcial = String(c.resposta ?? '').replace(/^[\s>*_#-]*SEM_ABA\s*:.*$/gim, '').trim();
       if (typeof c.sessao === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(c.sessao)) t.sessao = c.sessao;
-      const g0 = this.limparGasto(c.gasto);
-      if (g0) await this.somarGasto(pc.id, t, g0);
+      await this.gastoDaRodada(pc.id, t, c.gasto);
       delete t.aba; delete t.item; delete t.ceder; delete t.cederVez; delete t.pausada; delete t.empurrar;
       t.semAba = motivo;
       contarAuto(t);
@@ -1378,8 +1396,7 @@ export class ParteDoPC {
       delete t.empurrouContinuou;
       t.progresso = (t.progresso || []).concat('Chegou atrasado o fim do caminho travado; a continuação segue.').slice(-PC_MAX_LINHAS);
       // Revisor R6: o gasto da rodada velha entra no gasto do dia (a entrega final traz só o da continuação).
-      const gv = this.limparGasto(c.gasto);
-      if (gv) await this.somarGasto(pc.id, t, gv);
+      await this.gastoDaRodada(pc.id, t, c.gasto);
       await this.gravarTarefas(lista);
       return json({ ok: true, ignorado: true });
     }
@@ -1388,6 +1405,11 @@ export class ParteDoPC {
     if (estado !== 'cancelada') { delete t.ceder; delete t.cederVez; delete t.pausada; }
     if (t.estado !== 'cancelada') t.estado = estado;
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
+    if (ehComando(t) && t.estado === 'pergunta') { estado = 'erro'; t.estado = 'erro'; }   // comando não tem conversa: pergunta dele não teria como ser respondida
+    if (ehComando(t)) {   // 24/12: sem andamento, o trabalho conta da entrega; as figuras vão para a chave delas
+      if (!t.comecou) t.comecou = Math.max(t.entregue || 0, t.criado || 0);
+      try { await this.guardarFiguras(t, c.figuras); } catch (e) { /* o texto do resultado vale sem a figura */ }
+    }
     // Revisor BH: pausa sozinha (girando em falso) no meio de uma volta de conferir/insistir/aguardando fecha feita com a
     // entrega de antes (como o print no AW); cancelada por ele segue cancelada, com a entrega de antes junto.
     const pausaVolta = VOLTA_PERDIDA.ligado && t.antesVolta !== undefined && t.antesPrint === undefined && estado === 'cancelada' && !!t.pausada && !t.cancelou && !t.ceder && !t.empurrar && !t.rev;
@@ -1466,8 +1488,9 @@ export class ParteDoPC {
     }
     // Revisor 24P (bug 4): a retentativa sem sessão vai como nova e precisa da ficha (t.extra) de novo.
     if (!retentar && ['feita', 'erro', 'cancelada'].includes(t.estado)) delete t.extra;
-    const g = this.limparGasto(c.gasto);
-    if (g) { t.gasto = g; await this.somarGasto(pc.id, t, g); }
+    const { g, custo } = await this.gastoDaRodada(pc.id, t, c.gasto);
+    if (g) t.gasto = g;
+    anotarVolta(t, g, custo);
     if (cedeu && t.estado === 'fila') { guardarAntes(t, antesV); await this.gravarTarefas(lista); await this.liberarTela(pc.id); return json({ ok: true, cedeu: true }); }
     // 22/12 (111): erro no meio (que não é login, senha, saldo…) ou girou em falso → volta ao último passo bom e segue por
     // outro caminho dali, na mesma sessão, uma vez. Desligar: PASSO.ligado = false (ou sem_retentar na tarefa).
@@ -1505,7 +1528,7 @@ export class ParteDoPC {
     // Como a continuação por limite: fica "fila" e entregue = 0, então segura a vez da tela (não libera nem avisa).
     if (insistir) {
       const perg = estado === 'pergunta';
-      t.insistiu = Date.now(); contarAuto(t); guardarAntes(t, antesV);
+      t.insistiu = Date.now(); contarAuto(t); guardarAntes(t, antesV); abrirVolta(t, 'tente de novo');
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat(perg ? 'Perguntou onde está algo: pedi para procurar sozinho antes de perguntar (uma vez só).'
         : 'Disse que não conseguiu: pedi para tentar mais 2 caminhos antes de entregar (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1517,7 +1540,7 @@ export class ParteDoPC {
     }
     // 28Z: feita com conclusão negativa/alerta grave sem prova → confere de outros 2 jeitos (uma vez), antes da revisão.
     if (this.deveConferir(t, estado, pausou || cedeu || empurrado || voltouPrint || falsa) && pode('conferir')) {
-      t.conferiuNegativo = Date.now(); contarAuto(t); guardarAntes(t, antesV);
+      t.conferiuNegativo = Date.now(); contarAuto(t); guardarAntes(t, antesV); abrirVolta(t, 'confira de 2 jeitos');
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Concluiu algo negativo sem prova: pedi para conferir de outros 2 jeitos (uma vez só).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
@@ -1527,7 +1550,7 @@ export class ParteDoPC {
     }
     // 31AP: mexeu na tela e não mandou print → pede o print UMA vez (peso leve, sem mudar nada), antes da revisão.
     if (this.devePrint(t, estado, pausou || cedeu || empurrado) && pode('print')) {
-      t.pediuPrint = Date.now(); contarAuto(t);
+      t.pediuPrint = Date.now(); contarAuto(t); abrirVolta(t, 'print');
       t.antesPrint = String(t.resposta || '').slice(0, 19000);   // Revisor AT: a entrega de verdade (a volta só traz o print)
       t.estado = 'fila';
       t.progresso = (t.progresso || []).concat('Mexeu na tela e não mandou print: pedi o print do resultado (uma vez só).').slice(-PC_MAX_LINHAS);
@@ -1536,10 +1559,10 @@ export class ParteDoPC {
       return json({ ok: true, pedindo_print: true });
     }
     // 22/12 (35): bronca que virou prova (só dinheiro, publicação e tarefa grande) → reprovou: corrige UMA vez.
-    if (estado === 'feita' && t.estado === 'feita' && !t.rev && !voltouPrint && !t.cancelou) {
+    if (estado === 'feita' && t.estado === 'feita' && !t.rev && !voltouPrint && !t.cancelou && !ehComando(t)) {
       const falhou = await this.conferirProvas(t);
       if (falhou.length && !t.provou && t.sessao && pode('prova')) {
-        t.provou = Date.now(); contarAuto(t); guardarAntes(t, antesV);
+        t.provou = Date.now(); contarAuto(t); guardarAntes(t, antesV); abrirVolta(t, 'prova');
         t.estado = 'fila';
         linhaT(t, 'Não passou na prova (' + falhou.map(x => x.id).join(', ') + '): pedi para corrigir só isso (uma vez só).');
         await this.gravarTarefas(lista);
@@ -1618,12 +1641,14 @@ export class ParteDoPC {
       catch (e) { sozinho = false; }
       if (sozinho) { await this.liberarTela(pc.id); return json({ ok: true, respondi: true }); }
     } else { delete t.palpite; delete t.aposta; delete t.ideias; }
-    if (['feita', 'erro'].includes(t.estado) && !(volta && volta.min)) {   // 22/12 (112, 125, 34): aprende com o fim da tarefa
+    if (['feita', 'erro'].includes(t.estado) && !(volta && volta.min) && !ehComando(t)) {   // 22/12 (112, 125, 34): aprende com o fim da tarefa
       await this.aprenderCedo(t, foiRuim(t)); await this.anotarMetodos(t, foiRuim(t)); await this.gravarTarefas(lista); await this.anotarDiario(t);
     }
+    const assistida = !!(this.esperandoFim[id] || []).length;   // 24/12: a conversa está esperando a resposta agora
     this.avisarMudanca(id, t);
     await this.liberarTela(pc.id);
-    await this.anotarLogin(pc.id, t);   // 18/12 (27X): saúde dos logins
+    if (ehComando(t) && assistida && !conferente) return json({ ok: true });   // já chegou na conversa: não apita no celular dele
+    if (!ehComando(t)) await this.anotarLogin(pc.id, t);   // 18/12 (27X): saúde dos logins
     // 18/12 (o que melhorar): erro, pergunta e "não consegui" mesmo depois de insistir.
     if (t.estado === 'erro' || t.estado === 'pergunta') await this.anotarProblema(t.estado, t);
     if (t.insistiu && ['feita', 'erro'].includes(t.estado) && desistiu(t.resposta)) await this.anotarProblema('desistiu', t);
@@ -1688,7 +1713,10 @@ export class ParteDoPC {
     // (insistir aqui podia subir o anúncio de novo, duplicado).
     if (t.estado === 'feita' && pareceEsperando(t.resposta) && this.podeVoltar(t)) return false;   // (erro não volta: insiste)
     if (t.pasta === 'editor' || t.tipo === 'manutencao' || t.soCaminho || t.tipo === 'video') return false;
-    return desistiu(t.resposta);
+    if (!desistiu(t.resposta)) return false;
+    const porque = porQueNaoInsistir(t);   // 24/12
+    if (porque) linhaT(t, 'Não mandei tentar de novo: ' + porque + '.');
+    return !porque;
   }
 
   // 28Z: conferir o negativo só em feita, com sessão, 1 vez; nunca depois do insistir, na revisão, editor, vídeo,
@@ -1709,7 +1737,7 @@ export class ParteDoPC {
   devePrint(t, estado, parouSozinha) {
     if (!PRINT_PROVA.ligado || estado !== 'feita' || t.estado !== 'feita') return false;
     if (parouSozinha || t.rev || t.cancelou || t.insistiu || t.conferiuNegativo || t.pediuPrint || !t.sessao || t.sem_print) return false;
-    if (!this.usaTela(t) || t.soCaminho || t.tipo !== 'tela' || t.pasta === 'editor' || soLeitura(t.texto)) return false;
+    if (!this.usaTela(t) || t.soCaminho || t.tipo !== 'tela' || t.pasta === 'editor' || soLeitura(t.texto) || soOlhou(t)) return false;
     if (!pedeAcao(t.texto) && !MEXEU.test(semAcento(t.resposta))) return false;
     if (DO_LEONARDO.test(semAcento(t.resposta)) || (pareceEsperando(t.resposta) && this.podeVoltar(t))) return false;
     return semPrintDoQueMexeu(t.resposta, t.arquivos);
@@ -1799,10 +1827,12 @@ export class ParteDoPC {
     const r = t.rev;
     if (r && g) r.gasto = Math.round(((r.gasto || 0) + g.custo_usd) * 10000) / 10000;
     const linha = x => { t.progresso = (t.progresso || []).concat(x).slice(-PC_MAX_LINHAS); };
-    const revisao = volta => ({ ...this.itemContinuar(t, textoRevisao(volta), REVISOR.LIMITE_REVISAO_MIN), peso: 'leve' });
+    // 24/12: itens marcados e, fora do Opus (a revisão roda no modelo menor), o conserto sai na mesma volta.
+    const novo = VOLTAS.ligado !== false && REVISOR.UMA_VEZ, umaVolta = novo && VOLTAS.UMA_VOLTA !== false && !/opus|fable/.test((t.gasto && t.gasto.modelo) || '') && t.peso !== 'forte';
+    const revisao = volta => { abrirVolta(t, 'revisão'); return { ...this.itemContinuar(t, (umaVolta ? textoRevisao(volta).replace(/ Nada mais\.$/, '') : textoRevisao(volta)) + (novo && VOLTAS.FORMA !== false ? TEXTO_MARCAS : '') + (umaVolta ? TEXTO_UMA_VOLTA : ''), REVISOR.LIMITE_REVISAO_MIN), peso: 'leve' }; };
     const fechar = nota => {
       t.estado = 'feita';
-      t.resposta = (r.entrega + '\n\n(' + nota + ')').slice(0, 20000);
+      t.resposta = (r.entrega + (r.hora ? '\n' + r.hora : '') + '\n\n(' + nota + ')').slice(0, 20000);
       t.revisao = nota;
       delete t.rev;
       linha(nota);
@@ -1825,11 +1855,22 @@ export class ParteDoPC {
       return revisao(r.revisoes);
     }
     // fase revisar: voltou o parecer do revisor
-    const p = t.estado === 'feita' ? lerRevisao(t.resposta) : null;
+    const p = t.estado === 'feita' ? (lerParecer(t.resposta) || lerRevisao(t.resposta)) : null;
     if (!p) { fechar('Revisão não rodou direito; entreguei como veio'); return null; }
     if (p.aprovado) { fechar('Revisão: aprovada' + (r.revisoes > 1 ? ' depois de 1 correção' : '')); return null; }
     if (!REVISOR.UMA_VEZ && r.revisoes >= REVISOR.MAX_REVISOES) { fechar('Revisão: depois de ' + r.revisoes + ' voltas ainda falta conferir: ' + p.itens.slice(0, 600)); return null; }
-    r.fase = 'corrigir'; r.itens = p.itens.slice(0, 400);
+    if (p.corrigida && corrigidaServe(r.entrega, p.corrigida)) {   // 24/12: já veio corrigida, inteira
+      r.entrega = p.corrigida; t.revisaoItens = p.itens;
+      fechar('Revisão: conferi uma vez e corrigi: ' + p.itens.replace(/\s+/g, ' ').slice(0, 300));
+      return null;
+    }
+    if (VOLTAS.ligado !== false && VOLTAS.FORMA !== false && REVISOR.UMA_VEZ) {
+      const s = separarItens(p.itens);
+      r.hora = linhaHora(t, s.forma);
+      if (!s.vale.length && s.forma.length) { t.revisaoItens = p.itens; fechar('Revisão: nenhum erro; só detalhe de forma: ' + s.forma.join(' ').replace(/\s+/g, ' ').slice(0, 300)); return null; }
+      if (s.forma.length) p.itens = s.vale.join('\n');
+    }
+    r.fase = 'corrigir'; r.itens = p.itens.slice(0, 400); t.revisaoItens = p.itens; abrirVolta(t, 'correção');
     t.estado = 'rodando';
     linha('Revisor pediu correção: ' + p.itens.slice(0, 200));
     return this.itemContinuar(t, textoCorrecao(p.itens));
@@ -1844,6 +1885,15 @@ export class ParteDoPC {
       tokens: Math.round(n(g.entrada) + n(g.saida) + n(g.cache_novo) + n(g.cache_lido)),
       tokens_novos: Math.round(n(g.entrada) + n(g.saida) + n(g.cache_novo)), modelo: String(g.modelo || '').slice(0, 80)
     };
+  }
+
+  // 24/12: o gasto de uma rodada entra no dia só com o que é novo (o PC manda o acumulado da conversa: ver voltas.js).
+  async gastoDaRodada(pcId, t, gasto) {
+    const g = this.limparGasto(gasto);
+    if (!g) return { g: null, custo: 0 };
+    const custo = custoDaRodada(t, g, gasto.estimado === true);
+    await this.somarGasto(pcId, t, { ...g, custo_usd: custo });
+    return { g, custo };
   }
 
   // Soma por dia (fuso do Brasil), por PC, por "de onde" e por tipo. Guarda 31 dias.
@@ -1882,7 +1932,49 @@ export class ParteDoPC {
     const todos = (await this.s.get('pcTempos')) || [];
     todos.push(r);
     await this.s.put('pcTempos', todos.slice(-400));
-    if (t.estado === 'feita') await this.anotarDuracao(pcId, t, trabalho, fim);
+    if (t.estado === 'feita') { await this.anotarDuracao(pcId, t, trabalho, fim); await this.anotarBase(t, trabalho, fim); }
+  }
+
+  // 24/12 (previsão por parecidas, tipo.js): que serviço foi, pedaços das palavras do objetivo e quanto levou.
+  trabalhoDaTarefa(t, porId = {}) {
+    const de = continuaDe(t.texto), tela = this.usaTela(t);
+    return (de && porId[de]) || trabalhoDe({ texto: t.texto, tela, pasta: t.pasta, tipo: t.tipo, lugar: tela ? chaveReceita(t.texto || '', '') : null, le: soLeitura(t.texto) });
+  }
+  async anotarBase(t, trabalhoMs, agora = Date.now()) {
+    try {
+      if (t.interna || ehComando(t) || !t.comecou) return;   // comando não abre a IA: segundos dele não são base de ninguém
+      const b = (await this.basePrevisao()).filter(x => x.id !== t.id);
+      b.push(anotacao(t, t.trab || this.trabalhoDaTarefa(t), trabalhoMs / 60e3, agora));
+      await this.s.put(BASE.CHAVE, b.slice(-BASE.MAX));
+    } catch (e) { /* só anotação */ }
+  }
+  // Na 1ª vez, enche com as prontas que já estão guardadas (lista + arquivo de 7 dias), para já nascer sabendo.
+  async basePrevisao(agora = Date.now()) {
+    const l = await this.s.get(BASE.CHAVE);
+    if (l) return l.filter(x => x && agora - x.q < BASE.DIAS * 86400e3);
+    const ids = ((await this.s.get(ARQUIVO.CHAVE)) || []).slice(-BASE.SEMENTE).map(x => x.id);
+    const velhas = await Promise.all(ids.map(id => this.s.get(ARQUIVO.CHAVE + ':' + id)));
+    const porId = {}, b = [];
+    for (const t of velhas.concat(await this.tarefas())) {
+      if (!t || t.estado !== 'feita' || t.interna || ehComando(t) || !t.comecou || !t.tempo || !(t.tempo.trabalho_min > 0)) continue;
+      // o tipo guardado pode ser o de antes ("manutenção" por palavra solta): olha o objetivo de novo
+      porId[t.id] = this.trabalhoDaTarefa({ ...t, tipo: classificar({ texto: t.texto, pasta: t.pasta, tela: this.usaTela(t) }).tipo }, porId);
+      b.push(anotacao(t, porId[t.id], t.tempo.trabalho_min, t.atualizado || t.criado));
+    }
+    const nova = b.sort((x, y) => x.q - y.q).slice(-BASE.MAX);
+    await this.s.put(BASE.CHAVE, nova);
+    return nova;
+  }
+  // Minutos de trabalho até agora (fila, tela ocupada e pergunta não contam: a mesma conta do cronômetro).
+  trabalhou(t, agora = Date.now()) {
+    if (!t.comecou) return 0;
+    const parado = (t.paradoMs || 0) + (t.pergMs || 0) + (CRONO.USO_FORA ? t.usoMs || 0 : 0) + (t.paradoDesde ? Math.max(0, agora - Math.max(t.paradoDesde, t.comecou)) : 0);
+    return Math.max(0, agora - t.comecou - parado) / 60e3;
+  }
+  // A frase da previsão, a mesma no ver_tarefa_pc, no estado_pc e no painel. null = vale a de antes.
+  frasePrevisao(t, agora = Date.now()) {
+    if (!TIPO.FAIXA || t.prev === undefined || (!t.prev && t.costumaMin)) return null;
+    return textoPrevisao(t.prev, this.trabalhou(t, agora)) + (t.prev && !t.comecou ? ' depois de começar' : '');
   }
 
   // 18/12 (lentas): duração do trabalho por PC + lugar (14 dias, no máximo LENTAS.MAX); passou da meta → "lenta".
@@ -1927,7 +2019,7 @@ export class ParteDoPC {
       const falta = Math.max(1, Math.round(t.costumaMin - (Date.now() - (t.comecou || t.criado)) / 60000));
       return { costuma_levar_min: t.costumaMin, falta_min: falta, desde: t.comecou || t.criado, base: 'mediana do trabalho medido neste PC' };
     }
-    const parecidas = lista.filter(x => x !== t && (x.pc || 'pc1') === (t.pc || 'pc1') && x.pasta === t.pasta &&
+    const parecidas = lista.filter(x => x !== t && ehComando(x) === ehComando(t) && (x.pc || 'pc1') === (t.pc || 'pc1') && x.pasta === t.pasta &&
       this.usaTela(x) === this.usaTela(t) && ['feita', 'pergunta'].includes(x.estado) && x.atualizado > x.criado)
       .slice(-10).map(x => x.atualizado - x.criado).sort((a, b) => a - b);
     if (parecidas.length < 3) return null;
@@ -1989,7 +2081,8 @@ export class ParteDoPC {
     const pc = lista.find(p => p.id === (t.pc || 'pc1'));
     // Tarefa ainda rodando: resposta magra (cada conferida é relida pela conversa inteira) + previsão.
     if (!completo && ['fila', 'rodando'].includes(t.estado)) {
-      const prev = this.previsao(t, await this.tarefas());
+      const frase = this.frasePrevisao(t);   // 24/12
+      const prev = frase ? null : this.previsao(t, await this.tarefas());
       const m = { id: t.id, pc: pc ? (pc.apelido || pc.nome) : (t.pc || 'pc1'), pedido: t.texto.slice(0, 60) + (t.texto.length > 60 ? '…' : ''),
         estado: t.estado, desde: hora(t.criado), usa_tela: this.usaTela(t), andamento: (t.progresso || []).slice(-2) };
       if (t.origem) m.de_onde = t.origem;
@@ -2012,6 +2105,7 @@ export class ParteDoPC {
       const memo = MEMORIA.ligado && t.estado === 'fila' && !t.aguardando && !t.comecou && Date.now() - t.criado > MEMORIA.DEPOIS_MS ? await this.s.get('pcInfo:' + (t.pc || 'pc1')) : null;
       const ha = prev ? (Date.now() - prev.desde) / 60000 : 0;
       if (memo && memo.ram_pct > MEMORIA.PCT && Date.now() - (memo.recebido || 0) < VIGIA.OFFLINE_MS) m.esperando = 'a memória do ' + m.pc + ' (' + memo.ram_pct + '% em uso, esperando há ' + Math.round((Date.now() - t.criado) / 60000) + ' min): começa sozinha quando liberar';
+      else if (frase) m.previsao = frase;
       else if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + (PASSOU.ligado && ha > prev.costuma_levar_min + PASSOU.FOLGA_MIN
         ? '; esta já tem ' + Math.round(ha) + ' min, então não dá para prever o fim' + (t.limite_min ? ' (o limite é ' + t.limite_min + ' min)' : '') : '; falta ~' + prev.falta_min + ' min');
       return m;
@@ -2035,6 +2129,8 @@ export class ParteDoPC {
     if (t.receitaGuardada) r.receita_guardada = 'Guardei como fez ("' + t.chaveReceita + '") para a próxima vez neste PC.';
     else if (t.receitaDescartada) r.receita_guardada = 'A linha "COMO FIZ" trazia dado sensível ou de cliente: não guardei.';
     if (t.revisao) r.revisao = t.revisao;
+    if (completo && t.revisaoItens) r.revisao_itens = t.revisaoItens;
+    if (t.voltasFeitas && t.voltasFeitas.length) r.voltas_extras = textoVoltas(t);   // 24/12: minutos e custo de cada volta
     if (t.ideiasUsadas && t.ideiasUsadas.length) r.ideias = t.ideiasUsadas;   // 22/12
     if (t.palpite) r.palpite = 'Sem resposta até ' + horaMin(t.palpite.em) + ', sigo com: ' + t.palpite.texto;
     if (completo && t.ideias) r.foi_junto = String(t.ideias).trim();
@@ -2056,7 +2152,8 @@ export class ParteDoPC {
     if (t.voltarParou && !(t.tetoAuto && t.tetoAuto.barrou.includes('voltar'))) r.parou_de_conferir = 'Conferiu sozinho ' + t.voltas + ' vezes e ainda estava esperando; parou de conferir.';
     else if (t.voltas && !t.voltar) r.voltas = t.voltas;
     if (t.estado === 'pergunta') r.pergunta = t.resposta;
-    if (['feita', 'erro', 'cancelada'].includes(t.estado)) r.resposta = completo ? t.resposta : String(t.resposta || '').slice(0, 1500);
+    if (['feita', 'erro', 'cancelada'].includes(t.estado)) r.resposta = completo || ehComando(t) ? t.resposta : String(t.resposta || '').slice(0, 1500);
+    if (t.figuras && t.figuras.length) r.figuras = t.figuras;
     if (t.progresso && t.progresso.length) r.andamento = completo ? t.progresso : t.progresso.slice(-6);
     if (t.arquivos && t.arquivos.length) r.arquivos = t.arquivos;
     if (t.gasto) r.gasto = t.gasto;
@@ -2101,6 +2198,10 @@ export class ParteDoPC {
         pedido: curto(t.texto, 90), desde: desde(t), esperando_ha: idade(agora - (t.atualizado || t.criado)), pergunta: String(t.resposta || '').slice(0, 600),
         ...(t.palpite ? { palpite: 'Sem resposta até ' + horaMin(t.palpite.em) + ', sigo com: ' + t.palpite.texto } : {})
       }));
+    for (const p of perguntas) {   // 24/12: a que ele ainda tem de fechar, mas outra tarefa já resolveu
+      const m = motivoAcabou(lista.find(t => t.id === p.id), lista, {}, agora);
+      if (m) p.parece_resolvida = 'Parece resolvida: ' + m.prova + '. Ele confirma antes de fechar.';
+    }
     // 18/12 (empurrão): empurrada e ainda sem passo novo só entra depois de mais metade do limite.
     // 29AH: continuação entregue que não começou conta desde a entrega.
     const travadas = lista.filter(t => !t.aguardando && !t.interna && (semPassoDesdeEmpurrao(t) ? agora - t.empurrouEm >= limiteTravou(t) / 2
@@ -2119,6 +2220,10 @@ export class ParteDoPC {
     let visto = 0;
     try { visto = (await this.s.get('pcVistoEm')) || 0; } catch (e) { visto = 0; }
     const r = await this._ferramenta(nome, a, util);
+    // 24/12: as figuras do comando vão junto da resposta, como imagem (o index.js tira daqui e põe no conteúdo do MCP).
+    if (r && r.id && r.figuras && ['tarefa_no_pc', 'ver_tarefa_pc'].includes(nome)) {
+      try { const f = await this.lerFiguras(r.id); if (f.length) r.imagens_mcp = f; else r.figuras = 'já saíram (ficam 24 h); mande o COMANDO de novo'; } catch (e) { /* só o texto */ }
+    }
     // 18/12 (27X): o que terminou (feita/erro) desde a última chamada de qualquer ferramenta do PC, para o chat contar
     // ao Leonardo sem ele cobrar. Desligar: NOVIDADES.ligado = false.
     try {
@@ -2157,10 +2262,12 @@ export class ParteDoPC {
     if (nome === 'ficha_cliente') return ferramentaFicha(this.s, a);
     if (nome === 'perguntas_pc') {
       const e = await this.esperandoVoce();
+      const fechei = (await this.tarefas()).filter(t => t.semMotivo && Date.now() - t.semMotivo.em < 48 * 3600e3).slice(-5).map(t => ({ id: t.id, pedido: curto(t.texto, 80), ...(t.cliente ? { cliente: t.cliente } : {}), nao_precisa_mais: t.semMotivo.prova }));
       const sempre = ((await this.s.get('pcSempre')) || []).map(x => x.id + (x.cliente ? ' (' + x.cliente + ')' : '') + ': "' + curto(x.pergunta, 80) + '" → ' + x.resposta), apostas = await this.resumoApostas();
       return {
         ...(sempre.length ? { valem_sempre: sempre } : {}), ...(apostas.length ? { apostas } : {}),
         ...e,
+        ...(fechei.length ? { fechei_sozinho: fechei } : {}),
         total: e.perguntas.length + e.travadas.length,
         dica: e.perguntas.length || e.travadas.length
           ? 'Lista única de todos os PCs e conversas (dinheiro em jogo primeiro). Responda (responder_tarefa_pc, com o id ou o número P1, P2…) só a pergunta da SUA conversa ou a que o Leonardo mandou responder; as outras, leia para ele pelo número. Não cancele tarefa de outra conversa.'
@@ -2316,6 +2423,7 @@ export class ParteDoPC {
       const e = await this.escolher(a.pc, true);
       if (e.erro) return e;
       const pc = e.pc;
+      if (lerComando(texto)) return this.comandoNoPc(a, texto, pc, PC_ESPERA_FERRAMENTA_MS);   // 24/12: sem IA (e sem nada das linhas abaixo colado nele)
       // 33CA: liberar_pc = true → libera este PC por LIBERADO.HORAS antes de enfileirar (só PC dele).
       if (a.liberar_pc === true || a.liberar_pc === 'true') {
         if (!LIBERADO.ligado) return { erro: 'PC liberado está desligado no código (LIBERADO.ligado = false). Mande sem liberar_pc.' };
@@ -2351,11 +2459,18 @@ export class ParteDoPC {
       t.tipo = tipo.tipo;
       t.limite_min = tipo.limite_min;
       if (tipo.sem_opus) t.sem_opus = true;
+      // 24/12 (tipo.js): que serviço é; continuação de tarefa pesada também é pesada (limite só sobe).
+      try {
+        const de = continuaDe(texto), mae = de ? (await this.tarefas()).find(x => x.id === de) || await this.s.get(ARQUIVO.CHAVE + ':' + de) : null;
+        t.trab = this.trabalhoDaTarefa(t, mae ? { [de]: mae.trab || this.trabalhoDaTarefa(mae) } : {});
+        if (t.tipo === 'arquivos') t.limite_min = Math.max(t.limite_min, limitePesada(t.trab));
+      } catch (e) { delete t.trab; }
       if (tipo.soCaminho) t.soCaminho = true;   // 22/12: era "manutenção" só pelo caminho: sem voltas automáticas a mais do que tinha
       // 18/12 (conserto 2): ficha do cliente + conferente antes de mandar.
       const todas = await fichas(this.s);
       if (Object.keys(todas).length) {
-        const mexe = !['leitura', 'manutencao'].includes(tipo.tipo) && !soLeitura(texto);
+        // 24/12: era "manutenção" por palavra solta e só de arquivos: o conferente fica como era; na tela passa a valer.
+        const mexe = !['leitura', 'manutencao'].includes(tipo.tipo) && !(tipo.soPalavra && !this.usaTela(t)) && !soLeitura(texto);
         const pedido = a.cliente ? String(a.cliente).trim() : '';
         const nenhum = ['nenhum', 'varios', 'nenhum cliente', 'interno'].includes(semAcentoF(pedido));
         const cit = citados(todas, texto);
@@ -2389,6 +2504,7 @@ export class ParteDoPC {
       let avLogin = null;
       try { avLogin = await this.avisoLogin(pc, t); } catch (e) { avLogin = null; }
       if (avLogin) t.extra = (t.extra || '') + LINHA_DESLOGADO;
+      try { const l = await linhaJaDisse(this.s, t); if (l) t.extra = (t.extra || '') + l; } catch (e) { /* 24/12: é só ajuda */ }
       // 33BG: vídeo/editor para PC com o disco baixo visto há pouco → uma linha curta no pedido.
       if (DISCO.ligado && ehVideo(t)) { const d = await this.discoDe(pc.id); if (d && d.gb < DISCO.MIN_GB && Date.now() - d.em < DISCO.RECENTE_MS) t.extra = (t.extra || '') + linhaDisco(d.gb); }
       // 18/12 (conserto 3): revisor antes da entrega (entrega para cliente ou dinheiro).
@@ -2419,14 +2535,22 @@ export class ParteDoPC {
         try {
           const ck = chaveLimite(chaveLenta(t, this.usaTela(t)));   // 32AY: vídeo/editor também (chave "video")
           const durs = ck ? await this.duracoes() : [];
-          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: tipo.limite_min, texto, lista: durs, pc: pc.id, chave: ck });
-          if (lr.motivo && lr.limite_min > tipo.limite_min) { t.limiteTipo = tipo.limite_min; t.limite_min = lr.limite_min; t.limiteMotivo = lr.motivo; }
+          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: t.limite_min, texto, lista: durs, pc: pc.id, chave: ck });
+          if (lr.motivo && lr.limite_min > t.limite_min) { t.limiteTipo = t.limite_min; t.limite_min = lr.limite_min; t.limiteMotivo = lr.motivo; }
           if (LIMITE_REAL.PREVISAO && ck) { const cm = costumaReal({ lista: durs, pc: pc.id, chave: ck }); if (cm) t.costumaMin = cm; }   // 33BK: base da previsão
         } catch (e) { /* fica o do tipo */ }
       }
+      if (a.origem) t.origem = String(a.origem).slice(0, 60);
+      // 24/12: a faixa pelas parecidas fica guardada na tarefa; o motivo do limite e o costuma_levar não dizem outro número.
+      if (TIPO.FAIXA && t.trab) {
+        try {
+          const p = prever(anotacao(t, t.trab, 0, Date.now()), await this.basePrevisao());
+          t.prev = p ? { ...p, cauda: p.cauda.filter(m => m > p.ate - 1).slice(-120) } : null;
+          if (p) { delete t.costumaMin; if (t.limiteMotivo) t.limiteMotivo = t.limiteMotivo.replace(/ \(costuma levar ≈ \d+ min\)/, ''); if (costuma) costuma = textoPrevisao(p).replace(/^costuma levar /, ''); }
+        } catch (e) { delete t.prev; }
+      }
       const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + t.limite_min + ' min.' : null;
       const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}), ...(trava ? { trava: trava.aviso } : {}), ...(costuma ? { costuma_levar: costuma } : {}) };
-      if (a.origem) t.origem = String(a.origem).slice(0, 60);
       // 22/12: linhas das ideias (lições, quem já fez, caminhos, provas) e o agente do contra na tarefa grande.
       try { t.ideias = await this.linhasIdeias(t, pc); if (!t.ideias) delete t.ideias; } catch (e) { delete t.ideias; try { await this.contarIdeia('falhou linhas', curto(e && e.message, 90)); } catch (e2) { /* segue */ } }
       let contra = false;
@@ -2509,6 +2633,7 @@ export class ParteDoPC {
       if (!t) return { erro: mNum ? 'Nenhuma pergunta aberta com o número P' + mNum[1] + '. Veja perguntas_pc.' : 'Não achei essa tarefa.' };
       if (!texto) return { erro: 'Falta a resposta.' };
       if (['fila', 'rodando'].includes(t.estado)) return { erro: 'Essa tarefa ainda está rodando. Espere acabar ou cancele.' };
+      if (ehComando(t) || lerComando(texto)) return { erro: 'COMANDO não tem conversa para continuar: mande outro com tarefa_no_pc.' };
       if (t.estado === 'cancelada') return { erro: 'Essa tarefa foi cancelada e não volta a rodar. Se o Leonardo quiser, mande uma tarefa nova.' };
       if (!(await this.pcs()).some(p => p.id === (t.pc || 'pc1'))) return { erro: 'O PC dessa tarefa não está mais ligado ao conector.' };
       // Revisor R (R8): o conferente da tarefa nova vale também para a resposta / pedido a mais.
@@ -2526,6 +2651,10 @@ export class ParteDoPC {
         if (regra) { const r = await this.guardarSempre(regra); sempreMsg = { vale_sempre: r.id + ': "' + r.pergunta + '" → ' + r.resposta + ' (voltar atrás: ajustar_pc { esquecer_sempre: "' + r.id + '" })' }; }
         else sempreMsg = { vale_sempre: 'Não: respondi só desta vez. Pergunta com dinheiro, publicação, mensagem, apagar, login, código ou campanha nunca vale para sempre.' };
       }
+      try {   // 24/12: resposta de fato (qual conta, qual Chrome, qual pasta) fica guardada para o próximo pedido igual
+        const f = fatoRespondido(t, texto);
+        if (f && !deOutros(await fichas(this.s), texto, t.cliente).length) await guardarFato(this.s, f);
+      } catch (e) { /* é só ajuda */ }
       const dono = await this.continuarComResposta(t, lista, texto);
       if (Object.keys(sempreMsg).length) return { ...(await this.resumoTarefa(t)), ...sempreMsg };
       if (dono) return { ...(await this.resumoTarefa(t)), aviso: 'Resposta guardada. A tela desse PC está com outra tarefa (' + dono.id + '); esta continua sozinha quando a tela ficar livre.' };
@@ -2611,6 +2740,7 @@ export class ParteDoPC {
   }
 }
 
+Object.assign(ParteDoPC.prototype, ParteComando);   // 24/12: comando.js
 Object.assign(ParteDoPC.prototype, ParteIdeias);   // 22/12: ideias.js
 
 export const PC_INSTRUCOES =
@@ -2643,7 +2773,7 @@ export const PC_FERRAMENTAS = [
   { name: 'ligar_pc', description: 'Liga um PC do Leonardo ao conector com o código de 6 dígitos da janela "Ligar conector do PC".', inputSchema: { type: 'object', properties: { codigo: { type: 'string' }, apelido: { type: 'string', description: 'ex.: "PC do Leonardo"' }, principal: { type: 'boolean' }, novo: { type: 'boolean', description: 'outro PC com o mesmo nome do Windows (com o OK dele)' }, trocar: { type: 'boolean', description: 'mesmo PC, chave nova (com o OK dele)' } }, required: ['codigo'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'estado_pc', description: 'PCs ligados (online, versão, tela ocupada) e tarefas em andamento.', inputSchema: sem, annotations: { readOnlyHint: true } },
   { name: 'ajustar_pc', description: 'Muda apelido, escolhe o principal ou esquece um PC. interruptor + valor: liga/desliga um conserto sem publicar (lista fixa; valor null volta ao padrão). liberado = true quando ele diz que o PC está liberado (usa a tela sem esperar o mouse parar; horas, padrão 3); false desliga.', inputSchema: { type: 'object', properties: { pc: campoPc, apelido: { type: 'string' }, principal: { type: 'boolean' }, dele: { type: 'boolean', description: 'false = PC de outra pessoa (não avisa o celular dele)' }, esquecer: { type: 'boolean' }, liberado: { type: 'boolean', description: 'true = ele liberou usar a tela; false desliga' }, horas: { type: 'number', description: 'quanto tempo liberado (0,5 a 12; padrão 3)' }, interruptor: { type: 'string', description: 'NOME.campo, ex.: SILENCIO.ligado' }, valor: { type: ['boolean', 'number', 'null'] }, bronca: { type: 'string', description: 'reclamação dele que se repete vira prova (com vale_para, proibido, exige, cliente)' }, esquecer_sempre: { type: 'string', description: 'ex.: S1' }, autonomia: { type: 'string', description: 'assunto de perguntas_pc.apostas; só com o sim dele' } }, additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id. Mexe em lance, verba ou campanha: leia o valor de agora antes e mande valor_atual, lido_em e objetivo. liberar_pc = true (campo extra) só se ele disser que o PC está liberado (3 h).', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = tela/mouse/navegador; false = arquivos/terminal (editor: false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = gasta bem menos; padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = devolve o resultado do MESMO pedido neste PC nas últimas 12 h' }, pc_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou este PC para login de outro' }, cliente: { type: 'string', description: 'cliente da ficha ou "nenhum"' }, valor_atual: { type: 'string', description: 'anúncio: quanto está HOJE, lido agora (ex.: "R$ 5,00")' }, lido_em: { type: 'string', description: 'hora dessa leitura, ex.: "14h10" (vale 60 min)' }, objetivo: { type: 'string', description: 'anúncio: o que se quer e onde a pessoa cai (site, Perfil do Google, WhatsApp)' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' }, urgente: { type: 'boolean', description: 'true = fura a fila da tela (automático para pausar/desligar campanha); false desliga' }, sem_pausa: { type: 'boolean', description: 'não pausar quando gira em falso' }, sem_ceder: { type: 'boolean', description: 'não dar a vez na tela' }, sem_insistir: { type: 'boolean', description: 'aceita "não consegui" de primeira' }, sem_retentar: { type: 'boolean', description: 'erro passageiro não tenta de novo' }, sem_empurrao: { type: 'boolean', description: 'parada só avisa, sem empurrão' }, sem_voltar: { type: 'boolean', description: 'não volta para conferir o que ficou aguardando' }, sem_receita: { type: 'boolean', description: 'não usa nem guarda receita' }, sem_contra: { type: 'boolean', description: 'tarefa grande sem o agente do contra' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (automático para cliente/dinheiro); false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+  { name: 'tarefa_no_pc', description: 'Manda uma tarefa ao Claude de um PC do Leonardo (só quando ele pedir). Espera ~20 s; se não acabar, volta o id. 1ª linha "COMANDO: programa subcomando --chave valor" = só leitura, sem IA, em segundos, e a figura volta junto (pc estado|arquivos|ler, acervo buscar|prontos|usados, preparo quadros|folha|transcrever, leituras google-ads; "COMANDO: ajuda" mostra todos). Mexe em lance, verba ou campanha: leia o valor de agora antes e mande valor_atual, lido_em e objetivo. liberar_pc = true (campo extra) só se ele disser que o PC está liberado (3 h).', inputSchema: { type: 'object', properties: { texto: { type: 'string', description: 'o pedido completo' }, onde: { type: 'string', enum: ['geral', 'editor'], description: '"editor" = dentro do Editor Toledo (vídeos)' }, pc: campoPc, tela: { type: 'boolean', description: 'OBRIGATÓRIO: true = tela/mouse/navegador; false = arquivos/terminal (editor: false)' }, peso: { type: 'string', enum: ['leve', 'normal', 'forte'], description: 'leve = gasta bem menos; padrão normal' }, reaproveitar: { type: 'boolean', description: 'true = devolve o resultado do MESMO pedido neste PC nas últimas 12 h' }, pc_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou este PC para login de outro' }, cliente: { type: 'string', description: 'cliente da ficha ou "nenhum"' }, valor_atual: { type: 'string', description: 'anúncio: quanto está HOJE, lido agora (ex.: "R$ 5,00")' }, lido_em: { type: 'string', description: 'hora dessa leitura, ex.: "14h10" (vale 60 min)' }, objetivo: { type: 'string', description: 'anúncio: o que se quer e onde a pessoa cai (site, Perfil do Google, WhatsApp)' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' }, urgente: { type: 'boolean', description: 'true = fura a fila da tela (automático para pausar/desligar campanha); false desliga' }, sem_pausa: { type: 'boolean', description: 'não pausar quando gira em falso' }, sem_ceder: { type: 'boolean', description: 'não dar a vez na tela' }, sem_insistir: { type: 'boolean', description: 'aceita "não consegui" de primeira' }, sem_retentar: { type: 'boolean', description: 'erro passageiro não tenta de novo' }, sem_empurrao: { type: 'boolean', description: 'parada só avisa, sem empurrão' }, sem_voltar: { type: 'boolean', description: 'não volta para conferir o que ficou aguardando' }, sem_receita: { type: 'boolean', description: 'não usa nem guarda receita' }, sem_contra: { type: 'boolean', description: 'tarefa grande sem o agente do contra' }, revisar: { type: 'boolean', description: 'revisor antes da entrega (automático para cliente/dinheiro); false desliga' }, origem: { type: 'string', description: 'ex.: "celular", "PC Gabriela"' } }, required: ['texto', 'tela'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: 'ver_tarefa_pc', description: 'Estado de uma tarefa (pelo id). Rodando: espera até 45 s pelo fim e responde curto com a previsão.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, completo: { type: 'boolean', description: 'resposta e andamento inteiros' }, esperar: { type: 'boolean', description: 'false = não espera' } }, additionalProperties: true }, annotations: { readOnlyHint: true } },
   { name: 'responder_tarefa_pc', description: 'Manda a resposta do Leonardo a uma tarefa parada com pergunta (ou um pedido a mais nela). Diga o id OU o número da pergunta (P1, P2…).', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id da tarefa desta conversa' }, numero: { type: 'string', description: 'número da pergunta, ex.: "P2" (o do aviso no celular e do perguntas_pc)' }, texto: { type: 'string' }, sempre: { type: 'boolean', description: 'true só se ELE disser que essa resposta vale sempre (a mesma pergunta não chega mais)' }, cliente_confirmado: { type: 'boolean', description: 'true só depois que ele confirmou dado de outro cliente' } }, required: ['texto'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'cancelar_tarefa_pc', description: 'Para a tarefa do id dado (só a que o Leonardo pediu para parar).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true }, annotations: { readOnlyHint: false, destructiveHint: false } },
