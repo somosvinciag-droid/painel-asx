@@ -228,6 +228,9 @@ export function lerComoFiz(resposta) {
 // 33CA: VOLTA_TELA = resposta com a linha "SEM_ABA: <motivo>" (ou campo sem_aba) de tarefa que estava numa aba volta
 // para a fila como tarefa de tela comum, e o PC fica CASTIGO_MS sem abas (chave pcSemAbas:<pc>). Desligar: false.
 export const ABAS = { ligado: true, MAX: 4, VOLTA_TELA: true, CASTIGO_MS: 30 * 60e3 };
+// 24/12: quando foi o próprio PC que conferiu (sem abrir a IA), ele pede um castigo curto (sem_aba_min): conferir de novo
+// custa segundos. Em 24/12 a extensão voltou às 18h45 e o PC ficou sem abas até 19h12. Nunca passa do castigo normal.
+export function castigoAba(min) { return Number.isFinite(min) && min >= 1 ? Math.min(ABAS.CASTIGO_MS, min * 60e3) : ABAS.CASTIGO_MS; }
 // 33CA (pedido dele: "a não ser que eu falar que está liberado usar o PC"): ajustar_pc { pc, liberado: true, horas }
 // (ou liberar_pc no tarefa_no_pc) guarda pcLiberado:<pc> = { ate }. Enquanto vale, tarefa de tela daquele PC vai com
 // liberado: true (o agente usa a tela sem esperar o mouse parar) e a de navegador com as abas cheias usa a trava da
