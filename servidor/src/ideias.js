@@ -169,7 +169,8 @@ const EN = /\b(the|and|with|from|this|that|was|were|have|has|been|you|your|will|
 const PT = /\b(que|para|com|uma|não|nao|foi|esta|está|mais|pela|pelo|dos|das|sem|você|como|ficou|já)\b/gi;
 export const PROVAS = [
   { id: 'hashtag', regra: 'nada de hashtag em legenda, post ou anúncio', quando: /legenda|\bpost|publica|carrossel|stor(y|ies)|anunci/,
-    ruim: r => /(^|[\s(])#(?![0-9a-f]{3}\b|[0-9a-f]{6}\b)[a-zà-ú][\wà-ú]{2,}/im.test(r) },
+    // 24/12: "#nome-do-canal" que já está no pedido (canal do Discord) não é hashtag: mandava corrigir à toa.
+    ruim: (r, t) => (r.match(/(?:^|[\s(])#(?![0-9a-f]{3}\b|[0-9a-f]{6}\b)[a-zà-ú][\wà-ú-]{2,}/gim) || []).some(h => !semAcento((t && t.texto) || '').includes(semAcento(h.replace(/^[\s(]+/, '')))) },
   { id: 'windsor', regra: 'nunca usar o Windsor', quando: /./, ruim: (r, t) => /windsor/i.test((t.progresso || []).join('\n')) },
   { id: 'cookies', regra: 'nunca apagar cookies, cache ou dados do navegador', quando: /./,
     ruim: (r, t) => /(clear|delet|remov|limp|apag)\w*[^\n]{0,25}(cookie|cache do (navegador|chrome|edge)|browsing data|dados do navegador)/i.test((t.progresso || []).join('\n')) },

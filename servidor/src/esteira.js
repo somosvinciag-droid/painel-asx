@@ -11,6 +11,7 @@
 // gasto por tarefa, "vigia" com sinal de vida, caixa única de perguntas para a pessoa). Nada foi copiado nem instalado.
 
 import { TIPO, ehDoPc, trabalhoDe, limitePesada } from './tipo.js';
+import { motivoAcabou, fecharSemMotivo } from './perguntas.js';   // 24/12
 export const LIMITES_MIN = { arquivos: 2, leitura: 8, tela: 15, video: 30, manutencao: 5 };
 export const LIMITE_MAX_MIN = 45;     // o limite de sempre do agente (e o da continuação automática)
 // 22/12, 3 consertos liberados pelo Leonardo ("PCs, os 3 concertos. Conserta tudo aí"). Cada um desliga sozinho com
@@ -1008,6 +1009,7 @@ export async function vigiar(P, agora = Date.now()) {
     delete v.perg[t.id];
     P.avisarMudanca(t.id, t);
   };
+  const logins = (await s.get('pcLogins')) || {};
   for (const t of lista) {
     if (t.estado !== 'pergunta') continue;
     // 23/12: "Continuo esperando?" que já estava parada quando o conserto 3b entrou, e a tarefa já tinha terminado: vira
@@ -1018,6 +1020,14 @@ export async function vigiar(P, agora = Date.now()) {
       delete t.aguardando; delete t.continuar; delete t.item;
       t.progresso = (t.progresso || []).concat('Era só o "Continuo esperando?" de tarefa que já tinha terminado: ficou como entregue.');
       mudouLista = true; (feito.entregues = feito.entregues || []).push(t.id); P.avisarMudanca(t.id, t);
+      continue;
+    }
+    // 24/12: a causa da pergunta acabou (outra tarefa já leu, login voltou): sai da lista com a prova. Ver perguntas.js.
+    let acabou = null;
+    try { acabou = motivoAcabou(t, lista, logins, agora); } catch (e) { acabou = null; }
+    if (acabou && acabou.fecha) {
+      fecharSemMotivo(t, acabou, agora);
+      mudouLista = true; (feito.semMotivo = feito.semMotivo || []).push(t.id); delete v.perg[t.id]; P.avisarMudanca(t.id, t);
       continue;
     }
     vivas.add(t.id);
