@@ -81,6 +81,7 @@ import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO
 import { TRAVA, conferirTrava } from './trava.js';
 // 24/12: comandos diretos (sem IA) e as figuras que voltam deles. Ver comando.js.
 import { COMANDO, ParteComando, ehComando, lerComando } from './comando.js';
+import { TIPO, BASE, trabalhoDe, continuaDe, limitePesada, anotacao, prever, textoPrevisao } from './tipo.js';
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -220,14 +221,14 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
   CONSERTOS, REVISOR, MEMORIA, PASSOU, CURTAS, ARQUIVO, LOGIN_LUGAR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
-  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO };
+  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO };
 export const INTERR_SIM = ['SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
   'ESPERA_USO.ligado', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
   'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
-  'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA', 'COMANDO.ligado', 'COMANDO.FIGURAS'];
+  'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA', 'COMANDO.ligado', 'COMANDO.FIGURAS', 'TIPO.OBJETIVO', 'TIPO.PESADA', 'TIPO.FAIXA'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
 // PC_DONO.ligado (desligado, o PC de outra pessoa vira "dele" e ganha o botão de mandar tarefa de cliente para lá).
@@ -238,7 +239,7 @@ export const INTERR_NUM = { 'AUTO.MAX': [0, 10], 'AUTO.RESERVA': [0, 5], 'OUTRO_
   'VIGIA.PERG_MANHA': [5, 10], 'VIGIA.PERG_NOITE': [18, 23], 'VIGIA.PERG_MAX': [0, 20], 'VIGIA.RESUMO_HORA': [0, 23], 'BOM_DIA.DESDE_HORA': [18, 23],
   'BOM_DIA.LINHAS': [1, 20], 'LIMITE_REAL.FATOR': [1, 3, true], 'LIMITE_REAL.TETO_MIN': [10, 60], 'PRINT_PROVA.LIMITE_MIN': [1, 30], 'ABAS.MAX': [1, 8], 'CONSERTOS.NAVEGADOR_MIN': [0, 45], 'CONSERTOS.ARQUIVOS_MIN': [0, 45],
   'LENTAS.META_MIN': [1, 120], 'LENTAS.META_VIDEO_MIN': [1, 240], 'PAINEL.PRONTAS_MAX': [1, 20], 'NOVIDADES.MAX': [0, 20],
-  'CEDO.NOTA': [0, 10, true], 'PALPITE.MIN': [2, 120], 'TREINO.MAX': [0, 4], 'TREINO.TETO_USD': [0, 5, true], 'CONTRA.MAX_DIA': [0, 60], 'CONTRA.LETRAS': [500, 8000], 'TRAVA.LEITURA_MIN': [10, 240], 'COMANDO.LIMITE_MIN': [1, 30], 'COMANDO.LIMITE_PESADO_MIN': [1, 45] };
+  'CEDO.NOTA': [0, 10, true], 'PALPITE.MIN': [2, 120], 'TREINO.MAX': [0, 4], 'TREINO.TETO_USD': [0, 5, true], 'CONTRA.MAX_DIA': [0, 60], 'CONTRA.LETRAS': [500, 8000], 'TRAVA.LEITURA_MIN': [10, 240], 'COMANDO.LIMITE_MIN': [1, 30], 'COMANDO.LIMITE_PESADO_MIN': [1, 45], 'TIPO.MIDIA_MIN': [10, 45], 'TIPO.GRANDE_MIN': [10, 45] };
 const interrAlvo = n => { const [o, c] = n.split('.'); return [INTERR_OBJ[o], c]; };
 // Padrão do código (lido ao carregar o módulo, antes de qualquer mudança).
 export const INTERR_PADRAO = Object.fromEntries([...INTERR_SIM, ...Object.keys(INTERR_NUM)].map(n => { const [o, c] = interrAlvo(n); return [n, o[c]]; }));
@@ -1890,7 +1891,49 @@ export class ParteDoPC {
     const todos = (await this.s.get('pcTempos')) || [];
     todos.push(r);
     await this.s.put('pcTempos', todos.slice(-400));
-    if (t.estado === 'feita') await this.anotarDuracao(pcId, t, trabalho, fim);
+    if (t.estado === 'feita') { await this.anotarDuracao(pcId, t, trabalho, fim); await this.anotarBase(t, trabalho, fim); }
+  }
+
+  // 24/12 (previsão por parecidas, tipo.js): que serviço foi, pedaços das palavras do objetivo e quanto levou.
+  trabalhoDaTarefa(t, porId = {}) {
+    const de = continuaDe(t.texto), tela = this.usaTela(t);
+    return (de && porId[de]) || trabalhoDe({ texto: t.texto, tela, pasta: t.pasta, tipo: t.tipo, lugar: tela ? chaveReceita(t.texto || '', '') : null, le: soLeitura(t.texto) });
+  }
+  async anotarBase(t, trabalhoMs, agora = Date.now()) {
+    try {
+      if (t.interna || !t.comecou) return;
+      const b = (await this.basePrevisao()).filter(x => x.id !== t.id);
+      b.push(anotacao(t, t.trab || this.trabalhoDaTarefa(t), trabalhoMs / 60e3, agora));
+      await this.s.put(BASE.CHAVE, b.slice(-BASE.MAX));
+    } catch (e) { /* só anotação */ }
+  }
+  // Na 1ª vez, enche com as prontas que já estão guardadas (lista + arquivo de 7 dias), para já nascer sabendo.
+  async basePrevisao(agora = Date.now()) {
+    const l = await this.s.get(BASE.CHAVE);
+    if (l) return l.filter(x => x && agora - x.q < BASE.DIAS * 86400e3);
+    const ids = ((await this.s.get(ARQUIVO.CHAVE)) || []).slice(-BASE.SEMENTE).map(x => x.id);
+    const velhas = await Promise.all(ids.map(id => this.s.get(ARQUIVO.CHAVE + ':' + id)));
+    const porId = {}, b = [];
+    for (const t of velhas.concat(await this.tarefas())) {
+      if (!t || t.estado !== 'feita' || t.interna || !t.comecou || !t.tempo || !(t.tempo.trabalho_min > 0)) continue;
+      // o tipo guardado pode ser o de antes ("manutenção" por palavra solta): olha o objetivo de novo
+      porId[t.id] = this.trabalhoDaTarefa({ ...t, tipo: classificar({ texto: t.texto, pasta: t.pasta, tela: this.usaTela(t) }).tipo }, porId);
+      b.push(anotacao(t, porId[t.id], t.tempo.trabalho_min, t.atualizado || t.criado));
+    }
+    const nova = b.sort((x, y) => x.q - y.q).slice(-BASE.MAX);
+    await this.s.put(BASE.CHAVE, nova);
+    return nova;
+  }
+  // Minutos de trabalho até agora (fila, tela ocupada e pergunta não contam: a mesma conta do cronômetro).
+  trabalhou(t, agora = Date.now()) {
+    if (!t.comecou) return 0;
+    const parado = (t.paradoMs || 0) + (t.pergMs || 0) + (CRONO.USO_FORA ? t.usoMs || 0 : 0) + (t.paradoDesde ? Math.max(0, agora - Math.max(t.paradoDesde, t.comecou)) : 0);
+    return Math.max(0, agora - t.comecou - parado) / 60e3;
+  }
+  // A frase da previsão, a mesma no ver_tarefa_pc, no estado_pc e no painel. null = vale a de antes.
+  frasePrevisao(t, agora = Date.now()) {
+    if (!TIPO.FAIXA || t.prev === undefined || (!t.prev && t.costumaMin)) return null;
+    return textoPrevisao(t.prev, this.trabalhou(t, agora)) + (t.prev && !t.comecou ? ' depois de começar' : '');
   }
 
   // 18/12 (lentas): duração do trabalho por PC + lugar (14 dias, no máximo LENTAS.MAX); passou da meta → "lenta".
@@ -1997,7 +2040,8 @@ export class ParteDoPC {
     const pc = lista.find(p => p.id === (t.pc || 'pc1'));
     // Tarefa ainda rodando: resposta magra (cada conferida é relida pela conversa inteira) + previsão.
     if (!completo && ['fila', 'rodando'].includes(t.estado)) {
-      const prev = this.previsao(t, await this.tarefas());
+      const frase = this.frasePrevisao(t);   // 24/12
+      const prev = frase ? null : this.previsao(t, await this.tarefas());
       const m = { id: t.id, pc: pc ? (pc.apelido || pc.nome) : (t.pc || 'pc1'), pedido: t.texto.slice(0, 60) + (t.texto.length > 60 ? '…' : ''),
         estado: t.estado, desde: hora(t.criado), usa_tela: this.usaTela(t), andamento: (t.progresso || []).slice(-2) };
       if (t.origem) m.de_onde = t.origem;
@@ -2020,6 +2064,7 @@ export class ParteDoPC {
       const memo = MEMORIA.ligado && t.estado === 'fila' && !t.aguardando && !t.comecou && Date.now() - t.criado > MEMORIA.DEPOIS_MS ? await this.s.get('pcInfo:' + (t.pc || 'pc1')) : null;
       const ha = prev ? (Date.now() - prev.desde) / 60000 : 0;
       if (memo && memo.ram_pct > MEMORIA.PCT && Date.now() - (memo.recebido || 0) < VIGIA.OFFLINE_MS) m.esperando = 'a memória do ' + m.pc + ' (' + memo.ram_pct + '% em uso, esperando há ' + Math.round((Date.now() - t.criado) / 60000) + ' min): começa sozinha quando liberar';
+      else if (frase) m.previsao = frase;
       else if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + (PASSOU.ligado && ha > prev.costuma_levar_min + PASSOU.FOLGA_MIN
         ? '; esta já tem ' + Math.round(ha) + ' min, então não dá para prever o fim' + (t.limite_min ? ' (o limite é ' + t.limite_min + ' min)' : '') : '; falta ~' + prev.falta_min + ' min');
       return m;
@@ -2365,11 +2410,18 @@ export class ParteDoPC {
       t.tipo = tipo.tipo;
       t.limite_min = tipo.limite_min;
       if (tipo.sem_opus) t.sem_opus = true;
+      // 24/12 (tipo.js): que serviço é; continuação de tarefa pesada também é pesada (limite só sobe).
+      try {
+        const de = continuaDe(texto), mae = de ? (await this.tarefas()).find(x => x.id === de) || await this.s.get(ARQUIVO.CHAVE + ':' + de) : null;
+        t.trab = this.trabalhoDaTarefa(t, mae ? { [de]: mae.trab || this.trabalhoDaTarefa(mae) } : {});
+        if (t.tipo === 'arquivos') t.limite_min = Math.max(t.limite_min, limitePesada(t.trab));
+      } catch (e) { delete t.trab; }
       if (tipo.soCaminho) t.soCaminho = true;   // 22/12: era "manutenção" só pelo caminho: sem voltas automáticas a mais do que tinha
       // 18/12 (conserto 2): ficha do cliente + conferente antes de mandar.
       const todas = await fichas(this.s);
       if (Object.keys(todas).length) {
-        const mexe = !['leitura', 'manutencao'].includes(tipo.tipo) && !soLeitura(texto);
+        // 24/12: era "manutenção" por palavra solta e só de arquivos: o conferente fica como era; na tela passa a valer.
+        const mexe = !['leitura', 'manutencao'].includes(tipo.tipo) && !(tipo.soPalavra && !this.usaTela(t)) && !soLeitura(texto);
         const pedido = a.cliente ? String(a.cliente).trim() : '';
         const nenhum = ['nenhum', 'varios', 'nenhum cliente', 'interno'].includes(semAcentoF(pedido));
         const cit = citados(todas, texto);
@@ -2433,14 +2485,22 @@ export class ParteDoPC {
         try {
           const ck = chaveLimite(chaveLenta(t, this.usaTela(t)));   // 32AY: vídeo/editor também (chave "video")
           const durs = ck ? await this.duracoes() : [];
-          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: tipo.limite_min, texto, lista: durs, pc: pc.id, chave: ck });
-          if (lr.motivo && lr.limite_min > tipo.limite_min) { t.limiteTipo = tipo.limite_min; t.limite_min = lr.limite_min; t.limiteMotivo = lr.motivo; }
+          const lr = limiteReal({ tipo: tipo.tipo, limiteTipo: t.limite_min, texto, lista: durs, pc: pc.id, chave: ck });
+          if (lr.motivo && lr.limite_min > t.limite_min) { t.limiteTipo = t.limite_min; t.limite_min = lr.limite_min; t.limiteMotivo = lr.motivo; }
           if (LIMITE_REAL.PREVISAO && ck) { const cm = costumaReal({ lista: durs, pc: pc.id, chave: ck }); if (cm) t.costumaMin = cm; }   // 33BK: base da previsão
         } catch (e) { /* fica o do tipo */ }
       }
+      if (a.origem) t.origem = String(a.origem).slice(0, 60);
+      // 24/12: a faixa pelas parecidas fica guardada na tarefa; o motivo do limite e o costuma_levar não dizem outro número.
+      if (TIPO.FAIXA && t.trab) {
+        try {
+          const p = prever(anotacao(t, t.trab, 0, Date.now()), await this.basePrevisao());
+          t.prev = p ? { ...p, cauda: p.cauda.filter(m => m > p.ate - 1).slice(-120) } : null;
+          if (p) { delete t.costumaMin; if (t.limiteMotivo) t.limiteMotivo = t.limiteMotivo.replace(/ \(costuma levar ≈ \d+ min\)/, ''); if (costuma) costuma = textoPrevisao(p).replace(/^costuma levar /, ''); }
+        } catch (e) { delete t.prev; }
+      }
       const nota = tipo.ajuste ? 'Esteira: ' + tipo.ajuste + '; limite ' + t.limite_min + ' min.' : null;
       const ext = { ...(nota ? { esteira: nota } : {}), ...(avLogin ? { aviso_login: avLogin } : {}), ...(trava ? { trava: trava.aviso } : {}), ...(costuma ? { costuma_levar: costuma } : {}) };
-      if (a.origem) t.origem = String(a.origem).slice(0, 60);
       // 22/12: linhas das ideias (lições, quem já fez, caminhos, provas) e o agente do contra na tarefa grande.
       try { t.ideias = await this.linhasIdeias(t, pc); if (!t.ideias) delete t.ideias; } catch (e) { delete t.ideias; try { await this.contarIdeia('falhou linhas', curto(e && e.message, 90)); } catch (e2) { /* segue */ } }
       let contra = false;

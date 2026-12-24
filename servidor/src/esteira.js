@@ -10,6 +10,7 @@
 // Ideias tiradas de orquestradores de código aberto de vários agentes (filas por recurso, limite de tempo e de
 // gasto por tarefa, "vigia" com sinal de vida, caixa única de perguntas para a pessoa). Nada foi copiado nem instalado.
 
+import { TIPO, ehDoPc, trabalhoDe, limitePesada } from './tipo.js';
 export const LIMITES_MIN = { arquivos: 2, leitura: 8, tela: 15, video: 30, manutencao: 5 };
 export const LIMITE_MAX_MIN = 45;     // o limite de sempre do agente (e o da continuação automática)
 // 22/12, 3 consertos liberados pelo Leonardo ("PCs, os 3 concertos. Conserta tudo aí"). Cada um desliga sozinho com
@@ -76,13 +77,15 @@ export function classificar({ texto, pasta, tela, peso, pesoDado }) {
   const t = semNegacoes(semAcento(texto));
   let tipo;
   if (pasta === 'editor') tipo = 'video';
-  else if (MANUTENCAO.test(CONSERTOS.CAMINHO ? semCaminhos(t) : t)) tipo = 'manutencao';
+  // 24/12: manutenção só quando o objetivo é o próprio PC ("espaço livre no disco" no fim do pedido não conta; ver tipo.js)
+  else if (MANUTENCAO.test(CONSERTOS.CAMINHO ? semCaminhos(t) : t) && (!TIPO.OBJETIVO || ehDoPc(texto))) tipo = 'manutencao';
   else if (!tela) tipo = 'arquivos';
   else if (LEITURA.test(t) && !ACAO.test(t)) tipo = 'leitura';
   else tipo = 'tela';
   let p = PESOS_OK.includes(peso) ? peso : 'normal';
   let ajuste = '';
-  const soCaminho = tipo !== 'manutencao' && tipo !== 'video' && MANUTENCAO.test(t);   // era "manutenção" só pelo caminho: mesmo peso e modelo de antes
+  const soCaminho = tipo !== 'manutencao' && tipo !== 'video' && MANUTENCAO.test(t);   // era "manutenção" só pelo caminho (ou, 24/12, por palavra solta): mesmo peso e modelo de antes
+  const soPalavra = soCaminho && MANUTENCAO.test(CONSERTOS.CAMINHO ? semCaminhos(t) : t);
   if (tipo === 'manutencao' || soCaminho) {
     if (p !== 'leve' && !pesoDado) { p = 'leve'; ajuste = soCaminho ? 'peso leve (mande peso = "normal" se precisar)' : 'manutenção do PC vai no peso leve'; }
     if (p === 'forte') { p = 'normal'; ajuste = soCaminho ? 'peso normal (sem o modelo mais caro)' : 'manutenção do PC nunca vai no modelo mais caro'; }
@@ -96,8 +99,8 @@ export function classificar({ texto, pasta, tela, peso, pesoDado }) {
   if (tipo === 'leitura' && p !== 'leve') limite = LIMITES_MIN.tela;
   if (p === 'forte' && tipo !== 'manutencao') limite = Math.max(limite, LIMITES_MIN.video);
   if (tipo === 'leitura' || tipo === 'tela') limite = Math.max(limite, CONSERTOS.NAVEGADOR_MIN || 0);
-  if (tipo === 'arquivos') limite = Math.max(limite, CONSERTOS.ARQUIVOS_MIN || 0);
-  return { tipo, limite_min: limite, peso: p, sem_opus: tipo === 'manutencao' || soCaminho, ajuste, ...(soCaminho ? { soCaminho: true } : {}) };
+  if (tipo === 'arquivos') limite = Math.max(limite, CONSERTOS.ARQUIVOS_MIN || 0, limitePesada(trabalhoDe({ texto, tela, pasta, tipo })));
+  return { tipo, limite_min: limite, peso: p, sem_opus: tipo === 'manutencao' || soCaminho, ajuste, ...(soCaminho ? { soCaminho: true } : {}), ...(soPalavra ? { soPalavra: true } : {}) };
 }
 const PESOS_OK = ['leve', 'normal', 'forte'];
 
@@ -1401,6 +1404,8 @@ function esc(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 
 // 33BK: o painel mostra o mesmo limite da tarefa que estado_pc/ver_tarefa_pc (o que o PC recebeu).
 const limP = t => LIMITE_REAL.CONTINUACAO && t.limite_min ? { limite_min: t.limite_min } : {};
+// 24/12: a mesma frase de previsão do ver_tarefa_pc.
+const prevP = (P, t, agora) => { const f = P.frasePrevisao ? P.frasePrevisao(t, agora) : null; return f ? { previsao: f } : {}; };
 export async function dadosPainel(P, agora = Date.now()) {
   const pcs = await P.pcs();
   const lista = await P.tarefas();
@@ -1428,9 +1433,9 @@ export async function dadosPainel(P, agora = Date.now()) {
       nome: pc.apelido || pc.nome, online, visto, versao: info.versao || '',
       // Revisor BL: com tarefa ativa (rodando, fila, pergunta) o cartão continua, para não esconder a tarefa dele.
       alheio, longe: alheio && !online && agora - visto >= PC_DONO.FORA_LONGO_MS && !minhas.some(t => ['rodando', 'fila', 'pergunta'].includes(t.estado)),   // 33BI: uma linha só no painel
-      abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
-      tela: rodando.filter(t => P.usaTela(t) && !(nAbas > 0 && t.aba)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado, ...limP(t) })),
-      arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado, ...limP(t) })),
+      abas_n: nAbas, abas: rodando.filter(t => P.usaTela(t) && t.aba).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado, ...prevP(P, t, agora) })),
+      tela: rodando.filter(t => P.usaTela(t) && !(nAbas > 0 && t.aba)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado, ...limP(t), ...prevP(P, t, agora) })),
+      arquivos: rodando.filter(t => !P.usaTela(t)).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado, ...limP(t), ...prevP(P, t, agora) })),
       fila_tela: minhas.filter(t => t.estado === 'fila' && t.aguardando).map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.criado })),
       perguntas: minhas.filter(t => t.estado === 'pergunta').map(t => ({ id: t.id, pedido: curto(t.texto, 70), desde: t.atualizado || t.criado })),
       gasto_hoje: g ? g.custo : 0, tarefas_hoje: g ? g.n : 0,
@@ -1465,7 +1470,7 @@ export function painelHtml(d) {
   const quando = ms => esc(idade(d.agora - ms));
   const novo = PAINEL.ligado;
   const itens = (arr, vazio, sufixo = '') => arr.length
-    ? '<ul>' + arr.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pedido) + ' <span class="q">há ' + quando(x.desde) + (x.limite_min ? ' · limite ' + Number(x.limite_min) + ' min' : '') + sufixo + '</span></li>').join('') + '</ul>'
+    ? '<ul>' + arr.map(x => '<li><span class="id">' + esc(x.id) + '</span> ' + esc(x.pedido) + ' <span class="q">há ' + quando(x.desde) + (x.limite_min ? ' · limite ' + Number(x.limite_min) + ' min' : '') + (x.previsao ? ' · ' + esc(x.previsao) : '') + sufixo + '</span></li>').join('') + '</ul>'
     : '<p class="vazio">' + vazio + '</p>';
   const pcs = d.pcs || [];
   // 33BG: espaço livre do disco (em laranja quando está baixo).

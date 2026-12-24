@@ -11,6 +11,8 @@ import { REVISOR as R22 } from '../src/revisor.js';
 const PADRAO22 = { ...C22 };
 const consertos22 = liga => { Object.assign(C22, liga ? PADRAO22 : { CAMINHO: false, NAVEGADOR_MIN: 0, ARQUIVOS_MIN: 0, FILA: false, FALSA: false }); R22.UMA_VEZ = liga; };
 if (!process.env.COM_CONSERTOS) consertos22(false);
+import { TIPO as T24 } from '../src/tipo.js';
+if (!process.env.COM_TIPO) Object.assign(T24, { OBJETIVO: false, PESADA: false, FAIXA: false });   // 24/12: tem o arquivo dele (tipo.teste.mjs)
 let off = 0; const realNow = Date.now;
 // 18/12 (25S): o relógio dos testes começa sempre às 10 h de Brasília de hoje (lembrete de pergunta depende da hora).
 const BASE = (() => { const d = new Date(realNow()); d.setUTCHours(13, 0, 0, 0); return d.getTime() - realNow(); })();
@@ -5291,10 +5293,11 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const { readFileSync } = await import('node:fs');
   const ler = r => readFileSync(new URL(r, import.meta.url), 'utf8');
   const I22 = await import('../src/ideias.js');   // 22/12: ideias
+  const T24b = await import('../src/tipo.js'); if (!process.env.COM_TIPO) Object.assign(T24b.TIPO, { OBJETIVO: true, PESADA: true, FAIXA: true });   // 24/12
   const T23 = await import('../src/trava.js');   // 23/12: trava do valor atual
   const C24 = await import('../src/comando.js');   // 24/12: comandos diretos
   const R23 = await import('../src/revisor.js'); consertos22(true);   // 22/12: 3 consertos (a conferência é do padrão do código)
-  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : Object.prototype.hasOwnProperty.call(T23, o) ? T23[o] : Object.prototype.hasOwnProperty.call(C24, o) ? C24[o] : undefined);
+  const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : Object.prototype.hasOwnProperty.call(T23, o) ? T23[o] : Object.prototype.hasOwnProperty.call(C24, o) ? C24[o] : T24b[o]);
   const PADRAO_NAO = ['CEDO.AGIR'];   // nasce desligado (só mede)
   const existe = n => { const [o, c] = n.split('.'); const x = objDe(o); return !!x && typeof x === 'object' && Object.prototype.hasOwnProperty.call(x, c); };
   const sim = M.INTERR_SIM, num = Object.keys(M.INTERR_NUM);
