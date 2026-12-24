@@ -356,7 +356,7 @@ export const SUGESTOES = {
 // campo livre "aviso" do /pc/pedidos, para a tarefa dona da tela) que fala em esperar alguém largar o mouse/teclado →
 // "espera_uso" no o que melhorar, por PC (uma vez por tarefa). Nenhum botão, nada muda na tarefa.
 // Desligar: ESPERA_USO.ligado = false.
-export const ESPERA_USO = { ligado: true };
+export const ESPERA_USO = { ligado: true, VOLTA: true };
 const USO_HUMANO = new RegExp([
   /\balguem (esta |estava |ainda )?(usando|mexendo|operando|no (pc|computador|mouse|teclado))/,
   /\b(uso|atividade|presenca) (humana?|do usuario|de usuario|de alguem)/,
@@ -865,11 +865,24 @@ export function perguntaFalsa(resposta) {
   const segue = /\b(ainda (esta|estao) (rodando|carregando|enviando|processando|subindo)|continua rodando|vou (esperar|aguardar)|(quando|assim que) (\w+ ){0,4}(terminar|acabar)|nao (terminou|acabou|esta (pronta|concluida))|falta (terminar|fazer|subir|publicar))\b/;
   return (nada.test(t) || acabou.test(t)) && !segue.test(t) ? m[1].trim() : null;
 }
-export function pareceEsperando(texto) { return ESPERA_FORA.test(lerEspera(texto)); }
+// 24/12 ("larguei tem 30 minutos"): "aguardando o Leonardo largar o mouse" e "Parei: alguém está usando o PC. Falta..." saíam
+// como tarefa pronta e nada mais voltava nelas. O conector novo continua sozinho em segundos; isto é a rede para o PC com
+// conector antigo: conta como espera de fora (volta de 10 min). Pergunta para ele nunca entra. Desligar: ESPERA_USO.VOLTA = false.
+const ELE_LARGAR = /\b(aguardando|esperando|aguardo|espero|vou (esperar|aguardar))\b[^.;!?\n]{0,40}\b(largar|soltar|parar de (mexer|usar)|sair do (pc|mouse|computador))\b/;
+const USANDO_PC = /\b(alguem|ele|o leonardo|voce) (esta|estava|ainda esta) (usando|mexendo)( n?o| em)? (o )?(pc|mouse|teclado|computador)\b/;
+const INACABADA = /\b(parei|parado|falta|faltam|faltou|pendente|nao (consegui|deu|pude|terminei|cliquei|fiz))\b/;
+export function parouPeloMouse(texto) {
+  if (ESPERA_USO.VOLTA === false) return false;
+  const t = semAcento(texto).trim();
+  if (/^\W*pergunta:/m.test(t)) return false;
+  const fim = t.slice(-600).replace(/\b(nao|sem)\b (\w+ ){0,3}(esperando|aguardando|usando|mexendo)\b/g, ' ');
+  return ELE_LARGAR.test(fim) || (USANDO_PC.test(fim) && INACABADA.test(fim));
+}
+export function pareceEsperando(texto) { return ESPERA_FORA.test(lerEspera(texto)) || parouPeloMouse(texto); }
 // A frase da resposta que diz o que estava esperando (vai na continuação: "confira se isto terminou").
 export function oqueEsperava(texto) {
   const partes = String(texto || '').split(/(?<=[.!?\n])\s+/);
-  const achou = partes.find(x => ESPERA_FORA.test(lerEspera(x)));
+  const achou = partes.find(x => ESPERA_FORA.test(lerEspera(x))) || (parouPeloMouse(texto) ? partes.slice(-2).join(' ') : null);
   return achou ? curto(achou, 200) : 'o que você estava esperando';
 }
 export function textoVoltar(oque) {
