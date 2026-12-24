@@ -5,6 +5,8 @@ import * as E from '../src/esteira.js';
 import { REVISOR } from '../src/revisor.js';
 import { IDEIAS } from '../src/ideias.js';
 IDEIAS.ligado = false;
+import { TIPO as T24 } from '../src/tipo.js';
+if (!process.env.COM_TIPO) Object.assign(T24, { OBJETIVO: false, PESADA: false, FAIXA: false });   // 24/12: tem o arquivo dele (tipo.teste.mjs)
 const { ParteDoPC } = M, C = E.CONSERTOS;
 const rst = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => rst(f, Math.max(1, ms / 1000));
 const enc = new TextEncoder();

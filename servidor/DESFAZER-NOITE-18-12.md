@@ -126,3 +126,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 23/12: pedido que muda lance, verba ou campanha diz quanto está hoje, a hora da leitura e o objetivo (até 26/12 15h só avisa) | `TRAVA.ligado` | Sim |
 | — | 23/12: a mesma trava, só avisando para sempre (nunca segura o pedido) | `TRAVA.BARRA` | Sim |
 | — | 23/12: quantos minutos a leitura do valor vale | `TRAVA.LEITURA_MIN` | Sim |
+| — | 24/12: "manutenção do PC" (5 min) só quando o objetivo é o próprio PC, não por palavra solta como "disco" no fim do pedido | `TIPO.OBJETIVO` | Sim |
+| — | 24/12: tarefa de arquivo pesada (transcrever, cortar vídeo, baixar, subir, pasta grande) começa com mais tempo | `TIPO.PESADA` | Sim |
+| — | 24/12: quantos minutos: mídia 30, nuvem e pasta grande 25 | `TIPO.MIDIA_MIN`, `TIPO.GRANDE_MIN` | Sim |
+| — | 24/12: previsão em faixa pelas tarefas parecidas, ou "não sei prever" | `TIPO.FAIXA` | Sim |
