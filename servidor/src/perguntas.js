@@ -51,9 +51,14 @@ export function podeFecharSozinha(t) {
 const RELER = /\b(tent\w+|le(io|r|ia)|abr(o|ir)|olh(o|ar)) (\w+ ){0,3}(de novo|outra vez|novamente|depois|mais tarde)\b|\bo que (eu )?faco\b|\bqual (voce |delas |deles )?prefere\b/;
 const DECIDE = /\b(paus|desativ|ativ(o|a|ar|e)\b|deslig|lig(o|a|ar|ue)\b|deix(o|a|ar)\b|aument|baix(o|a|ar)\b|coloc|recarreg|recarga\b.*\?|assin|compr|reenvi|solt(o|a|ar)\b|no ar\b|aceit|negativ|permito|vincul|avis(o|a|ar)\b|mand(o|a|ar)\b|envi(o|a|ar)\b|entro\b|administrador|continuo\b|sigo\b)/;
 const NOTICIA = /\b(sem saldo|recusad|reprovad|suspens|bloquead|dobrou|disparou|cartao|cobranca)\b/;
+// Lista do que PODE (24/12, 2a conferencia): qualquer palavra fora daqui = pode ser decisao, espera por ele.
+const NEUTRAS = new Set(('nao eu ainda consegui deu pude achei ler abrir ver olhar encontrar carregar o a os as um uma de do da dos das no na nos nas em e que se por porque pois para mais so ja tudo nada ' +
+  'pagina site tela painel relatorio relatorios lista tabela numero numeros gasto gastos clique cliques impressoes cidade cidades dado dados resultado resultados google ads meta internet rede navegador chrome aba ' +
+  'carregou carregava carregando abriu respondeu respondia caiu travou ficou fica estava esta demorou demorando lenta lento branco fora ar erro tempo limite passou vezes duas tres depois ' +
+  'pediu pede login logado deslogado deslogada tento tente tentar leio leia olho abro quer posso novo outra vez novamente tarde agora hoje ontem amanha').split(' '));
 function soPedeReler(q) {
   const f = q.match(/[^.?!\n]*\?/g) || [];
-  return !NOTICIA.test(q) && f.every(x => RELER.test(x) && !DECIDE.test(x)) && (f.length > 0 || !/\b(libera|autoriza|aprova|decid|escolh)\w*/.test(q));
+  return q.length <= 400 && (q.replace(/\bo que (eu )?faco\b/g, ' ').match(/[a-z]+/g) || []).every(w => NEUTRAS.has(w)) && !NOTICIA.test(q) && f.every(x => RELER.test(x) && !DECIDE.test(x)) && (f.length > 0 || !/\b(libera|autoriza|aprova|decid|escolh)\w*/.test(q));
 }
 // { fecha, prova } ou null. logins = pcLogins do servidor.
 export function motivoAcabou(t, lista, logins = {}, agora = Date.now()) {
