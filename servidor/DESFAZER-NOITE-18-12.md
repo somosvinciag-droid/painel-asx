@@ -135,6 +135,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: quantos minutos: mídia 30, nuvem e pasta grande 25 | `TIPO.MIDIA_MIN`, `TIPO.GRANDE_MIN` | Sim |
 | — | 24/12: previsão em faixa pelas tarefas parecidas, ou "não sei prever" | `TIPO.FAIXA` | Sim |
 | — | 24/12: comando demorado roda no PC sem a IA acordada; a mesma conversa volta quando ele acaba | `SOLTO.ligado` | Sim |
+| — | 24/12: a tarefa que terminou esperando ele largar o mouse volta sozinha em 10 min (PC com conector antigo) | `ESPERA_USO.VOLTA` | Sim |
 | — | 24/12: volta extra só quando pode mudar a resposta (desliga tudo daqui para baixo, menos perguntas) | `VOLTAS.ligado` | Sim |
 | — | 24/12: não insiste em leitura que veio quase inteira quando o pedido já diz "senão escreva não li" | `VOLTAS.LACUNA` | Sim |
 | — | 24/12: não insiste quando já contou 3 caminhos ou parou num QR code | `VOLTAS.TENTOU` | Sim |
