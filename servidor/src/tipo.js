@@ -9,6 +9,9 @@
 //  PESADA: MIDIA_MIN e GRANDE_MIN são o mínimo de tempo da tarefa de arquivo pesada (nunca encurta o de hoje).
 //  FAIXA: previsão em faixa (false = "tarefas assim levam ~N min", como era).
 export const TIPO = { OBJETIVO: true, PESADA: true, MIDIA_MIN: 30, GRANDE_MIN: 25, FAIXA: true };
+// 24/12 (trabalho solto): comando demorado roda no PC sem a IA acordada esperando; a mesma conversa volta quando ele acaba
+// (agente 1.16.0+, conector/solto.py). false = nenhuma tarefa nova sai com isso; a que já está sozinha termina normal.
+export const SOLTO = { ligado: true };
 export const BASE = { CHAVE: 'pcBase', MAX: 300, DIAS: 14, PERTO: 12, MINIMO: 5, CAUDA: 3, TETO: [0.35, 1.6], SEMENTE: 400 };
 
 const limpo = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -54,7 +57,7 @@ const DO_PC = /\b(memoria( ram)?\b(?! do (projeto|canal|claude))|ram\b|disco( c)
 const NEGOCIO = /\b(campanhas?|anuncios?|verbas?|lances?|orcamento|google ads|meta ads|public(ar|a|ue)|post(ar|a|e))\b/;
 export function ehDoPc(texto) { const o = objetivoDe(texto); return DO_PC.test(o) && !NEGOCIO.test(o); }
 
-const MIDIA = /\b(transcrev\w*|(fa[cz]\w+|rod\w+) (a |as )?transcri\w+|whisper|ffmpeg|render(iz\w*)?|upscale|(tir|extra|peg|separ|mand)\w* .{0,60}\bquadros|folhas? (com|de) .{0,20}quadros?|(extra|separ|limp|tir)\w* .{0,30}\b(audio|som|voz)\b|(cort|recort|convert|comprim|mont|export)\w* .{0,50}\b(videos?|trechos?|previas?|takes?|reels?)|takes? repetid\w*)/;
+const MIDIA = /\b((folhas?|paineis|mosaicos?) (de|com|das?|dos?) .{0,25}(miniaturas?|contatos?|fotos|quadros?)|(tir|extra|faca|faz|mont)\w* .{0,40}\bminiaturas|transcrev\w*|(fa[cz]\w+|rod\w+) (a |as )?transcri\w+|whisper|ffmpeg|render(iz\w*)?|upscale|(tir|extra|peg|separ|mand)\w* .{0,60}\bquadros|folhas? (com|de) .{0,20}quadros?|(extra|separ|limp|tir)\w* .{0,30}\b(audio|som|voz)\b|(cort|recort|convert|comprim|mont|export)\w* .{0,50}\b(videos?|trechos?|previas?|takes?|reels?)|takes? repetid\w*)/;
 const NUVEM = /\b((sub(ir|a|a-o|indo)|envi(ar|e)|mand(ar|e)|copi(ar|e|em)|pass(ar|e)|post(ar|e))\b.{0,120}\b(drive|nuvem)|(baix(ar|e|em)|download)\b.{0,80}\b(arquivos?|videos?|fotos?|gravac\w+|pastas?|drive|anexos?|mp4|lrf|musicas?)\b|conector do google drive)/;
 const GRANDE = /\b(list(ar|e|agem)|junt(ar|e)|procur(ar|e)|ach(ar|e)|varr(er|a)|copi(ar|e)|compact(ar|e)|organiz(ar|e)|separ(ar|e)|invent)\w*\b.{0,160}\b(pastas?|subpastas?|videos?|gravac\w+|fotos?|projetos?|transcric\w+|zip|tar)\b/;
 const TESTE = /\b(rod(ar|e)|medi(r|cao)|cronometr\w+|prov(ar|e)|test(ar|e))\b.{0,80}\b(testes?|scripts?|bateria|editor|programa|uma vez)\b/;
@@ -67,7 +70,8 @@ export function continuaDe(texto) { const m = limpo(texto).slice(0, 400).match(/
 const semVolta = t => t.split(/\n\s*(?:volte com|respond\w+|resposta|se der erro)\b[^:\n]{0,40}:/)[0];
 // "Até 7 min", "pare em 7 min", "se levar mais de 7 min": o teto que o próprio pedido dá (0 = não dá). "Espere até 3 min" não é.
 export function tetoDoPedido(texto) {
-  for (const f of limpo(texto).split(/[.!?;\n]/)) {
+  // 24/12: o tempo de UM item da lista ("1) procurar, até 3 min") não é o da tarefa inteira
+  for (const f of limpo(texto).split('\n').filter(l => !ITEM.test(l)).join('\n').split(/[.!?;\n]/)) {
     if (/\b(espere|esperar|aguard\w+|a cada|continua\w*)\b/.test(f)) continue;
     const m = f.match(/\b(?:ate|pare (?:em|aos)|no maximo|maximo de|levar mais de|passar de)\s+(?:uns |cerca de )?(\d{1,2})\s*min(?:utos?)?\b/);
     if (m && +m[1]) return +m[1];
@@ -131,6 +135,12 @@ export function prever(alvo, base) {
 export function caudaDe(cauda, ha) {
   const a = (cauda || []).filter(m => m > ha);
   return a.length >= BASE.CAUDA ? { n: a.length, metade: Math.ceil(a[Math.ceil(a.length / 2) - 1]), maior: Math.ceil(a[a.length - 1]) } : null;
+}
+// Enquanto trabalha sozinha: há quanto tempo e a conta que a IA deu para o comando (s = { desde, n, previsto }).
+export function textoSolto(s, agora = Date.now()) {
+  const ha = Math.max(0, Math.floor((agora - s.desde) / 60e3));
+  return 'trabalhando sozinha no PC há ' + ha + ' min, sem IA e sem gastar: ' + (s.n > 1 ? s.n + ' comandos longos rodando' : 'um comando longo rodando') +
+    (s.previsto ? (ha > s.previsto ? ' (a conta era de uns ' + s.previsto + ' min; passou)' : ' (a conta é de uns ' + s.previsto + ' min)') : '') + '. Volta sozinha à conversa quando acabar';
 }
 // A frase única da previsão (ver_tarefa_pc, estado_pc e painel).
 export function textoPrevisao(p, ha = 0) {
