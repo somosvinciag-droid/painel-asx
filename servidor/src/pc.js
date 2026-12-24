@@ -21,6 +21,9 @@ const PC_ESPERA_MS = 20 * 1000;
 const PC_ESPERA_FERRAMENTA_MS = 22 * 1000;
 const PC_CODIGO_MS = 15 * 60 * 1000;
 const PC_MAX_TAREFAS = 60;
+const LISTA_MAX = 1.6e6;   // 24/12: bytes da lista de tarefas (o teto de uma chave é 2 MB)
+// Texto com emoji, travessão ou aspas curvas ocupa 2 bytes por letra na gravação.
+const pesoGuardado = t => { const s = JSON.stringify(t) || ''; return s.length * (/[^\x00-\xff]/.test(s) ? 2 : 1); };
 const PC_MAX_LINHAS = 40;
 const PC_MAX_PCS = 6;
 // Trava de tela: num mesmo PC só UMA tarefa que usa tela/mouse/teclado/navegador roda por vez; as outras esperam.
@@ -484,6 +487,15 @@ export class ParteDoPC {
       lista = lista.filter(fica);
       if (ARQUIVO.ligado && saem.length) try { await this.arquivar(saem); } catch (e) { /* guardar é um extra: nunca segura a lista */ }
     }
+    // 24/12: a lista mora numa chave só, que aceita até 2 MB. Com a resposta inteira dos comandos (até 20 mil letras cada)
+    // ela podia passar disso e aí nada mais gravava. Perto do teto, as acabadas mais velhas vão antes para o arquivo.
+    const pesos = lista.map(pesoGuardado);
+    let peso = pesos.reduce((x, y) => x + y, 0);
+    if (peso > LISTA_MAX) {
+      const saem = [];
+      lista = lista.filter((t, i) => { if (peso <= LISTA_MAX || ABERTAS.includes(t.estado) || t.voltar) return true; peso -= pesos[i]; saem.push(t); return false; });
+      if (ARQUIVO.ligado && saem.length) try { await this.arquivar(saem); } catch (e) { /* idem */ }
+    }
     await this.s.put('pcTarefas', lista);
   }
 
@@ -712,7 +724,7 @@ export class ParteDoPC {
   // estar ligado, com vaga e (tarefa de tela) com a tela livre; o mapa de logins não pode prender a tarefa ao PC atual,
   // o login não pode estar deslogado lá e a ficha do cliente não pode citar um PC.
   async podeMudarPc(t, lista, agora = Date.now()) {
-    if (t.interna) return null;
+    if (t.interna || ehComando(t)) return null;   // comando: o arquivo é daquele PC, e o outro pode nem conhecer COMANDO
     if (OUTRO_PC.ligado === false || !TOQUE || !t || t.estado !== 'fila' || t.comecou || t.sessao || t.continuar || t.movidaDe ||
       t.pasta === 'editor' || t.pausada || t.cancelou || t.ceder) return null;
     const de = t.pc || 'pc1';
@@ -1357,8 +1369,7 @@ export class ParteDoPC {
       const motivo = curto(String((linhaSemAba && linhaSemAba[1]) || (typeof c.sem_aba === 'string' ? c.sem_aba : '') || 'o navegador em abas não funcionou').trim(), 200);
       const parcial = String(c.resposta ?? '').replace(/^[\s>*_#-]*SEM_ABA\s*:.*$/gim, '').trim();
       if (typeof c.sessao === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(c.sessao)) t.sessao = c.sessao;
-      const g0 = this.limparGasto(c.gasto);
-      if (g0) await this.somarGasto(pc.id, t, g0);
+      await this.gastoDaRodada(pc.id, t, c.gasto);
       delete t.aba; delete t.item; delete t.ceder; delete t.cederVez; delete t.pausada; delete t.empurrar;
       t.semAba = motivo;
       contarAuto(t);
@@ -1385,8 +1396,7 @@ export class ParteDoPC {
       delete t.empurrouContinuou;
       t.progresso = (t.progresso || []).concat('Chegou atrasado o fim do caminho travado; a continuação segue.').slice(-PC_MAX_LINHAS);
       // Revisor R6: o gasto da rodada velha entra no gasto do dia (a entrega final traz só o da continuação).
-      const gv = this.limparGasto(c.gasto);
-      if (gv) await this.somarGasto(pc.id, t, gv);
+      await this.gastoDaRodada(pc.id, t, c.gasto);
       await this.gravarTarefas(lista);
       return json({ ok: true, ignorado: true });
     }
@@ -1395,6 +1405,7 @@ export class ParteDoPC {
     if (estado !== 'cancelada') { delete t.ceder; delete t.cederVez; delete t.pausada; }
     if (t.estado !== 'cancelada') t.estado = estado;
     t.resposta = String(c.resposta ?? '').slice(0, 20000);
+    if (ehComando(t) && t.estado === 'pergunta') { estado = 'erro'; t.estado = 'erro'; }   // comando não tem conversa: pergunta dele não teria como ser respondida
     if (ehComando(t)) {   // 24/12: sem andamento, o trabalho conta da entrega; as figuras vão para a chave delas
       if (!t.comecou) t.comecou = Math.max(t.entregue || 0, t.criado || 0);
       try { await this.guardarFiguras(t, c.figuras); } catch (e) { /* o texto do resultado vale sem a figura */ }
@@ -1477,9 +1488,8 @@ export class ParteDoPC {
     }
     // Revisor 24P (bug 4): a retentativa sem sessão vai como nova e precisa da ficha (t.extra) de novo.
     if (!retentar && ['feita', 'erro', 'cancelada'].includes(t.estado)) delete t.extra;
-    const g = this.limparGasto(c.gasto);
-    const custo = g ? custoDaRodada(t, g) : 0;
-    if (g) { t.gasto = g; t.custoAcum = g.custo_usd; await this.somarGasto(pc.id, t, { ...g, custo_usd: custo }); }
+    const { g, custo } = await this.gastoDaRodada(pc.id, t, c.gasto);
+    if (g) t.gasto = g;
     anotarVolta(t, g, custo);
     if (cedeu && t.estado === 'fila') { guardarAntes(t, antesV); await this.gravarTarefas(lista); await this.liberarTela(pc.id); return json({ ok: true, cedeu: true }); }
     // 22/12 (111): erro no meio (que não é login, senha, saldo…) ou girou em falso → volta ao último passo bom e segue por
@@ -1549,7 +1559,7 @@ export class ParteDoPC {
       return json({ ok: true, pedindo_print: true });
     }
     // 22/12 (35): bronca que virou prova (só dinheiro, publicação e tarefa grande) → reprovou: corrige UMA vez.
-    if (estado === 'feita' && t.estado === 'feita' && !t.rev && !voltouPrint && !t.cancelou) {
+    if (estado === 'feita' && t.estado === 'feita' && !t.rev && !voltouPrint && !t.cancelou && !ehComando(t)) {
       const falhou = await this.conferirProvas(t);
       if (falhou.length && !t.provou && t.sessao && pode('prova')) {
         t.provou = Date.now(); contarAuto(t); guardarAntes(t, antesV); abrirVolta(t, 'prova');
@@ -1877,6 +1887,15 @@ export class ParteDoPC {
     };
   }
 
+  // 24/12: o gasto de uma rodada entra no dia só com o que é novo (o PC manda o acumulado da conversa: ver voltas.js).
+  async gastoDaRodada(pcId, t, gasto) {
+    const g = this.limparGasto(gasto);
+    if (!g) return { g: null, custo: 0 };
+    const custo = custoDaRodada(t, g, gasto.estimado === true);
+    await this.somarGasto(pcId, t, { ...g, custo_usd: custo });
+    return { g, custo };
+  }
+
   // Soma por dia (fuso do Brasil), por PC, por "de onde" e por tipo. Guarda 31 dias.
   async somarGasto(pcId, t, g) {
     const dia = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -1923,7 +1942,7 @@ export class ParteDoPC {
   }
   async anotarBase(t, trabalhoMs, agora = Date.now()) {
     try {
-      if (t.interna || !t.comecou) return;
+      if (t.interna || ehComando(t) || !t.comecou) return;   // comando não abre a IA: segundos dele não são base de ninguém
       const b = (await this.basePrevisao()).filter(x => x.id !== t.id);
       b.push(anotacao(t, t.trab || this.trabalhoDaTarefa(t), trabalhoMs / 60e3, agora));
       await this.s.put(BASE.CHAVE, b.slice(-BASE.MAX));
@@ -1937,7 +1956,7 @@ export class ParteDoPC {
     const velhas = await Promise.all(ids.map(id => this.s.get(ARQUIVO.CHAVE + ':' + id)));
     const porId = {}, b = [];
     for (const t of velhas.concat(await this.tarefas())) {
-      if (!t || t.estado !== 'feita' || t.interna || !t.comecou || !t.tempo || !(t.tempo.trabalho_min > 0)) continue;
+      if (!t || t.estado !== 'feita' || t.interna || ehComando(t) || !t.comecou || !t.tempo || !(t.tempo.trabalho_min > 0)) continue;
       // o tipo guardado pode ser o de antes ("manutenção" por palavra solta): olha o objetivo de novo
       porId[t.id] = this.trabalhoDaTarefa({ ...t, tipo: classificar({ texto: t.texto, pasta: t.pasta, tela: this.usaTela(t) }).tipo }, porId);
       b.push(anotacao(t, porId[t.id], t.tempo.trabalho_min, t.atualizado || t.criado));

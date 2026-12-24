@@ -22,7 +22,7 @@ const PARTE = /^\s*(onde|itens|entradas?|saidas?|pasta de saida|clientes|pegue|c
 const ITEM = /^\s*(\d{1,2}|[a-z])\s*[).]\s+/;
 const CUIDADO = /^\W*(so (leitura|ler|olhar|arquivos?|consulta|powershell)|somente leitura|sem |nao |nunca |nada |originais |use |curta|tarefa (curta|leve)|ate \d|pare (em|as|aos)|em primeiro plano|looping de|rodada|etapa|pc d[oa] |mesmo esquema|cada cliente|chrome |quase tudo e so|o leonardo (viu|aprovou|pediu|confirmou|autorizou|respondeu))/;
 
-const NO_FIM = /(^|,|\be )\s*(no fim|no final|ao (final|terminar|acabar)|depois,? (me )?(diga|responda|conte))\b.*/;   // o que contar no fim não é o objetivo
+const NO_FIM = /(^|,|\be )\s*((me )?(diga|responda|conte|informe) (no fim|no final|ao (final|terminar|acabar))|no fim|no final|ao (final|terminar|acabar)|depois,? (me )?(diga|responda|conte))\b.*/;   // o que contar no fim não é o objetivo
 const DIGA = /^(e )?(me )?(diga|responda|conte|avise|informe)\b/;
 // As frases que dizem o que se quer (até 2), já sem acento, cuidados, parênteses e caminhos. Pedido que só tem cuidados
 // antes da lista numerada: valem os primeiros itens.
@@ -62,7 +62,7 @@ const CONECTOR = /\b(bling|loja integrada|meta-toledo|meta\.py|conector (do|da|d
 export const PESADAS = ['midia', 'nuvem', 'grande'];
 const NO_DRIVE = /\bg:[\\/](meu drive|shared drives|drives)/;   // pasta do Drive montada no PC: ler e listar é lento
 // "Continuação da tarefa 1a2b3c4d": o serviço é o da tarefa citada (null = não é continuação).
-export function continuaDe(texto) { const m = limpo(texto).slice(0, 400).match(/\b(?:continua(?:cao|r|ndo)?|complement\w+|complet\w+)\b[^.\n]{0,40}\b([0-9a-f]{8})\b/); return m ? m[1] : null; }
+export function continuaDe(texto) { const m = limpo(texto).slice(0, 400).match(/\b(?:continu(?:acao|ar|ando|a|e)|complement\w+|complet\w+)\b[^.\n]{0,40}\b([0-9a-f]{8})\b/); return m ? m[1] : null; }
 // O que se quer de volta e o plano B não dizem que serviço é ("volte com: quantos ffmpeg estão rodando").
 const semVolta = t => t.split(/\n\s*(?:volte com|respond\w+|resposta|se der erro)\b[^:\n]{0,40}:/)[0];
 // "Até 7 min", "pare em 7 min", "se levar mais de 7 min": o teto que o próprio pedido dá (0 = não dá). "Espere até 3 min" não é.

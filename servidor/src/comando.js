@@ -80,7 +80,9 @@ export const ParteComando = {
     if (!COMANDO.FIGURAS || !ehComando(t) || !Array.isArray(figuras)) return;
     const boas = figuras.filter(f => f && figuraOk(f.dados)).slice(0, FIGURA.MAX);
     if (!boas.length) return;
-    let idx = ((await this.s.get(FIGURA.INDICE)) || []).filter(x => x.id !== t.id);
+    const antes = (await this.s.get(FIGURA.INDICE)) || [], idx = antes.filter(x => x.id !== t.id);
+    const velhas = antes.filter(x => x.id === t.id && x.n >= boas.length);   // o mesmo fim chegou de novo com menos figuras: as de antes não ficam perdidas
+    if (velhas.length) await this.s.delete(velhas.map(x => 'pcFig:' + x.id + ':' + x.n));
     t.figuras = [];
     for (let n = 0; n < boas.length; n++) {
       const nome = String(boas[n].nome || 'figura.jpg').replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 80) || 'figura.jpg';

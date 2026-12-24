@@ -102,9 +102,15 @@ export function corrigidaServe(antes, nova) {
 
 // ---- medida
 // Custo desta rodada: o PC manda o acumulado da conversa (resultado de `claude -p --resume`).
-export function custoDaRodada(t, g) {
-  if (!on('CUSTO_SESSAO') || !t.custoAcum || !(g.custo_usd >= t.custoAcum)) return g.custo_usd;
-  return Math.round((g.custo_usd - t.custoAcum) * 10000) / 10000;
+// Só desconta na MESMA conversa: outra sessão (tentou de novo do zero) começa do zero. "estimado" (o PC parou à força e
+// calculou só aquela rodada) entra inteiro e não vira a base da próxima. Tarefa que já estava aberta quando isto subiu
+// não tem custoAcum: vale o último gasto guardado nela.
+export function custoDaRodada(t, g, estimado = false) {
+  const migrada = t.custoAcum === undefined, acum = migrada ? (t.gasto && t.gasto.custo_usd) || 0 : t.custoAcum;
+  const continua = !estimado && acum > 0 && (migrada || t.custoSessao === (t.sessao || '')) && g.custo_usd >= acum;
+  if (estimado) { if (migrada) { t.custoAcum = acum; t.custoSessao = t.sessao || ''; } }
+  else { t.custoAcum = g.custo_usd; t.custoSessao = t.sessao || ''; }
+  return on('CUSTO_SESSAO') && continua ? Math.round((g.custo_usd - acum) * 10000) / 10000 : g.custo_usd;
 }
 export function anotarVolta(t, g, custo, agora = Date.now()) {
   if (!on('CONTAR')) return;

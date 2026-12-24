@@ -142,11 +142,11 @@ async function novo(versao = 'agente 1.15.0 · editor 2.30.0') {
 }
 { // previsão das tarefas normais e descrição
   const P = await novo();
-  for (let i = 0; i < 4; i++) { const p = P.T({ texto: 'COMANDO: pc estado' }); await P.responde('ok'); await p; }
+  for (let i = 0; i < 6; i++) { const p = P.T({ texto: 'COMANDO: preparo listar --pasta gravacoes' }); let l = []; for (let k = 0; k < 20 && !l.length; k++) l = await P.poll(); off += 4 * 60e3; await P.fim(l[0].id, 'ok'); await p; }
   const n = await P.T({ texto: 'escreva algo' });
-  conf('comando de segundos não estraga a previsão das tarefas com IA', !n.previsao, n);
+  conf('comando de segundos não estraga a previsão das tarefas com IA (nem entra na base das parecidas)', n.id && /^não sei prever/.test(n.previsao) && !(P.m.get('pcBase') || []).length, n);
   const g = await P.ferramenta('gasto_pc', {}, U);
-  conf('gasto_pc mostra os comandos à parte no cronômetro', g.tempos.por_tipo.some(x => x.tipo === 'comando' && x.tarefas === 4), g.tempos);
+  conf('gasto_pc mostra os comandos à parte no cronômetro', g.tempos.por_tipo.some(x => x.tipo === 'comando' && x.tarefas === 6), g.tempos);
   const d = PC_FERRAMENTAS.find(f => f.name === 'tarefa_no_pc').description;
   conf('a descrição da ferramenta ensina o COMANDO', /COMANDO: programa/.test(d) && d.length < 900, d.length);
 }
