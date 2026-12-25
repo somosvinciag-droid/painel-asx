@@ -115,8 +115,11 @@ console.log('D) PC cai de madrugada');
 { const w = mundo(as(3)); w.tarefa('ffff6666', { criado: as(1), atualizado: as(1) }); await w.anda(5); const caiu = relogio;
   await w.anda(300, { vivo: false }); // até 8h05
   const noite = w.tem(/parou de responder/); conf('caiu 3h05: aviso da madrugada sai calado', noite.length === 1 && noite[0].priority === 2, noite);
+  // 25/12: "vai vencer" (vence.js) é outro assunto, a tarefa e a hora em que ela vence, mesmo citando o PC sem sinal; conta à parte.
+  const vai = a => /vai vencer|vão vencer/.test(a.title);
   const dia = w.cel.filter(a => a.em >= as(7) && a.em <= as(8, 5) && a.priority >= 3 && /sem sinal/i.test(a.message));
-  conf('continua caído às 8h: ele fica sabendo de dia, 1 vez, com som', dia.length === 1, w.cel.map(a => [a.title, a.priority])); }
+  conf('continua caído às 8h: ele fica sabendo de dia, 1 vez, com som', dia.filter(a => !vai(a)).length === 1, w.cel.map(a => [a.title, a.priority]));
+  conf('e a tarefa que vence por isso avisa 1 vez só, com a hora e o id', dia.filter(vai).length === 1 && /vence 09h0\d, id ffff6666/.test(dia.filter(vai)[0].message), dia.map(a => a.message)); }
 { const w = mundo(as(3)); w.tarefa('ffff6666', { criado: as(1), atualizado: as(1) }); await w.anda(5); await w.anda(20, { vivo: false }); w.muda('ffff6666', { estado: 'feita' }); await w.anda(280);
   conf('caiu e voltou antes das 7h: sem alarme de dia', !w.cel.some(a => a.em >= as(7) && /sem sinal/i.test(a.message)), w.cel.map(a => a.title)); }
 

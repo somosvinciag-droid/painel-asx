@@ -7,6 +7,7 @@
 // cliente não é mostrada: só a pendência. Desligar: ajustar_pc { interruptor: "REVISOR.NAO_APAGA", valor: false }.
 import { REVISOR } from './revisor.js';
 import { TITULO_ANTES } from './esteira.js';
+import { semOQueTirou } from './mandou_tirar.js';   // o que o revisor mandou tirar nunca volta
 
 const sa = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const corpo = r => String(r || '').split(/\n\s*(?:COMO FIZ|TEMPOS|ARQUIVOS)\s*:/i)[0].trim();
@@ -28,6 +29,15 @@ export function correcaoEncolheu(antes, nova, itens = '') {
 }
 
 function montar(t, r, diz, motivo) {
+  if (r.fase === 'corrigir') {   // revisaoItens = a lista sem o corte de 400 letras
+    const itens = t.revisaoItens || r.itens, entrega = semOQueTirou(r.entrega, itens, diz);
+    r = { ...r, entrega };
+    if (entrega === null && !t.conferente && !MISTURA.test(sa(r.itens))) {
+      t.revisao = 'Revisão: NÃO aprovada; falta corrigir: ' + umaLinha(r.itens, 300);
+      return ('FALTA CORRIGIR ANTES DE USAR: ' + umaLinha(r.itens, 400) + '\n' + motivo + (diz ? ' O que veio: "' + umaLinha(diz, 1500) + '"' : '') +
+        '\n\nNão mostro a entrega de antes porque o revisor pode ter mandado tirar algo dela. Para receber a certa, peça nesta mesma tarefa: "corrija e entregue inteira".\n\n(' + t.revisao + ')').slice(0, 20000);
+    }
+  }
   const mistura = !!t.conferente || MISTURA.test(sa(r.itens)), corrigir = r.fase === 'corrigir';
   t.revisao = corrigir ? 'Revisão: NÃO aprovada; falta corrigir: ' + umaLinha(r.itens, 300) : 'Revisão: não terminou; a entrega não foi conferida';
   return ((corrigir ? 'FALTA CORRIGIR ANTES DE USAR: ' + umaLinha(r.itens, 400) : 'AINDA NÃO FOI CONFERIDA: a revisão não terminou.') + '\n' +

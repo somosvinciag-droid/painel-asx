@@ -276,6 +276,7 @@ import { porqueTela } from './esteira.js';
 INTERR_OBJ.FILA = FILA; INTERR_SIM.push('FILA.DIZ', 'FILA.NAVEGADOR', 'FILA.URGENTE');
 INTERR_SIM.push('VOLTAS.SITUACAO');   // situacao.js
 // Padrão do código (lido ao carregar o módulo, antes de qualquer mudança).
+INTERR_OBJ.VENCE = VENCE; INTERR_SIM.push('VENCE.ligado');   // 25/12
 export const INTERR_PADRAO = Object.fromEntries([...INTERR_SIM, ...Object.keys(INTERR_NUM)].map(n => { const [o, c] = interrAlvo(n); return [n, o[c]]; }));
 const INTERR_APLICADO = new Map();   // nome -> { antes, valor } (o que este módulo mudou por último)
 export function nomeInterruptor(x) { const q = String(x || '').trim().toLowerCase(); return Object.keys(INTERR_PADRAO).find(n => n.toLowerCase() === q) || null; }
@@ -1154,6 +1155,11 @@ export class ParteDoPC {
   // Se a tela do PC ficou livre, começa a próxima tarefa de tela que estava esperando (a mais antiga primeiro).
   async liberarTela(id) {
     const lista = await this.tarefas();
+    for (const t of lista) if ((t.pc || 'pc1') === id && t.aguardando && t.estado === 'fila' && velhaDeRisco(t)) {   // 25/12: "sim" ou "publique" velho não sai horas depois
+      t.estado = 'erro'; if (!fecharComAntes(t)) { t.resposta = await textoVenceu(this, t); soltarPrint(t); salvarNaQueda(t); }
+      for (const k of ['aguardando', 'continuar', 'continuarLimite', 'voltar', 'paradoDesde']) delete t[k];
+      t.atualizado = Date.now(); await this.gravarTarefas(lista); this.avisarMudanca(t.id, t);
+    }
     const sumiuEm = await this.s.get('pcSumiu:' + id);
     const comecar = (prox, linha) => {
       delete prox.aguardando;
@@ -1333,7 +1339,7 @@ export class ParteDoPC {
   }
 
   // Anota a hora da entrega (para reentregar se o PC disser que não recebeu) e fecha as que venceram guardadas.
-  async marcarEntregues(itens, vencidos = []) {
+  async marcarEntregues(itens, vencidos = [], peloRelogio = false) {
     if (!itens.length && !vencidos.length) return;
     const lista = await this.tarefas();
     const agora = Date.now();
@@ -1346,9 +1352,11 @@ export class ParteDoPC {
     for (const x of vencidos) {
       const t = lista.find(y => y.id === x.id);
       if (t && t.estado === 'fila' && x.tipo !== 'cancelar') {
+        if (!peloRelogio && await aindaVale(this, t, x, agora)) continue;   // 25/12: o PC estava ligado: não venceu
         t.estado = 'erro'; delete t.voltar;
-        if (!fecharComAntes(t)) { t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.'; soltarPrint(t); salvarNaQueda(t); }
+        if (!fecharComAntes(t)) { t.resposta = await textoVenceu(this, t, agora); soltarPrint(t); salvarNaQueda(t); }
         else await contarMadrugada(this.s, 'volta', 1, agora);   // 33BM
+        if (peloRelogio) delete t.aguardando;
         t.atualizado = agora;
         mudou = true;
       }
@@ -1546,7 +1554,9 @@ export class ParteDoPC {
     let girou = false;
     if (pausou) {
       const ultimo = t.resposta ? '\nÚltimo texto do PC: ' + t.resposta.slice(0, 300) : '';
-      if (t.rev) { t.estado = 'feita'; t.resposta = t.rev.entrega + '\n\n(A revisão parou sozinha, girando em falso; entreguei como veio)'; delete t.rev; }
+      // a correção girou em falso: a versão reprovada não sai como veio; vai a pendência, sem o que o revisor mandou tirar
+      if (t.rev && t.rev.fase === 'corrigir' && REVISOR.NAO_APAGA !== false) { t.estado = 'feita'; t.resposta = 'A correção parou sozinha, girando em falso.'; salvarNaQueda(t); delete t.rev; }
+      else if (t.rev) { t.estado = 'feita'; t.resposta = t.rev.entrega + '\n\n(A revisão parou sozinha, girando em falso; entreguei como veio)'; delete t.rev; }
       else if (this.podePasso(t) && autoPode(t, 'passo') && t.antesVolta === undefined && antesV === undefined && await this.pcDaIdeia(pc.id)) girou = true;   // 22/12 (111): volta um passo antes de perguntar
       else { t.estado = 'pergunta'; t.resposta = 'Pausei sozinha: ' + VIGIA.SEM_PASSO_NOVO + ' passos seguidos sem nada novo (parecia girando em falso). O que já fiz continua feito. Continuo de onde parei? 1) Sim 2) Não' + ultimo; }
     }
@@ -2213,6 +2223,7 @@ export class ParteDoPC {
       const prev = frase ? null : this.previsao(t, await this.tarefas());
       const m = { id: t.id, pc: pc ? (pc.apelido || pc.nome) : (t.pc || 'pc1'), pedido: t.texto.slice(0, 60) + (t.texto.length > 60 ? '…' : ''),
         estado: t.estado, desde: hora(t.criado), usa_tela: this.usaTela(t), andamento: (t.progresso || []).slice(-2) };
+      const prazo = await textoPrazo(this, t); if (prazo) m.prazo = prazo;   // 25/12: até quando ela espera
       if (t.origem) m.de_onde = t.origem;
       if (t.cliente) m.cliente = t.cliente;
       if (t.limiteMotivo) { m.limite_min = t.limite_min; m.limite_motivo = t.limiteMotivo; }   // 31AO: só quando passou do tipo
@@ -2738,7 +2749,7 @@ export class ParteDoPC {
       await this.entregar(pc.id, this.itemNova(t));
       const { online, visto } = await this.online(pc.id);
       if (!online) {
-        return { ...(await this.resumoTarefa(t)), ...ext, aviso: 'O PC "' + this.rotulo(pc) + '" está desligado ou sem internet (último contato: ' + hora(visto) + '). A tarefa fica guardada e começa quando ele ligar.' };
+        return { ...(await this.resumoTarefa(t)), ...ext, aviso: 'O PC "' + this.rotulo(pc) + '" está desligado ou sem internet (último contato: ' + hora(visto) + '). A tarefa fica guardada e começa quando ele ligar.' + await textoPrazo(this, t, true) };
       }
       const fim = await this.esperarFim(t.id, PC_ESPERA_FERRAMENTA_MS);
       const atual = (await this.tarefas()).find(x => x.id === t.id) || t;
@@ -2901,6 +2912,16 @@ export class ParteDoPC {
     return null; // não é ferramenta do PC
   }
 }
+
+// 25/12: o vigia de minuto em minuto também cuida do que vence (ver vence.js). Tudo junto aqui para não brigar com as outras peças.
+import { VENCE, velhaDeRisco, textoPrazo, aindaVale, textoVenceu, vigiarVence } from './vence.js';
+export { VENCE };
+const vigiarSemVence = ParteDoPC.prototype.vigiar;
+ParteDoPC.prototype.vigiar = async function (agora, ...resto) {
+  const r = await vigiarSemVence.call(this, agora, ...resto);
+  if (r) try { r.vence = await vigiarVence(this, agora); } catch (e) { r.vence = 'erro: ' + String(e && e.message).slice(0, 120); }
+  return r;
+};
 
 Object.assign(ParteDoPC.prototype, ParteComando, ParteComandoGuia);   // 24/12: comando.js
 Object.assign(ParteDoPC.prototype, ParteIdeias);   // 22/12: ideias.js

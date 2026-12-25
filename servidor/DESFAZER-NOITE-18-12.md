@@ -165,6 +165,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 25/12: mistura de clientes: nome junto, plural, site, arquivo, endereço e telefone escritos de outro jeito; tarefa de outro cliente citada pelo id | `MISTURA.ligado` | Sim |
 | — | 24/12: correção do revisor que volta só o remendo, ou cai no meio, não apaga o relatório pronto | `REVISOR.NAO_APAGA` | Sim |
 | — | 24/12: respostas magras, gasto da tarefa inteira e dado sensível fora das listas (tudo) | `MAGRO.ligado` | Sim |
+| — | 25/12: tarefa guardada vence na hora certa, com o motivo e 1 aviso | `VENCE.ligado` | Sim |
 | — | 24/12: listar, estado, gasto e ver sem campo vazio, zero, normal ou repetido | `MAGRO.FORMA` | Sim |
 | — | 24/12: Pix, boleto, cartão, CPF e senha não aparecem em lista, só em ver_tarefa_pc | `MAGRO.SENSIVEL` | Sim |
 | — | 24/12: aviso que o ntfy recusou é tentado de novo; passo quebrado do vigia não cala os outros; relógio parado vira aviso; PC caído da madrugada entra no bom dia | `AVISO_CERTO.ligado` | Sim |
