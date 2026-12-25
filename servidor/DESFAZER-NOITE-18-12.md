@@ -146,3 +146,5 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: custo acumulado da conversa não é somado de novo a cada volta | `VOLTAS.CUSTO_SESSAO` | Sim |
 | — | 24/12: pergunta de leitura sem motivo sai da lista com a prova | `PERG_VELHA.ligado` | Sim |
 | — | 24/12: resposta de fato (qual conta, Chrome, pasta) vai junto do próximo pedido igual | `JA_DISSE.ligado` | Sim |
+| — | 25/12: teto no tamanho do pedido (16 KB sem chave, 24 MB com chave) e 4 códigos de ligar PC por endereço de internet | `PORTA.ligado` | Sim |
+| — | 24/12: senha, código, chave, cartão e link com chave não saem no celular, no painel, nas listas nem no arquivo (o PC e o ver_tarefa_pc com id recebem inteiro) | `TAPAR.ligado` | Sim |

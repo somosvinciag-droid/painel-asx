@@ -10,6 +10,7 @@
 // Ideias tiradas de orquestradores de código aberto de vários agentes (filas por recurso, limite de tempo e de
 // gasto por tarefa, "vigia" com sinal de vida, caixa única de perguntas para a pessoa). Nada foi copiado nem instalado.
 
+import { taparTudo } from './tapar.js';
 import { TIPO, ehDoPc, trabalhoDe, limitePesada } from './tipo.js';
 import { motivoAcabou, fecharSemMotivo } from './perguntas.js';   // 24/12
 export const LIMITES_MIN = { arquivos: 2, leitura: 8, tela: 15, video: 30, manutencao: 5 };
@@ -1436,7 +1437,7 @@ const limP = t => LIMITE_REAL.CONTINUACAO && t.limite_min ? { limite_min: t.limi
 const prevP = (P, t, agora) => { const f = P.frasePrevisao ? P.frasePrevisao(t, agora) : null; return f ? { previsao: f } : {}; };
 export async function dadosPainel(P, agora = Date.now()) {
   const pcs = await P.pcs();
-  const lista = await P.tarefas();
+  const lista = taparTudo(await P.tarefas());   // 24/12: antes de cortar o texto
   const gasto = (await P.s.get('pcGasto')) || {};
   const hoje = diaBR(agora);
   const antes = Object.keys(gasto).filter(d => d < hoje).sort().slice(-7);

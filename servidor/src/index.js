@@ -2,7 +2,9 @@
 // Também leva tarefas para o PC dele (pc.js: /pc/* e as ferramentas *_pc).
 import { ParteDoPC, PC_FERRAMENTAS, PC_INSTRUCOES } from './pc.js';
 import { vigiaCampanhas, ferramentaVigia, VIGIA_FERRAMENTAS } from './vigia.js';
+import { tapar, taparTudo } from './tapar.js';
 import { ParteDoRobo, ROBO_FERRAMENTAS, ROBO_INSTRUCOES } from './robo.js';
+import { PORTA, VAGAS, TETO, CorpoGrande, comTeto, lerComTeto, tetoDaRota } from './porta.js';
 //
 // Duas pontas:
 //  - /app/*        a central (app Painel ASX) manda o estado e os erros e busca comandos.
@@ -37,9 +39,8 @@ export default {
     url.pathname = m[2] || '/';
     const h = new Headers(request.headers);
     h.set('X-Painel-Vaga', m[1]);
-    const corpo = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
     h.delete('X-Painel-Interno');
-    const novo2 = new Request(url.toString(), { method: request.method, headers: h, body: corpo });
+    const novo2 = new Request(url.toString(), { method: request.method, headers: h, body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body, duplex: 'half' });   // quem confere a chave é que lê, com teto
     return env.CENTRAL.get(env.CENTRAL.idFromName(m[1])).fetch(novo2);
   },
 
@@ -83,7 +84,7 @@ async function descomprimir(request) {
   if ((request.headers.get('Content-Encoding') || '').toLowerCase() !== 'gzip') return request;
   let corpo = new Uint8Array(await request.arrayBuffer());
   if (corpo.length > 2 && corpo[0] === 0x1f && corpo[1] === 0x8b) {
-    corpo = new Uint8Array(await new Response(new Response(corpo).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    corpo = await lerComTeto(new Response(corpo).body.pipeThrough(new DecompressionStream('gzip')), PORTA.ligado ? TETO.COM_CHAVE : Infinity);
   }
   const h = new Headers(request.headers);
   h.delete('Content-Encoding');
@@ -107,11 +108,20 @@ export class Central {
     this.hora = horaBR;
   }
 
+  // 25/12 (porta.js): corpo com teto; passou, 413 (as rotas tratariam como corpo vazio).
   async fetch(request) {
+    if (!PORTA.ligado) return this.atender(request);
+    const r = comTeto(request, tetoDaRota(new URL(request.url).pathname));
+    const resposta = await this.atender(r);
+    return r.estourou ? json({ erro: 'Pedido grande demais.' }, 413) : resposta;
+  }
+
+  async atender(request) {
     const url = new URL(request.url);
     const p = url.pathname;
     const vaga = request.headers.get('X-Painel-Vaga') || 'asx';
     try {
+      if (vaga !== 'asx' && PORTA.VAGAS_FECHADAS && !VAGAS.includes(vaga) && !(await this.ctx.storage.get('appHash'))) return new Response('Não encontrado', { status: 404 });
       if (p === '/' || p === '') return new Response('Painel ASX — conector da central do ASX.', { status: 200 });
       if (p === '/app/registrar') return await this.registrar(request);
       if (p === '/app/recuperar') return await this.recuperar(request);
@@ -125,7 +135,7 @@ export class Central {
         if (p === '/app/abastecimento') return await this.guardarLista(request, 'abastecimentos', 500);
         if (p === '/app/lembrete') return await this.lembrete(request);
         if (p === '/app/backup') return await this.backup(request);
-        if (p === '/app/jarvis') return await this.jarvis(request);
+        if (p === '/app/jarvis' && (vaga === 'asx' || !PORTA.VAGAS_FECHADAS)) return await this.jarvis(request);
         if (p === '/app/arquivo' && vaga !== 'asx') return await this.robo.rotaArquivo(request, json);
         return json({ erro: 'rota desconhecida' }, 404);
       }
@@ -139,7 +149,8 @@ export class Central {
       if (p.startsWith('/mcp/')) return await this.mcp(request, p.slice('/mcp/'.length).replace(/\/+$/, ''), vaga);
       return new Response('Não encontrado', { status: 404 });
     } catch (e) {
-      return json({ erro: String((e && e.message) || e).slice(0, 300) }, 500);
+      const m = String((e && e.message) || e);
+      return json({ erro: / is not valid JSON$/.test(m) ? 'O corpo não é JSON válido.' : tapar(m).slice(0, 300) }, e instanceof CorpoGrande ? 413 : 500);   // o erro do JSON cita o que chegou
     }
   }
 
@@ -197,7 +208,7 @@ export class Central {
     }
     if (Array.isArray(c.linhas) && c.linhas.length) {
       const reg = (await this.ctx.storage.get('registro')) || [];
-      for (const l of c.linhas.slice(-300)) reg.push(String(l).slice(0, 2000));
+      for (const l of c.linhas.slice(-300)) reg.push(tapar(String(l).slice(0, 2000)));
       gravar.registro = reg.slice(-MAX_REGISTRO);
     }
     await this.ctx.storage.put(gravar);
@@ -248,16 +259,16 @@ export class Central {
     const topico = await this.ctx.storage.get('ntfy');
     if (!topico) return { erro: 'A central ainda não mandou o canal do ntfy.' };
     const o = opcoes || {};
-    const corpo = { topic: topico, message: texto, title: titulo, tags: ['red_car'], priority: 4 };
+    const corpo = { topic: topico, message: tapar(texto), title: tapar(titulo), tags: ['red_car'], priority: 4 };
     if ([1, 2, 3, 4, 5].includes(o.prioridade)) corpo.priority = o.prioridade;
     if (typeof o.seq === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.seq)) corpo.sequence_id = o.seq;
-    if (Array.isArray(o.actions) && o.actions.length) corpo.actions = o.actions.slice(0, 3);
+    if (Array.isArray(o.actions) && o.actions.length) corpo.actions = o.actions.slice(0, 3).map(x => ({ ...x, label: tapar(x.label) }));   // o link do botão fica
     const r = await fetch('https://ntfy.sh/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(corpo)
     });
-    return r.ok ? { ok: true } : { erro: 'ntfy respondeu ' + r.status };
+    return r.ok ? { ok: true, ...(corpo.message !== texto || corpo.title !== titulo ? { nota: 'Escondi uma senha, código ou chave no aviso (ele passa por um serviço de fora). Se ele precisa do valor, diga aqui na conversa.' } : {}) } : { erro: 'ntfy respondeu ' + r.status };
   }
 
   async alarm() {
@@ -387,7 +398,7 @@ export class Central {
 
   async anotarRegistro(linha) {
     const reg = (await this.ctx.storage.get('registro')) || [];
-    reg.push(new Date().toISOString().slice(11, 19) + ' [servidor] ' + linha);
+    reg.push(new Date().toISOString().slice(11, 19) + ' [servidor] ' + tapar(linha));
     await this.ctx.storage.put('registro', reg.slice(-MAX_REGISTRO));
   }
 
@@ -475,7 +486,7 @@ export class Central {
         const f = String(a.filtro).toLowerCase();
         linhas = reg.filter(l => l.toLowerCase().includes(f));
       }
-      return { total: reg.length, linhas: linhas.slice(-n) };
+      return { total: reg.length, linhas: taparTudo(linhas.slice(-n)) };
     }
     if (nome === 'diagnostico_central') {
       if (a.atualizar !== false) {
@@ -607,7 +618,7 @@ export class Central {
           } else {
             let r;
             if (vaga === 'asx' && nome === 'estado_pc') this.painelAgora = await this.linkPainel(request, token);
-            try { r = await this.ferramenta(nome, args, vaga); } catch (e) { r = { erro: 'falhou: ' + String((e && e.message) || e).slice(0, 200) }; }
+            try { r = await this.ferramenta(nome, args, vaga); } catch (e) { r = { erro: 'falhou: ' + tapar(String((e && e.message) || e)).slice(0, 200) }; }
             if (r && r.imagem) {
               respostas.push(okMcp(id, { content: [
                 { type: 'image', data: r.imagem, mimeType: 'image/jpeg' },

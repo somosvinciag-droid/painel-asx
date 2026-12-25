@@ -13,6 +13,7 @@
 // Valem só no PC do Leonardo (IDEIAS.PCS); a 125 também lê e avisa o PC Gabriela; PC de outra pessoa nunca.
 // Tudo que é dado (lições, provas novas, respostas) fica só no armazenamento do servidor, nunca aqui (código público).
 // Desligar tudo: ajustar_pc { interruptor: "IDEIAS.ligado", valor: false }. Uma só: "PASSO.ligado", "CEDO.ligado"...
+import { tapar } from './tapar.js';
 import { temDinheiro, soLeitura, pedeAcao, semNegacoes, lerPergunta, curto, receitaSegura, chaveReceita, soContinuar, diaBR, horaBRnum,
   pcDele, ehVideo, soEspera, pareceDeslogado, citaConhecido, dataHora } from './esteira.js';
 import { fichas, acharFicha, deOutros } from './fichas.js';
@@ -324,7 +325,7 @@ export const ParteIdeias = {
     try {
       if (t.interna || !(await this.pcDaIdeia(t.pc))) return;
       const k = 'pcDiario:' + diaBR(), l = ((await this.s.get(k)) || []).filter(x => x.id !== t.id);
-      l.push({ id: t.id, q: Date.now(), e: t.estado, c: t.cliente || '', k: t.chaveReceita || chaveReceita(t.texto || '', t.cliente) || '', p: curto(t.texto, 140), r: curto(t.resposta, 220), s: t.sessao || '',
+      l.push({ id: t.id, q: Date.now(), e: t.estado, c: t.cliente || '', k: t.chaveReceita || chaveReceita(t.texto || '', t.cliente) || '', p: curto(tapar(t.texto), 140), r: curto(tapar(t.resposta), 220), s: t.sessao || '',
         w: [t.insistiu && 'insistiu', t.retentou && 'erro passageiro', t.passoVoltou && 'voltou um passo', t.provou && 'não passou na prova', t.voltasAuto > 1 && t.voltasAuto + ' voltas'].filter(Boolean), v: palavras(t.texto).slice(0, 25) });
       await this.s.put(k, l.slice(-COLEGA.POR_DIA));
     } catch (e) { /* só anotação */ }
@@ -775,7 +776,7 @@ export const ParteIdeias = {
       if (!(await this.pcDaIdeia(t.pc))) continue;
       const k = 'pcDiario:' + diaBR(t.atualizado || t.criado), l = (await this.s.get(k)) || [];
       if (l.some(x => x.id === t.id)) continue;
-      l.push({ id: t.id, q: t.atualizado || t.criado, e: t.estado, c: t.cliente || '', k: t.chaveReceita || chaveReceita(t.texto || '', t.cliente) || '', p: curto(t.texto, 140), r: curto(t.resposta, 220), s: t.sessao || '', w: [t.insistiu && 'insistiu', t.retentou && 'erro passageiro'].filter(Boolean), v: palavras(t.texto).slice(0, 25) });
+      l.push({ id: t.id, q: t.atualizado || t.criado, e: t.estado, c: t.cliente || '', k: t.chaveReceita || chaveReceita(t.texto || '', t.cliente) || '', p: curto(tapar(t.texto), 140), r: curto(tapar(t.resposta), 220), s: t.sessao || '', w: [t.insistiu && 'insistiu', t.retentou && 'erro passageiro'].filter(Boolean), v: palavras(t.texto).slice(0, 25) });
       await this.s.put(k, l.slice(-COLEGA.POR_DIA));
     }
     await this.gravarTarefas(lista);

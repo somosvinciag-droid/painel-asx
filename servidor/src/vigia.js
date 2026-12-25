@@ -3,6 +3,7 @@
 // A fonte responde GET { fonte, ligado, novos: [{ chave, tipo, texto }] } e recebe POST { entregues: [chaves] }.
 // Uma fonte nova (outro cliente) entra só com o link, sem mudar este arquivo. Cada cliente sai no SEU aviso.
 // Desligar: ferramenta vigia_fontes com ligar = false (ou tirar a fonte com remover).
+import { tapar } from './tapar.js';
 const VG = { INI: 10, FIM: 22, MINUTO: 5, MAX_FONTES: 10, ESPERA_MS: 25000 };
 const HOSTS = /(^|\.)(pages\.dev|workers\.dev)$/;
 
@@ -41,7 +42,7 @@ export async function vigiaCampanhas(central, agora = Date.now(), forcar = false
         novos.forEach(a => saiu.push({ em: agora, fonte: f.nome, texto: limpo(a.texto, 260) }));
         await fetch(f.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entregues: novos.map(a => String(a.chave)) }), signal: AbortSignal.timeout(VG.ESPERA_MS), redirect: 'manual' });
       } catch (e) {
-        f.falhas = (f.falhas || 0) + 1; f.erro = limpo((e && e.message) || e, 100);
+        f.falhas = (f.falhas || 0) + 1; f.erro = limpo(tapar(String((e && e.message) || e)), 100);
         if (f.falhas >= 3 && f.avisouFalha !== t.dia) {
           f.avisouFalha = t.dia;
           await central.avisarCelular('Há ' + f.falhas + ' horas não consigo ler as campanhas (' + f.erro + ').', 'Vigia: ' + f.nome, { prioridade: 3 }).catch(() => {});
@@ -54,7 +55,7 @@ export async function vigiaCampanhas(central, agora = Date.now(), forcar = false
     const porNome = Object.fromEntries(v.fontes.map(f => [f.nome, f]));
     await s.put('vigiaCampanhas', { ...atual, avisos: v.avisos, fontes: (atual.fontes || []).map(f => porNome[f.nome] && porNome[f.nome].url === f.url ? porNome[f.nome] : f) });
     return { avisos: saiu.length };
-  } catch (e) { return { erro: limpo((e && e.message) || e, 100) }; }
+  } catch (e) { return { erro: limpo(tapar(String((e && e.message) || e)), 100) }; }
 }
 
 export async function ferramentaVigia(central, a) {
