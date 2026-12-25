@@ -102,6 +102,8 @@ import { BLOQUEIO, parouNoBloqueio, textoInsistir, marcarParada, anotarBloqueio,
 // 24/12: PC que cai, volta ou manda o fim duas vezes: nada preso nem feito duas vezes. Ver sem_dono.js.
 import { SEM_DONO, faltaSinal, orfa, itemDeNovo, soAbertas, cancelarDeNovo, fimRepetido, comecaAgora } from './sem_dono.js';
 export { SEM_DONO };
+import { MAGRO, enxugar, magraDaLista, listaMagra, listaCurta } from './magro.js';
+export { MAGRO };
 import { PERG_VELHA, JA_DISSE, motivoAcabou, fatoRespondido, guardarFato, linhaJaDisse } from './perguntas.js';
 
 function hora(ms) {
@@ -243,7 +245,7 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
   CONSERTOS, REVISOR, MEMORIA, PASSOU, CURTAS, ARQUIVO, LOGIN_LUGAR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
-  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO, SOLTO, VOLTAS, PERG_VELHA, JA_DISSE, PORTA, TAPAR, LIMITE_CERTO, BLOQUEIO, SEM_DONO, MISTURA };
+  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO, SOLTO, VOLTAS, PERG_VELHA, JA_DISSE, PORTA, TAPAR, LIMITE_CERTO, BLOQUEIO, SEM_DONO, MISTURA, MAGRO };
 export const INTERR_SIM = ['SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
@@ -252,7 +254,7 @@ export const INTERR_SIM = ['SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_
   'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'REVISOR.PRIMEIRA_PALAVRA', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA', 'COMANDO.ligado', 'COMANDO.FIGURAS', 'COMANDO.GUIA', 'TIPO.OBJETIVO', 'TIPO.PESADA', 'TIPO.FAIXA',
   'VOLTAS.ligado', 'VOLTAS.LACUNA', 'VOLTAS.TENTOU', 'VOLTAS.PRINT', 'VOLTAS.FORMA', 'VOLTAS.UMA_VOLTA', 'VOLTAS.CONTAR', 'VOLTAS.CUSTO_SESSAO', 'VOLTAS.GASTO_CERTO', 'PERG_VELHA.ligado', 'JA_DISSE.ligado', 'PORTA.ligado', 'TAPAR.ligado', 'LIMITE_CERTO.ligado',
-  'BLOQUEIO.ligado', 'BLOQUEIO.INSISTIR', 'BLOQUEIO.ITEM', 'BLOQUEIO.LINHA', 'BLOQUEIO.AVISO', 'SEM_DONO.ligado', 'MISTURA.ligado'];
+  'BLOQUEIO.ligado', 'BLOQUEIO.INSISTIR', 'BLOQUEIO.ITEM', 'BLOQUEIO.LINHA', 'BLOQUEIO.AVISO', 'SEM_DONO.ligado', 'MISTURA.ligado', 'MAGRO.ligado', 'MAGRO.FORMA', 'MAGRO.SENSIVEL'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
 // PC_DONO.ligado (desligado, o PC de outra pessoa vira "dele" e ganha o botão de mandar tarefa de cliente para lá).
@@ -2360,7 +2362,7 @@ export class ParteDoPC {
           '. Detalhes: perguntas_pc.';
       }
     }
-    return r;
+    return enxugar(nome, a, r, CURTAS.ligado);
   }
 
   async novidades(desde, menos, agora = Date.now()) {
@@ -2834,7 +2836,7 @@ export class ParteDoPC {
       const somado = {};
       for (const d of dias) for (const [k, v] of Object.entries(todos[d])) {
         const x = somado[k] = somado[k] || { n: 0, custo: 0, tokens: 0, seg: 0 };
-        x.n += v.n; x.custo += v.custo; x.tokens += v.tokens; x.seg += v.seg || 0;
+        x.n += v.n; x.voltas = (x.voltas || 0) + Math.max(v.r || 0, v.n); x.custo += v.custo; x.tokens += v.tokens; x.seg += v.seg || 0;
       }
       for (const x of Object.values(somado)) x.custo = Math.round(x.custo * 100) / 100;   // 25/12: arredonda só no fim (centavo pequeno sumia)
       const velhos = dias.filter(d => !(todos[d].total.r >= todos[d].total.n));
@@ -2845,7 +2847,7 @@ export class ParteDoPC {
       const poucos = CURTAS.ligado && a.tudo !== true && a.tudo !== 'true' && grupos.length > CURTAS.GRUPOS + 5, resto = poucos ? grupos.slice(CURTAS.GRUPOS) : [];
       const grupinhos = poucos ? grupos.slice(0, CURTAS.GRUPOS).concat({ grupo: 'outros ' + resto.length + ' (todos: tudo = true)', custo_usd: Math.round(resto.reduce((n, x) => n + x.custo_usd, 0) * 100) / 100 }) : grupos;
       const caras = (await this.tarefas()).filter(t => t.gasto).sort((x, y) => y.gasto.custo_usd - x.gasto.custo_usd).slice(0, 10)
-        .map(t => ({ id: t.id, quando: hora(t.criado), pedido: tapar(t.texto).slice(0, 70), custo_usd: t.gasto.custo_usd, tokens: t.gasto.tokens, rodadas: t.gasto.rodadas, modelo: t.gasto.modelo }));
+        .map(t => ({ id: t.id, quando: hora(t.criado), pedido: tapar(t.texto).slice(0, 70), custo_usd: t.gasto.custo_usd, tokens: t.gasto.tokens, rodadas: t.gasto.rodadas, ...(t.gasto.voltas ? { voltas: t.gasto.voltas } : {}), minutos: Math.round((t.gasto.segundos || 0) / 6) / 10, modelo: t.gasto.modelo }));
       return {
         dias: dias.map(d => ({ dia: d, tarefas: todos[d].total.n, voltas: todos[d].total.r, custo_usd: todos[d].total.custo, tokens: todos[d].total.tokens })),
         ideias: await this.placarIdeias(), aprendi: await this.oQueAprendi(), trocar_cedo: await (async () => { const m = await this.modeloCedo(); return { aprendeu_com: m.n[0] + m.n[1], placar_em_segredo: m.placar }; })(),
@@ -2868,6 +2870,11 @@ export class ParteDoPC {
       }
       const out = [];
       const curta = CURTAS.ligado && a.completo !== true && a.completo !== 'true';
+      if (curta && listaCurta()) {   // magro.js
+        const pcs = await this.pcs(), quais = taparTudo(lista.slice(-n)).reverse();
+        for (const t of quais) { const pc = pcs.find(p => p.id === (t.pc || 'pc1')); out.push(magraDaLista(t, await this.resumoTarefa(t), quais.length, pc && (pc.apelido || pc.nome))); }
+        return listaMagra(lista.length, out);
+      }
       for (const t of taparTudo(lista.slice(-n)).reverse()) {   // inteiro: ver_tarefa_pc com o id
         const r = await this.resumoTarefa(t);
         if (curta && !['fila', 'rodando'].includes(t.estado)) {   // 23/12
