@@ -22,7 +22,7 @@ function mundo(quando) {
     const b = JSON.parse(o.body), modo = typeof w.modo === 'function' ? w.modo(b) : w.modo;
     if (!o.signal) w.semLimite++;
     if (modo === 'tempo' || modo === 'chegou') { if (modo === 'chegou') cel.push({ em: relogio, ...b }); throw new DOMException('The operation timed out.', 'TimeoutError'); }
-    if (modo !== 'ok') return new Response(w.corpo || 'x', { status: modo, headers: w.retry ? { 'retry-after': w.retry } : {} });
+    if (modo !== 'ok') return new Response('x', { status: modo });
     cel.push({ em: relogio, ...b }); return new Response('{}');
   };
   const storage = {
@@ -110,13 +110,6 @@ console.log('C) o relógio para');
   conf('estado_pc mostra a última passada boa, sem alarme', e.vigia && /14:03/.test(e.vigia.ultima_passada_boa) && !e.vigia.atencao, e.vigia);
   await w.anda(11, { cron: false }); const e2 = await w.estado(); conf('estado_pc: mais de 10 min sem passada boa = atenção', e2.vigia && !!e2.vigia.atencao, e2.vigia);
   w.modo = 429; await w.avisa('A', 'B'); const e3 = await w.estado(); conf('estado_pc conta o aviso preso', e3.vigia && e3.vigia.avisos_presos === 1, e3.vigia); }
-{ // 25/12: 16 avisos presos e ninguém sabia por quê: o motivo que o ntfy manda aparece no estado_pc
-  const w = mundo(as(14)); await w.anda(3); w.modo = 429; w.retry = '3600';
-  w.corpo = JSON.stringify({ code: 42908, http: 429, error: 'limit reached: daily message quota reached; see https://ntfy.sh/docs/x', link: 'https://ntfy.sh' });
-  await w.avisa('A', 'B'); await w.anda(4); const v = (await w.estado()).vigia;
-  conf('estado_pc diz o motivo do ntfy e há quanto tempo', /429 \(42908: limit reached: daily message quota reached see\), tentar em 60 min, há [34] min/.test(v.atencao) && !/https/.test(v.atencao), v);
-  w.modo = 'ok'; await w.anda(40); const e = await w.estado(); conf('voltou: os presos saem e o aviso de defeito some', !e.vigia.atencao && !e.vigia.avisos_presos, e.vigia);
-  w.modo = 500; w.corpo = '<html>'; await w.avisa('C', 'D'); conf('resposta que não é do formato: só o número', /ntfy respondeu 500(,|$)/.test(((await w.estado()).vigia.atencao || '').replace(/^.*falhando: /, '').replace(/, tentar.*$|\.$/, '')), (await w.estado()).vigia); }
 
 console.log('D) PC cai de madrugada');
 { const w = mundo(as(3)); w.tarefa('ffff6666', { criado: as(1), atualizado: as(1) }); await w.anda(5); const caiu = relogio;

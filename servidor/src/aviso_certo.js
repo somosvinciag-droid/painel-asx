@@ -14,15 +14,6 @@ const curtoE = e => String((e && e.message) || e || 'erro').replace(/\s+/g, ' ')
 const lerFila = async s => { const f = (await s.get(FILA)) || {}; f.itens = f.itens || []; return f; };
 const quem = i => i.o.tarefa ? 't' + i.o.tarefa : i.o.pc ? 'p' + i.o.pc : i.o.seq ? 's' + i.o.seq : 'h' + i.h;
 // Falha que passa (vale tentar de novo): caiu a rede, tempo esgotado, 408, 429, 5xx. Os outros 4xx são recusa de vez.
-// 25/12: o ntfy diz por que recusou ({ code, error }). 42908 = acabou a cota do dia; 42901 = pedidos demais; a cota é por endereço de
-// internet, e o deste servidor é dividido com muita gente. O texto é do próprio ntfy, curto, sem o canal nem o aviso.
-export async function motivoNtfy(r) {
-  try {
-    const x = JSON.parse((await r.text()).slice(0, 2000)), t = String(x.error || '').replace(/https?:\S+/g, '').replace(/[^\w ,.:()-]/g, '').trim().slice(0, 90);
-    const volta = Number(r.headers && r.headers.get && r.headers.get('retry-after')) || 0;
-    return (Number(x.code) ? ' (' + Number(x.code) + (t ? ': ' + t : '') + ')' : '') + (volta ? ', tentar em ' + Math.ceil(volta / 60) + ' min' : '');
-  } catch (e) { return ''; }
-}
 const passa = r => r.caiu || r.status === 408 || r.status === 429 || r.status >= 500;
 async function tenta(manda) { try { return (await manda()) || { ok: true }; } catch (e) { return { erro: curtoE(e), caiu: true }; } }
 
@@ -47,8 +38,8 @@ export async function mandarCerto(P, manda, item, esquece) {
   try { f = await lerFila(s); } catch (e) { return r; }
   const meu = f.itens.find(i => i.h === item.h && i.em === agora);
   const tira = () => { f.itens = f.itens.filter(i => i !== meu); };
-  if (!r.erro) { tira(); delete f.falhou; delete f.desde; f.tent = 0; f.proxima = 0; }   // voltou: os presos saem na próxima volta
-  else if (passa(r)) { if (meu) delete meu.indo; if (!segura) { espera(f, agora); f.motivo = curtoE(r.erro); f.desde = f.desde || agora; } }
+  if (!r.erro) { tira(); delete f.falhou; f.tent = 0; f.proxima = 0; }   // voltou: os presos saem na próxima volta
+  else if (passa(r)) { if (meu) delete meu.indo; if (!segura) espera(f, agora); }
   else if (r.status && meu && item.o.actions) { delete meu.indo; meu.o = { ...meu.o }; delete meu.o.actions; if (!(f.proxima > agora)) f.proxima = agora; }   // recusou: 1 vez sem os botões
   else { tira(); if (r.status) { f.perdidos = (f.perdidos || 0) + 1; f.perdeuEm = agora; } if (esquece) await esquece(); }
   await s.put(FILA, f);
@@ -78,12 +69,12 @@ export async function soltarPresos(P, agora = Date.now()) {
   for (const x of rodada) {
     const r = await tenta(() => P.avisar(x.texto, x.titulo, x.o));
     if (!r.erro) { x.i.forEach(i => fora.add(i.h + i.em)); saiu++; continue; }
-    if (passa(r)) { caiu = true; f.motivo = curtoE(r.erro); f.desde = f.desde || agora; break; }
+    if (passa(r)) { caiu = true; break; }
     x.i.forEach(i => { if (x.o.actions) delete i.o.actions; else { fora.add(i.h + i.em); f.perdidos = (f.perdidos || 0) + 1; f.perdeuEm = agora; } });
   }
   const novos = (await lerFila(s)).itens.filter(n => !f.itens.some(i => i.h === n.h && i.em === n.em) && n.em >= agora);   // entrou enquanto mandava
   f.itens = f.itens.filter(i => !fora.has(i.h + i.em)).concat(novos);
-  if (caiu) espera(f, agora); else { f.tent = 0; f.proxima = 0; delete f.falhou; delete f.desde; }
+  if (caiu) espera(f, agora); else { f.tent = 0; f.proxima = 0; delete f.falhou; }
   await s.put(FILA, f);
   return saiu;
 }
@@ -136,7 +127,7 @@ export async function saudeVigia(P, hora) {
   const passos = Object.entries(v.passos || {}), n = ms => Math.round((agora - ms) / MIN), perdidos = agora - (f.perdeuEm || 0) < 24 * 3600e3 ? f.perdidos : 0;
   const presos = f.itens.filter(i => !i.indo || agora - i.indo > MIN).length;
   const at = [agora - v.cron > AVISO_CERTO.PARADO_MS ? 'O relógio do servidor não roda há ' + n(v.cron) + ' min.' : agora - v.boa > AVISO_CERTO.PARADO_MS ? 'Sem passada boa há ' + n(v.boa) + ' min.' : '',
-    f.falhou ? 'O aviso ao celular está falhando' + (f.motivo ? ': ' + f.motivo : '') + (f.desde ? ', há ' + n(f.desde) + ' min' : '') + '.' : ''].filter(Boolean).join(' ');
+    f.falhou ? 'O aviso ao celular está falhando.' : ''].filter(Boolean).join(' ');
   return { vigia: { ultima_passada_boa: hora(v.boa), ...(at ? { atencao: at } : {}), ...(passos.length ? { passos_com_erro: Object.fromEntries(passos.map(([k, p]) => [k, p.erro + ' (há ' + n(p.desde) + ' min)'])) } : {}),
     ...(presos ? { avisos_presos: presos } : {}), ...(perdidos ? { avisos_que_nao_chegaram: perdidos } : {}) } };
 }
