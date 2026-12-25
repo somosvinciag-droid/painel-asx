@@ -105,6 +105,10 @@ export { SEM_DONO };
 import { MAGRO, enxugar, magraDaLista, listaMagra, listaCurta } from './magro.js';
 export { MAGRO };
 import { PERG_VELHA, JA_DISSE, motivoAcabou, fatoRespondido, guardarFato, linhaJaDisse } from './perguntas.js';
+import { AVISO_CERTO, mandarCerto, passada, relogioParado, saudeVigia } from './aviso_certo.js';   // S5: aviso não se perde; vigia do vigia
+export { AVISO_CERTO };
+import { FILA_MEMORIA, motivoMemoria, vigiarMemoria } from './fila_memoria.js';   // 25/12: fila parada com a memória cheia
+export { FILA_MEMORIA };   // a conferência dos interruptores acha o objeto por aqui
 
 function hora(ms) {
   if (!ms) return 'nunca';
@@ -245,8 +249,8 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
   CONSERTOS, REVISOR, MEMORIA, PASSOU, CURTAS, ARQUIVO, LOGIN_LUGAR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
-  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO, SOLTO, VOLTAS, PERG_VELHA, JA_DISSE, PORTA, TAPAR, LIMITE_CERTO, BLOQUEIO, SEM_DONO, MISTURA, MAGRO };
-export const INTERR_SIM = ['SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
+  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO, SOLTO, VOLTAS, PERG_VELHA, JA_DISSE, PORTA, TAPAR, LIMITE_CERTO, BLOQUEIO, SEM_DONO, MISTURA, MAGRO, AVISO_CERTO, FILA_MEMORIA };
+export const INTERR_SIM = ['AVISO_CERTO.ligado', 'SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado', 'REVISOR.NAO_APAGA',
@@ -254,7 +258,7 @@ export const INTERR_SIM = ['SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_
   'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'REVISOR.PRIMEIRA_PALAVRA', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA', 'COMANDO.ligado', 'COMANDO.FIGURAS', 'COMANDO.GUIA', 'TIPO.OBJETIVO', 'TIPO.PESADA', 'TIPO.FAIXA',
   'VOLTAS.ligado', 'VOLTAS.LACUNA', 'VOLTAS.TENTOU', 'VOLTAS.PRINT', 'VOLTAS.FORMA', 'VOLTAS.UMA_VOLTA', 'VOLTAS.CONTAR', 'VOLTAS.CUSTO_SESSAO', 'VOLTAS.GASTO_CERTO', 'PERG_VELHA.ligado', 'JA_DISSE.ligado', 'PORTA.ligado', 'TAPAR.ligado', 'LIMITE_CERTO.ligado',
-  'BLOQUEIO.ligado', 'BLOQUEIO.INSISTIR', 'BLOQUEIO.ITEM', 'BLOQUEIO.LINHA', 'BLOQUEIO.AVISO', 'SEM_DONO.ligado', 'MISTURA.ligado', 'MAGRO.ligado', 'MAGRO.FORMA', 'MAGRO.SENSIVEL'];
+  'BLOQUEIO.ligado', 'BLOQUEIO.INSISTIR', 'BLOQUEIO.ITEM', 'BLOQUEIO.LINHA', 'BLOQUEIO.AVISO', 'SEM_DONO.ligado', 'MISTURA.ligado', 'MAGRO.ligado', 'MAGRO.FORMA', 'MAGRO.SENSIVEL', 'FILA_MEMORIA.ligado'];
 // [mínimo, máximo, aceita fração]
 // Revisor BR: fora da lista VIGIA.GUARDA (desligada, pergunta de dinheiro/campanha encerraria sozinha em 24 h) e
 // PC_DONO.ligado (desligado, o PC de outra pessoa vira "dele" e ganha o botão de mandar tarefa de cliente para lá).
@@ -483,6 +487,7 @@ export class ParteDoPC {
     const pc = (await this.pcs()).find(x => iguais(x.hash, h));
     if (!pc) return json({ erro: 'PC não ligado' }, 403);
     await this.guardarOrigem(request);
+    if (this.c.ctx.waitUntil) this.c.ctx.waitUntil(relogioParado(this).catch(() => false));   // S5: se o relógio parou, a volta sai daqui, sem segurar o PC
 
     if (p === '/pc/pedidos') return this.pedidos(request, json, pc);
     if (p === '/pc/andamento') return this.andamento(request, json, pc);
@@ -561,10 +566,9 @@ export class ParteDoPC {
     const o = opcoes || {}, extra = {};
     // Revisor 24P (bug 5): { chave } entra no resumo (pergunta: a hora em que ela começou), então a MESMA pergunta
     // feita de novo depois de respondida sai de novo; o mesmo aviso repetido da mesma pergunta continua barrado.
-    const h = resumoCurto(String(titulo) + '\n' + String(texto) + (o.chave ? '\n' + o.chave : ''));
-    if (vistos[h]) { await this.s.put(k, vistos); return { ok: true, repetido: true }; }
-    vistos[h] = agora;
-    await this.s.put(k, vistos);   // marca antes de mandar: dois avisos iguais ao mesmo tempo não saem os dois
+    const h = resumoCurto(String(titulo) + '\n' + String(texto) + (o.chave ? '\n' + o.chave : '') + (AVISO_CERTO.ligado !== false && o.tarefa && (o.prioridade || 4) >= 4 ? '\nt:' + o.tarefa : ''));
+    if (o.repique) { /* S5: nova tentativa do mesmo aviso (aviso_certo.js) */ } else if (vistos[h]) { await this.s.put(k, vistos); return { ok: true, repetido: true }; }
+    else { vistos[h] = agora; await this.s.put(k, vistos); }   // marca antes de mandar: dois avisos iguais ao mesmo tempo não saem os dois
     if (NTFY_SEQ.ligado !== false) {
       const seq = o.tarefa ? seqNtfy(o.tarefa) : o.pc ? seqNtfy('agente-' + o.pc) : o.seq ? seqNtfy(o.seq) : '';   // 25T: { seq } livre
       if (seq) extra.seq = seq;
@@ -574,7 +578,12 @@ export class ParteDoPC {
     if (SILENCIO.ligado !== false && !o.urgente && (o.prioridade || 4) > SILENCIO.PRIORIDADE && deMadrugada(agora) &&
       !(await this.tocaDeNoite(o, titulo, texto, agora))) { extra.prioridade = SILENCIO.PRIORIDADE; await contarMadrugada(this.s, 'calado', 1, agora); }   // 33BM
     if (Array.isArray(o.actions) && o.actions.length) extra.actions = o.actions;
-    return Object.keys(extra).length ? this.c.avisarCelular(texto, titulo, extra) : this.c.avisarCelular(texto, titulo);
+    const manda = async () => Object.keys(extra).length ? this.c.avisarCelular(texto, titulo, extra) : this.c.avisarCelular(texto, titulo);
+    if (AVISO_CERTO.ligado === false || o.repique) return manda();
+    // S5: não saiu (429, 500, tempo esgotado) → fica guardado e é tentado de novo; recusado de vez → a marca sai.
+    const tudo = String(titulo) + '\n' + String(texto);
+    return mandarCerto(this, manda, { h, texto: String(texto), titulo: String(titulo), o: { ...o }, grana: temDinheiro(tudo) || o.urgente === true },
+      async () => { const l = (await this.s.get(k)) || {}; delete l[h]; await this.s.put(k, l); });
   }
 
   // 32AZ: aviso de tarefa → olha a tarefa; do PC (caiu) → alguma tarefa aberta dele; sem tarefa → o texto (dinheiro/urgente).
@@ -872,7 +881,8 @@ export class ParteDoPC {
   }
 
   // Vigia (cron a cada 10 min) e painel só de leitura: ver esteira.js.
-  async vigiar(agora) { await this.interruptores(); const r = await vigiar(this, agora); try { await this.limparFiguras(agora); } catch (e) { /* tenta no próximo minuto */ } try { r.ideias = await this.vigiarIdeias(agora); } catch (e) { r.ideias = 'erro: ' + String(e && e.message).slice(0, 120); } return r; }   // 33BN: interruptores antes
+  async vigiar(agora, origem) { return passada(this, () => this.vigiarVolta(agora), origem); }   // S5: anota a saúde e solta os avisos presos
+  async vigiarVolta(agora) { await this.interruptores(); const r = await vigiar(this, agora); try { await this.limparFiguras(agora); } catch (e) { /* tenta no próximo minuto */ } try { r.ideias = await this.vigiarIdeias(agora); } catch (e) { r.ideias = 'erro: ' + String(e && e.message).slice(0, 120); } try { r.fila_memoria = await vigiarMemoria(this, MEMORIA.PCT, agora); } catch (e) { /* tenta no próximo minuto */ } return r; }   // 33BN: interruptores antes
   async painel() { await this.interruptores(); return painelHtml(await dadosPainel(this)); }   // Revisor BR: antes de montar os dados
 
   // Último sinal de que a tarefa existe no PC: andamento, sinal de vida (ids) ou entrega.
@@ -2222,7 +2232,8 @@ export class ParteDoPC {
       // 23/12: parada pela memória do PC dizia "falta ~1 min" por 16 min. Agora diz o que ela espera.
       const memo = MEMORIA.ligado && t.estado === 'fila' && !t.aguardando && !t.comecou && Date.now() - t.criado > MEMORIA.DEPOIS_MS ? await this.s.get('pcInfo:' + (t.pc || 'pc1')) : null;
       const ha = prev ? (Date.now() - prev.desde) / 60000 : 0;
-      if (memo && memo.ram_pct > MEMORIA.PCT && Date.now() - (memo.recebido || 0) < VIGIA.OFFLINE_MS) m.esperando = 'a memória do ' + m.pc + ' (' + memo.ram_pct + '% em uso, esperando há ' + Math.round((Date.now() - t.criado) / 60000) + ' min): começa sozinha quando liberar';
+      const espMem = memo ? motivoMemoria(t, memo, MEMORIA.PCT, m.pc) : null;
+      if (espMem) m.esperando = espMem;
       else if (frase) m.previsao = frase;
       else if (prev) m.previsao = 'tarefas assim levam ~' + prev.costuma_levar_min + ' min' + (prev.base ? ' (' + prev.base + ')' : '') + (PASSOU.ligado && ha > prev.costuma_levar_min + PASSOU.FOLGA_MIN
         ? '; esta já tem ' + Math.round(ha) + ' min, então não dá para prever o fim' + (t.limite_min ? ' (o limite é ' + t.limite_min + ' min)' : '') : '; falta ~' + prev.falta_min + ' min');
@@ -2530,6 +2541,7 @@ export class ParteDoPC {
         pcs,
         ...(mudados.length ? { interruptores: Object.fromEntries(mudados.map(x => [x.nome, x.valor + ' (padrão ' + x.padrao + ')'])) } : {}),
         ...(util && util.painel ? { painel: util.painel } : {}),
+        ...(await saudeVigia(this, hora).catch(() => ({}))),   // S5
         esperando_codigo: pend.map(x => x.nome),
         tarefas_em_andamento: andando,
         ...(LOGINS ? await (async () => { const l = await this.listaLogins(); return l.length ? { logins: l } : {}; })() : {}),

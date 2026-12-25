@@ -1,6 +1,7 @@
 // Painel ASX — conector entre o Claude do Leonardo e a central do carro. (publicado por conector.yml)
 // Também leva tarefas para o PC dele (pc.js: /pc/* e as ferramentas *_pc).
 import { ParteDoPC, PC_FERRAMENTAS, PC_INSTRUCOES } from './pc.js';
+import { AVISO_CERTO } from './aviso_certo.js';
 import { vigiaCampanhas, ferramentaVigia, VIGIA_FERRAMENTAS } from './vigia.js';
 import { tapar, taparTudo } from './tapar.js';
 import { ParteDoRobo, ROBO_FERRAMENTAS, ROBO_INSTRUCOES } from './robo.js';
@@ -263,12 +264,15 @@ export class Central {
     if ([1, 2, 3, 4, 5].includes(o.prioridade)) corpo.priority = o.prioridade;
     if (typeof o.seq === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.seq)) corpo.sequence_id = o.seq;
     if (Array.isArray(o.actions) && o.actions.length) corpo.actions = o.actions.slice(0, 3).map(x => ({ ...x, label: tapar(x.label) }));   // o link do botão fica
+    // S5: todo aviso leva um número (o mesmo texto = o mesmo número): se chegou e a resposta se perdeu, a nova tentativa troca, não repete.
+    if (AVISO_CERTO.ligado !== false && !corpo.sequence_id) corpo.sequence_id = 'a-' + (await sha256(titulo + '\n' + texto)).slice(0, 24);
     const r = await fetch('https://ntfy.sh/', {
       method: 'POST',
+      ...(AVISO_CERTO.ligado !== false ? { signal: AbortSignal.timeout(AVISO_CERTO.TEMPO_MS) } : {}),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(corpo)
     });
-    return r.ok ? { ok: true, ...(corpo.message !== texto || corpo.title !== titulo ? { nota: 'Escondi uma senha, código ou chave no aviso (ele passa por um serviço de fora). Se ele precisa do valor, diga aqui na conversa.' } : {}) } : { erro: 'ntfy respondeu ' + r.status };
+    return r.ok ? { ok: true, ...(corpo.message !== texto || corpo.title !== titulo ? { nota: 'Escondi uma senha, código ou chave no aviso (ele passa por um serviço de fora). Se ele precisa do valor, diga aqui na conversa.' } : {}) } : { erro: 'ntfy respondeu ' + r.status, status: r.status };
   }
 
   async alarm() {
@@ -277,8 +281,13 @@ export class Central {
     const vencidos = lista.filter(l => l.em <= agora + 5000);
     const resto = lista.filter(l => l.em > agora + 5000);
     for (const l of vencidos) {
-      try { await this.avisarCelular(l.texto, 'Lembrete do carro'); } catch (e) { /* tenta o próximo */ }
+      let r = null;
+      try { r = await this.avisarCelular(l.texto, 'Lembrete do carro'); } catch (e) { r = { status: 0 }; }
+      // S5: não saiu por falha que passa → tenta de novo (até 6 vezes, espaçadas); antes o lembrete sumia.
+      const n = l.tent || 0, e = AVISO_CERTO.ESPERAS_MIN;
+      if (AVISO_CERTO.ligado !== false && r && (r.status === 0 || r.status === 429 || r.status >= 500) && n < e.length) resto.push({ ...l, tent: n + 1, em: Date.now() + e[n] * 60000 });
     }
+    resto.sort((a, b) => a.em - b.em);
     await this.ctx.storage.put('lembretes', resto);
     await this.agendar();
   }

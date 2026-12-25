@@ -12,6 +12,7 @@
 
 import { taparTudo } from './tapar.js';
 import { TIPO, ehDoPc, trabalhoDe, limitePesada } from './tipo.js';
+import { AVISO_CERTO } from './aviso_certo.js';   // S5
 import { motivoAcabou, fecharSemMotivo } from './perguntas.js';   // 24/12
 import { salvarNaQueda } from './revisao_salva.js';
 export const LIMITES_MIN = { arquivos: 2, leitura: 8, tela: 15, video: 30, manutencao: 5 };
@@ -1010,12 +1011,23 @@ export async function vigiar(P, agora = Date.now()) {
   const pcs = await P.pcs();
   const nome = id => { const p = pcs.find(x => x.id === id); return p ? (p.apelido || p.nome) : id; };
   // 0) 18/12: tarefa entregue "aguardando" algo de fora → na hora marcada, confere de novo na mesma sessão.
-  const conferiu = P.voltarAgora ? await P.voltarAgora(agora) : [];
-  const lista = await P.tarefas();
-  const avisos = [];
+  const lista = [], avisos = [];
   const umaSo = l => l.length === 1 ? { tarefa: l[0].id } : undefined;   // aviso de várias tarefas: sem seq
   const feito = { avisadas: [], encerradas: [], gasto: null, offline: [], resumo: false };
-  if (conferiu.length) feito.conferiu = conferiu;
+  // S5: cada passo é isolado (ver aviso_certo.js). Passo que quebra: as marcas de "já avisei" dele voltam atrás, os avisos
+  // pela metade saem da lista e os passos seguintes rodam. Desligado (AVISO_CERTO.ligado = false): o erro derruba a volta, como antes.
+  let foto = {}, nAvisos = 0;
+  const abre = () => { foto = structuredClone(v); nAvisos = avisos.length; };
+  const caiu = async (passo, e) => {
+    if (AVISO_CERTO.ligado === false) throw e;
+    for (const k of Object.keys(v)) delete v[k];
+    Object.assign(v, foto); avisos.length = nAvisos;
+    (feito.falhas = feito.falhas || []).push({ passo, erro: curto((e && e.message) || e, 100) });
+    lista.splice(0, lista.length, ...(await P.tarefas()));
+  };
+  abre();
+  try { const conferiu = P.voltarAgora ? await P.voltarAgora(agora) : []; if (conferiu.length) feito.conferiu = conferiu; } catch (e) { await caiu('conferir de novo', e); }
+  lista.splice(0, lista.length, ...(await P.tarefas()));
   let mudouLista = false;
 
   // 1) Perguntas paradas esperando o Leonardo.
@@ -1026,10 +1038,14 @@ export async function vigiar(P, agora = Date.now()) {
   const novo = VIGIA.PERG_ACORDADO !== false;
   const quieto = VIGIA.MADRUGADA_QUIETA !== false && !acordado;   // V3: só o que não é urgente fica quieto
   // Aviso da manhã: uma vez por dia, na primeira volta das 7 h (fora disso não sai, nem no dia em que liga).
+  // S5: o relógio ficou parado a hora do bom dia inteira: ele sai na 1ª volta depois (até o meio-dia), só com o que mais ninguém
+  // conta (PC sem sinal, prontas e erros da noite); pergunta e gasto guardado já saem sozinhos nessa volta, como antes.
+  const hojeCedo = Date.parse(diaBR(agora) + 'T00:00:00Z') + (3 + VIGIA.PERG_MANHA) * 3600e3;
+  const tardeManha = (AVISO_CERTO.ligado !== false && hAgora > VIGIA.PERG_MANHA && hAgora < 12 && v.rodou > hojeCedo - 12 * 3600e3 && v.rodou < hojeCedo);
   const fazManha = novo && hAgora === VIGIA.PERG_MANHA && v.manhaDia !== diaBR(agora);
   if (fazManha) v.manhaDia = diaBR(agora);
   // 29AE: bom dia (ver BOM_DIA): na mesma volta das 7 h, uma vez por dia.
-  const bomDia = BOM_DIA.ligado !== false && hAgora === VIGIA.PERG_MANHA && v.bomDiaDia !== diaBR(agora);
+  const bomDia = BOM_DIA.ligado !== false && (hAgora === VIGIA.PERG_MANHA || tardeManha) && v.bomDiaDia !== diaBR(agora);
   if (bomDia) v.bomDiaDia = diaBR(agora);
   const encerrar = t => {
     encerrarPergunta(t, agora);
@@ -1038,6 +1054,9 @@ export async function vigiar(P, agora = Date.now()) {
     delete v.perg[t.id];
     P.avisarMudanca(t.id, t);
   };
+  let linhasManha = '', encNoite = [];
+  abre();
+  try {   // passo: perguntas
   const logins = (await s.get('pcLogins')) || {};
   for (const t of lista) {
     if (t.estado !== 'pergunta') continue;
@@ -1122,7 +1141,7 @@ export async function vigiar(P, agora = Date.now()) {
       texto: ultimos.map(linhaPerg).join('\n') + '\nSem resposta, encerro em 1 h (o que já foi feito continua feito). Responda pelo Claude (é só dizer o número, ex.: P1).' });
     feito.ultimo = ultimos.map(t => t.id);
   }
-  const linhasManha = manha.map(({ t, ultimo }) => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + (ultimo ? ' (último aviso: encerra em 1 h)' : '') +
+  linhasManha = manha.map(({ t, ultimo }) => '• ' + (t.num ? 'P' + t.num + ' · ' : '') + nome(t.pc || 'pc1') + (ultimo ? ' (último aviso: encerra em 1 h)' : '') +
     (perguntaDe(t, 120) || '\n  ' + curto(t.texto))).join('\n');
   if (manha.length) {   // aviso único das 7 h: todas as perguntas abertas de todos os PCs, sem seq de tarefa
     if (!bomDia) avisos.push({ titulo: manha.length === 1 ? 'Bom dia: 1 pergunta aberta' : 'Bom dia: ' + manha.length + ' perguntas abertas',
@@ -1130,7 +1149,6 @@ export async function vigiar(P, agora = Date.now()) {
     feito.manha = manha.map(m => m.t.id);
   }
   // 32AY: encerrada de madrugada (regime antigo) não toca o celular: o aviso fica guardado e sai acordado.
-  let encNoite = [];
   const linhasEnc = lista.filter(t => feito.encerradas.includes(t.id)).map(t => '• ' + curto(t.texto) + ' (' + nome(t.pc || 'pc1') + ')');
   if (feito.encerradas.length && quieto && novo) v.encGuardadas = [].concat(v.encGuardadas || []).concat(linhasEnc).slice(-10);
   // Revisor BS: a que encerra NA volta das 7 h (último aviso às 22 h, encerra só acordado) também vai dentro do bom dia
@@ -1143,10 +1161,12 @@ export async function vigiar(P, agora = Date.now()) {
     delete v.encGuardadas;
   }
   if (mudouLista) await P.gravarTarefas(lista);
+  } catch (e) { manha.length = 0; linhasManha = ''; encNoite = []; await caiu('perguntas', e); if (fazManha) delete v.manhaDia; }
 
   // 25T: PCs sem vaga com tarefa esperando vaga (e as vagas dos outros, só para informar).
   const cheios = {}, vagas = {};
-  if (VIGIA.PC_CHEIO !== false) {
+  abre();
+  if (VIGIA.PC_CHEIO !== false) try {
     for (const pc of pcs) {
       const info = await s.get('pcInfo:' + pc.id);
       if (info && typeof info.livres === 'number' && info.livres > 0 && agora - (info.recebido || 0) < VIGIA.OFFLINE_MS) vagas[pc.id] = info.livres;
@@ -1154,11 +1174,13 @@ export async function vigiar(P, agora = Date.now()) {
       const fila = filaVaga(lista, pc.id);
       if (fila.length) cheios[pc.id] = { info, fila };
     }
-  }
+  } catch (e) { await caiu('vagas', e); }
 
   // 1b) 18/12: tarefa rodando sem passo novo (travada ou num comando que não acaba) → aviso na hora, uma vez por parada.
   // 18/12 (empurrão): antes do aviso, se dá, pede UMA vez à própria tarefa que mude de caminho (P.empurrar); o aviso
   // só sai se, depois de mais metade do limite, ainda não houver passo novo.
+  abre();
+  try {   // passo: tarefa sem passo novo
   v.trav = v.trav || {};
   const travadas = [], empurradas = [];
   const rodandoIds = new Set();
@@ -1209,9 +1231,11 @@ export async function vigiar(P, agora = Date.now()) {
         (travadas.every(continuacaoParada) ? '\nO PC recebeu e não começou. Confira o PC ou mande de novo.'
           : '\nPode estar travada ou num comando longo. Se continuar assim, o tempo da tarefa acaba e ela para sozinha.') });
   }
+  } catch (e) { await caiu('tarefa sem passo novo', e); }
 
   // 1c) 18/12: vez justa na tela (ver VIGIA.VEZ_JUSTA_MS).
-  if (VIGIA.VEZ_JUSTA_MS > 0 && P.telaDe) {
+  abre();
+  if (VIGIA.VEZ_JUSTA_MS > 0 && P.telaDe) try {
     let mudouVez = false;
     for (const pc of pcs) {
       const dono = await P.telaDe(pc.id, lista);
@@ -1232,12 +1256,13 @@ export async function vigiar(P, agora = Date.now()) {
       if (!quieto) avisos.push({ titulo: 'Vez na tela', opcoes: { tarefa: dono.id }, texto: nome(pc.id) + ': "' + curto(dono.texto, 40) + '" usava a tela há ' + idade(segura) + '. Deu a vez para "' + curto(outra.texto, 40) + '", que esperava. Ela continua sozinha depois.' });
     }
     if (mudouVez) await P.gravarTarefas(lista);
-  }
+  } catch (e) { await caiu('vez na tela', e); }
 
   // 1e) 28Y (antes do 1d, para o aviso de PC cheio saber quem já ganhou o botão): botão "Mandar p/ outro PC" (um por tarefa; nunca muda de PC sem o toque dele).
   v.outro = v.outro || {};
   const absorveu = new Set();   // Revisor AI: PCs cujo "parou de responder" já foi no aviso do botão nesta volta
-  if (OUTRO_PC.ligado !== false && P.podeMudarPc && P.botaoOutroPc) {
+  abre();
+  if (OUTRO_PC.ligado !== false && P.podeMudarPc && P.botaoOutroPc) try {
     const naFila = new Set(lista.filter(t => t.estado === 'fila').map(t => t.id));
     const hO = horaBRnum(agora);
     if (hO >= VIGIA.PERG_MANHA && hO < VIGIA.PERG_NOITE) {
@@ -1264,10 +1289,12 @@ export async function vigiar(P, agora = Date.now()) {
       }
     }
     for (const id of Object.keys(v.outro)) if (!naFila.has(id)) delete v.outro[id];
-  }
+  } catch (e) { await caiu('mandar para outro PC', e); }
 
   // 1d) 25T: PC cheio com tarefa esperando vaga há mais de 15 min → um aviso por PC (no máximo 1 a cada 60 min).
   // Só com ele acordado (7 h às 23 h de Brasília): PC cheio de madrugada não acorda ninguém.
+  abre();
+  try {   // passo: PC cheio
   v.cheio = v.cheio || {};
   const hCheio = horaBRnum(agora);
   for (const [id, c] of Object.entries(hCheio >= VIGIA.PERG_MANHA && hCheio < VIGIA.PERG_NOITE ? cheios : {})) {
@@ -1284,8 +1311,12 @@ export async function vigiar(P, agora = Date.now()) {
       texto: nome(id) + ' cheio: ' + rod + ' rodando, ' + c.fila.length + ' esperando (a mais velha há ' + idade(agora - velha) + ').' +
         (outros.length ? '\n' + outros.join(' · ') + ' (só para saber: nenhuma tarefa muda de PC sozinha).' : '') });
   }
+  } catch (e) { await caiu('PC cheio', e); }
 
   // 2) PC que caiu com tarefa esperando por ele.
+  const caidos = [];   // S5: caiu antes e continua caído (o aviso da madrugada sai calado): entra no bom dia, com som
+  abre();
+  try {   // passo: PC fora do ar
   for (const pc of pcs) {
     if (!pcDele(pc)) { delete v.offline[pc.id]; continue; }   // 33BI: PC de outra pessoa só aparece no painel
     const visto = (await s.get('pcVisto:' + pc.id)) || 0;
@@ -1298,6 +1329,7 @@ export async function vigiar(P, agora = Date.now()) {
       }
       delete v.offline[pc.id]; continue;
     }
+    if (abertas && v.offline[pc.id] === visto && AVISO_CERTO.ligado !== false) caidos.push('• ' + (pc.apelido || pc.nome) + (visto ? ': sem sinal há ' + idade(agora - visto) : ': ainda não deu sinal') + ', com ' + abertas + ' tarefa(s) esperando.');
     if (!abertas || v.offline[pc.id] === visto) continue;
     v.offline[pc.id] = visto;
     feito.offline.push(pc.id);
@@ -1307,12 +1339,16 @@ export async function vigiar(P, agora = Date.now()) {
     avisos.push({ titulo: (pc.apelido || pc.nome) + ' parou de responder', opcoes: { pc: pc.id },
       texto: (visto ? 'Sem sinal há ' + idade(agora - visto) : 'Ainda não deu sinal') + ', com ' + abertas + ' tarefa(s) esperando. Confira se o PC está ligado e com internet. Se só o agente caiu, ele volta sozinho em 1 a 2 min.' });
   }
+  } catch (e) { caidos.length = 0; await caiu('PC fora do ar', e); }
 
   // 3) Gasto do dia acima do normal.
-  const gasto = (await s.get('pcGasto')) || {};
-  const hoje = diaBR(agora);
+  let gasto = null, custoHoje = 0;
+  const hoje = diaBR(agora), gastoNoite = [];   // 29AE: com o bom dia, o gasto guardado vai dentro dele
+  abre();
+  try {   // passo: gasto do dia
+  gasto = (await s.get('pcGasto')) || {};
   const antes = Object.keys(gasto).filter(d => d < hoje).sort().slice(-7);
-  const custoHoje = (gasto[hoje] && gasto[hoje].total && gasto[hoje].total.custo) || 0;
+  custoHoje = (gasto[hoje] && gasto[hoje].total && gasto[hoje].total.custo) || 0;
   if (antes.length >= 3) {
     const media = antes.reduce((a, d) => a + ((gasto[d].total && gasto[d].total.custo) || 0), 0) / antes.length;
     const nivel = custoHoje >= VIGIA.GASTO_MIN_USD && media > 0 ? (custoHoje > 3 * media ? 2 : custoHoje > VIGIA.GASTO_X * media ? 1 : 0) : 0;
@@ -1329,25 +1365,27 @@ export async function vigiar(P, agora = Date.now()) {
       else { v.gastoGuardado = [].concat(v.gastoGuardado || []).filter(g => g.dia !== hoje); avisos.push(aviso); }
     }
   }
-  const gastoNoite = [];   // 29AE: com o bom dia, o gasto guardado vai dentro dele
   if (v.gastoGuardado && !quieto) {   // V3: o gasto alto que caiu de madrugada sai na primeira volta acordado
     for (const g of [].concat(v.gastoGuardado)) {
       const ontem = g.dia !== hoje;
       const a = { titulo: ontem ? 'Gasto dos PCs alto ontem' : g.titulo, texto: (ontem ? g.texto.replace(/^Hoje:/, 'Ontem:') : g.texto) };
-      if (bomDia) gastoNoite.push(a);
+      if (bomDia && !tardeManha) gastoNoite.push(a);
       else avisos.push({ titulo: a.titulo, texto: a.texto + '\n(Guardado da madrugada.)' });
     }
   }
   if (!quieto || ![].concat(v.gastoGuardado || []).length) delete v.gastoGuardado;
+  } catch (e) { gasto = null; gastoNoite.length = 0; await caiu('gasto do dia', e); }
 
   // 29AE: o aviso do bom dia (tarefas da noite por PC, erros, gasto guardado e perguntas esperando).
-  if (bomDia) {
+  abre();
+  if (bomDia) try {
     const ini = Date.parse(hoje + 'T00:00:00Z') + 3 * 3600e3 - (24 - BOM_DIA.DESDE_HORA) * 3600e3;
     const daNoite = e => lista.filter(t => !t.interna && t.estado === e && (t.atualizado || t.criado || 0) >= ini && (t.atualizado || t.criado || 0) <= agora)
       .sort((a, b) => (a.atualizado || a.criado || 0) - (b.atualizado || b.criado || 0));
     const prontas = daNoite('feita'), erros = daNoite('erro');
     const perg = novo ? manha.map(m => m.t) : lista.filter(t => t.estado === 'pergunta');
     const partes = [];
+    if (caidos.length) partes.push('PC sem sinal (confira se está ligado e com internet):\n' + caidos.join('\n'));
     if (prontas.length) {
       const ids = [...new Set(prontas.map(t => t.pc || 'pc1'))];
       let usadas = 0;
@@ -1391,12 +1429,18 @@ export async function vigiar(P, agora = Date.now()) {
     feito.bomDia = { prontas: prontas.length, erros: erros.length, gasto: gastoNoite.length, perguntas: perg.length, encerradas: encNoite.length, saiu: partes.length > 0, ...(madr && partes.length ? { madrugada: madr } : {}) };
     // Revisor AI: pergunta com dinheiro em jogo não perde o destaque (prioridade 4, como o aviso das 7 h de antes).
     // Revisor BC: a pergunta que só ele fecha (VIGIA.GUARDA: campanha, anúncio, publicação) também leva prioridade alta.
-    const prio = perg.some(t => temDinheiro(t.texto + '\n' + (t.resposta || '')) || naoEncerra(t)) ? Math.max(4, BOM_DIA.PRIORIDADE) : BOM_DIA.PRIORIDADE;
+    const prio = caidos.length || perg.some(t => temDinheiro(t.texto + '\n' + (t.resposta || '')) || naoEncerra(t)) ? Math.max(4, BOM_DIA.PRIORIDADE) : BOM_DIA.PRIORIDADE;
     if (partes.length) avisos.push({ titulo: BOM_DIA.TITULO, opcoes: { prioridade: prio }, texto: partes.join('\n\n') });
+  } catch (e) {   // tenta de novo no próximo minuto; o que já estava pronto sai agora, no aviso simples
+    await caiu('bom dia', e); delete v.bomDiaDia;
+    if (encNoite.length) v.encGuardadas = encNoite;
+    avisos.push(...gastoNoite);
+    if (manha.length) avisos.push({ titulo: 'Bom dia: ' + manha.length + (manha.length === 1 ? ' pergunta aberta' : ' perguntas abertas'), texto: linhasManha + '\nResponda pelo Claude (é só dizer o número, ex.: P1).' });
   }
 
   // 4) Resumo da noite (uma vez por dia, depois das 22 h).
-  if (horaBRnum(agora) >= VIGIA.RESUMO_HORA && v.resumoDia !== hoje) {
+  abre();
+  if (gasto && horaBRnum(agora) >= VIGIA.RESUMO_HORA && v.resumoDia !== hoje) try {   // S5: sem ler o gasto, espera a volta seguinte (não inventa zero)
     v.resumoDia = hoje;
     const n = (gasto[hoje] && gasto[hoje].total && gasto[hoje].total.n) || 0;
     const porPc = pcs.map(p => { const g = gasto[hoje] && gasto[hoje]['pc:' + p.id]; return g ? (p.apelido || p.nome) + ' ' + g.n + ' (US$ ' + g.custo.toFixed(2) + ')' : null; }).filter(Boolean);
@@ -1419,14 +1463,17 @@ export async function vigiar(P, agora = Date.now()) {
       texto: n + ' tarefas, US$ ' + custoHoje.toFixed(2) + ' (equivalente).' + (porPc.length ? '\n' + porPc.join(' · ') : '') +
         (porPcFeito.length ? '\n\n' + porPcFeito.join('\n\n') : '') + (erros ? '\n\n' + erros + ' com erro hoje.' : '') +
         (esperando ? '\n' + esperando + ' esperando resposta sua.' : '\nNada esperando você.') + (melhorar ? '\n\n' + melhorar : '') });
-  }
+  } catch (e) { await caiu('resumo da noite', e); }
 
   v.rodou = agora;
+  // S5: os avisos vão junto da marca; se o servidor reiniciar antes de mandar todos, a volta seguinte manda (o anti-duplicado barra os que saíram).
+  if (AVISO_CERTO.ligado !== false) { avisos.unshift(...[].concat(v.saindo || [])); if (avisos.length) v.saindo = avisos; else delete v.saindo; }
   await s.put('pcVigia', v);
   // 18/12: passa pelo anti-duplicado do ParteDoPC (mesmo título + texto não sai 2 vezes em 10 min).
   // 18/12: aviso de UMA tarefa leva opcoes.tarefa (o celular troca o aviso anterior dela); resumo e gerais vão sem.
   // Revisor 24P (bug 8): lembrete de UMA pergunta usa o mesmo seq do aviso dela → leva botões novos (os velhos saem).
   for (const a of avisos) { try { await (a.botoes && a.opcoes ? P.avisarLembrete(a.texto, a.titulo, a.opcoes) : a.opcoes ? P.avisar(a.texto, a.titulo, a.opcoes) : P.avisar(a.texto, a.titulo)); } catch (e) { /* segue */ } }
+  if (v.saindo) { const g = await s.get('pcVigia'); if (g && g.rodou === agora) { delete g.saindo; await s.put('pcVigia', g); } }
   feito.avisos = avisos.length;
   return feito;
 }

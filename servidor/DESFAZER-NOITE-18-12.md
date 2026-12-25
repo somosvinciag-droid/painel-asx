@@ -167,3 +167,5 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: respostas magras, gasto da tarefa inteira e dado sensível fora das listas (tudo) | `MAGRO.ligado` | Sim |
 | — | 24/12: listar, estado, gasto e ver sem campo vazio, zero, normal ou repetido | `MAGRO.FORMA` | Sim |
 | — | 24/12: Pix, boleto, cartão, CPF e senha não aparecem em lista, só em ver_tarefa_pc | `MAGRO.SENSIVEL` | Sim |
+| — | 24/12: aviso que o ntfy recusou é tentado de novo; passo quebrado do vigia não cala os outros; relógio parado vira aviso; PC caído da madrugada entra no bom dia | `AVISO_CERTO.ligado` | Sim |
+| — | 25/12: fila parada com a memória do PC cheia: um aviso com o motivo certo | `FILA_MEMORIA.ligado` | Sim |
