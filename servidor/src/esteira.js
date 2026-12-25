@@ -185,7 +185,7 @@ export const REGRAS_TELA = '\n\nREGRAS FIXAS DO LEONARDO (tarefa de tela):' +
 // a próxima tarefa de tela do MESMO PC, MESMO lugar e MESMO cliente recebe as 2 últimas como dica.
 // Desligar: RECEITAS.LIGADAS = false (tudo) ou sem_receita = true na tarefa.
 export const RECEITAS = { LIGADAS: true, GUARDAR: 3, USAR: 2, MAX_LETRAS: 400, MAX_CHAVES: 300 };
-const LUGARES = [
+export const LUGARES = [
   ['google-ads', t => /google ads|adwords/.test(t)],
   ['merchant-center', t => /merchant center/.test(t)],
   ['meu-negocio', t => /meu negocio|perfil da empresa|google business|perfil do google/.test(t)],
@@ -253,13 +253,19 @@ export function abasN(info) {
 const ABA_SIM = /\b(sites?|navegador|chrome|meta|facebook|instagram|shopee|tiktok|google ads|merchant center|meu negocio|gerenciador|business|loja integrada|mercado livre|youtube|anuncios?|campanhas?)\b|https?:\/\/|www\./;
 const ABA_NAO = /\b(editor|arquivos?|pastas?|area de trabalho|desktop|windows|explorador|programas?|mouse|teclado|videos?|render\w*|ffmpeg|mp4|instal\w*|baix(ar|e|a|ou)|download\w*|upload\w*|anex\w*|imprim\w*|impressora)\b/;
 // Pedido só de navegador (fala de site/Meta/Shopee… e não de editor, arquivo local, programa, mouse, vídeo, instalar).
-export function soNavegador(t) {
-  if (!t || t.semAba || t.tela === false || t.pasta === 'editor' || ['video', 'manutencao', 'arquivos'].includes(t.tipo)) return false;
-  let x = semNegacoes(semAcento(t.texto));
-  if (CONSERTOS.FILA) x = semCaminhos(x)
+import { tirarProibidos, tirarFalsoArquivo, pedeEdge } from './fila_motivo.js';   // 24/12: fila à toa
+export { FILA } from './fila_motivo.js';
+export function soNavegador(t) { return !!t && !t.semAba && porqueTela(t) === null; }
+// null = só navegador (vai para uma aba); senão, por que precisa da tela inteira, em palavras simples.
+export function porqueTela(t) {
+  if (!t || t.tela === false || t.pasta === 'editor' || ['video', 'manutencao', 'arquivos'].includes(t.tipo)) return 'não é tarefa só de navegador';
+  let x = semNegacoes(tirarProibidos(semAcento(t.texto)));
+  if (pedeEdge(x)) return 'é no Edge, e as abas são do Chrome';
+  if (CONSERTOS.FILA) x = tirarFalsoArquivo(semCaminhos(x))
     .replace(/\bsem (usar |mexer (no |em )?|tocar (no |em )?|abrir |precisar d[eo] )?(o |a |os |as )?(mouse|teclado|programas?|arquivos?|baixar|download|instalar)( e (o )?teclado| nem (o )?teclado)?\b/g, ' ')
     .replace(/\b(salv|grav|guard|escrev|anot|registr)\w* [^.;!?\n]{0,80}?\b(arquivos?|pastas?)\b/g, m => /\b(baix|download|upload|anex|envi|sub(ir|a)|video|imag|foto)/.test(m) ? m : ' ');
-  return ABA_SIM.test(x) && !ABA_NAO.test(x);
+  const nao = x.match(ABA_NAO);
+  return nao ? 'o pedido fala em "' + nao[0] + '"' : ABA_SIM.test(x) ? null : 'o pedido não diz que é só site';
 }
 // Cliente + site da tarefa (mesma chave = mesmo login: não rodam juntas em abas). null = não deu para saber.
 export function chaveAba(t) {

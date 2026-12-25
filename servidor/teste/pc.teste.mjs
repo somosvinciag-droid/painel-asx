@@ -5296,7 +5296,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   const T24b = await import('../src/tipo.js'); if (!process.env.COM_TIPO) Object.assign(T24b.TIPO, { OBJETIVO: true, PESADA: true, FAIXA: true });   // 24/12
   const T23 = await import('../src/trava.js');   // 23/12: trava do valor atual
   const C24 = await import('../src/comando.js');   // 24/12: comandos diretos
-  const V24 = { ...(await import('../src/voltas.js')), ...(await import('../src/perguntas.js')), ...(await import('../src/porta.js')), ...(await import('../src/tapar.js')) };   // 24/12: voltas extras, perguntas e perguntas; 25/12: portatapar segredo
+  const V24 = { ...(await import('../src/voltas.js')), ...(await import('../src/perguntas.js')), ...(await import('../src/porta.js')), ...(await import('../src/tapar.js')), ...(await import('../src/bloqueio.js')) };   // 24/12: voltas extras, perguntas e perguntas; 25/12: portatapar segredo
   const R23 = await import('../src/revisor.js'); consertos22(true);   // 22/12: 3 consertos (a conferência é do padrão do código)
   const objDe = o => (Object.prototype.hasOwnProperty.call(M, o) ? M[o] : Object.prototype.hasOwnProperty.call(E, o) ? E[o] : Object.prototype.hasOwnProperty.call(I22, o) ? I22[o] : Object.prototype.hasOwnProperty.call(R23, o) ? R23[o] : Object.prototype.hasOwnProperty.call(T23, o) ? T23[o] : Object.prototype.hasOwnProperty.call(C24, o) ? C24[o] : Object.prototype.hasOwnProperty.call(V24, o) ? V24[o] : T24b[o]);
   const PADRAO_NAO = ['CEDO.AGIR'];   // nasce desligado (só mede)

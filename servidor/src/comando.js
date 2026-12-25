@@ -14,7 +14,7 @@
 // Desligar: ajustar_pc { interruptor: "COMANDO.ligado", valor: false } (ou "COMANDO.FIGURAS" só para as figuras).
 import { acharFicha, citados, fichas } from './fichas.js';
 
-export const COMANDO = { ligado: true, FIGURAS: true, LIMITE_MIN: 5, LIMITE_PESADO_MIN: 20, VERSAO_MIN: '1.15.0' };
+export const COMANDO = { ligado: true, FIGURAS: true, GUIA: true, LIMITE_MIN: 5, LIMITE_PESADO_MIN: 20, VERSAO_MIN: '1.15.0' };
 export const FIGURA = { MAX: 3, KB: 400, HORAS: 24, GUARDADAS: 60, INDICE: 'pcFigs' };
 const PESADOS = ['preparo', 'letreiro', 'trocar', 'pedido'];   // transcreve, corta ou monta: precisa de mais tempo
 

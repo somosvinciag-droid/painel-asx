@@ -78,6 +78,8 @@ export function tetoDoPedido(texto) {
   }
   return 0;
 }
+// O pedido sem cuidados, caminhos e "volte com" (limite.js lê as etapas daqui).
+export const servicoEm = texto => semCuidados(semLugares(semVolta(limpo(texto))));
 // Que serviço é. lugar = chave do lugar da tarefa de tela (chaveReceita), le = só lê.
 export function trabalhoDe({ texto, tela, pasta, tipo, lugar, le }) {
   if (pasta === 'editor' || tipo === 'video') return 'editor';

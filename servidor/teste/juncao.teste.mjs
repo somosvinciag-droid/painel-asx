@@ -89,14 +89,14 @@ const agora = Date.now();
 // ---------- B. figuras
 {
   const P = await novo({ versao: 'agente 1.15.0 · editor 2.30.0' }), grande = JPG(136000);
-  const r = await P.comando('COMANDO: pc quadros --video a', '3 quadros', 'feita', { figuras: [1, 2, 3].map(i => ({ nome: i + '.jpg', dados: grande })) });
+  const r = await P.comando('COMANDO: preparo quadros --arquivo a', '3 quadros', 'feita', { figuras: [1, 2, 3].map(i => ({ nome: i + '.jpg', dados: grande })) });
   conf('B1 três figuras de 400 KB: cada uma na chave dela, nenhuma passa do teto', (await P.lerFiguras(r.id)).length === 3 && (await P.lerFiguras(r.id)).every(x => x === grande), r);
   await P.fim(r.id, '3 quadros', 'feita', { sessao: '', figuras: [{ nome: '1.jpg', dados: JPG(9) }] });
   conf('B2 o PC mandou o mesmo fim outra vez: o índice não dobra', P.m.get(FIGURA.INDICE).filter(x => x.id === r.id).length <= 3, P.m.get(FIGURA.INDICE));
   off += 24 * H + MIN; await P.vigiar(Date.now());
   conf('B3 passou de 24 h: nenhuma figura sobra guardada', ![...P.m.keys()].some(k => k.startsWith('pcFig:')) && !P.m.get(FIGURA.INDICE).length, [...P.m.keys()].filter(k => k.startsWith('pcFig')));
   conf('B4 e a tarefa continua abrindo', (await P.ver(r.id)).estado === 'feita'); off = 0;
-  const q = await P.comando('COMANDO: pc quadros --video b', 'cortada', 'feita', { figuras: [{ nome: 'x.jpg', dados: grande + grande }, { nome: 'y.jpg', dados: grande.slice(0, 100) + '\n' }, { nome: 'z.jpg' }, null, 7] });
+  const q = await P.comando('COMANDO: preparo quadros --arquivo b', 'cortada', 'feita', { figuras: [{ nome: 'x.jpg', dados: grande + grande }, { nome: 'y.jpg', dados: grande.slice(0, 100) + '\n' }, { nome: 'z.jpg' }, null, 7] });
   conf('B5 figura grande demais, quebrada ou vazia: fica o texto, sem erro', q.estado === 'feita' && q.resposta === 'cortada' && !q.figuras, q);
 }
 // ---------- C. perguntas: as que não podem fechar sozinhas e a que pode

@@ -69,7 +69,7 @@ async function novo(versao = 'agente 1.15.0 · editor 2.30.0') {
 { // nada automático volta para o PC
   const P = await novo();
   for (const [txt, est, nome] of [['Não encontrei nenhum vídeo; não consegui', 'feita', 'negativa'], ['HTTP 503 service unavailable, timeout', 'erro', 'erro passageiro'], ['Publiquei e aguardando análise do Google', 'feita', 'parece esperando'], ['NÃO RODEI: não existe', 'erro', 'recusado']]) {
-    const p = P.T({ texto: 'COMANDO: leituras google --cliente x', revisar: true }); await P.responde(txt, est, { sessao: 'sessao-12345678' });
+    const p = P.T({ texto: 'COMANDO: leituras contas', revisar: true }); await P.responde(txt, est, { sessao: 'sessao-12345678' });
     const r = await p;
     conf(nome + ': entrega como veio, nada volta sozinho ao PC', r.estado === est && r.resposta === txt && !(await P.poll()).length, r);
   }
@@ -117,7 +117,7 @@ async function novo(versao = 'agente 1.15.0 · editor 2.30.0') {
 }
 { // figuras
   const P = await novo();
-  const p = P.mcp('tarefa_no_pc', { pc: L, tela: false, texto: 'COMANDO: pc quadros --video a --em 1,2,3' });
+  const p = P.mcp('tarefa_no_pc', { pc: L, tela: false, texto: 'COMANDO: preparo quadros --arquivo a --em 1,2,3' });
   const g = JPG(133000);   // ~390 KB
   const it = await P.responde('3 quadros', 'feita', { figuras: [{ nome: 'a.jpg', dados: g }, { nome: 'b.jpg', dados: 'lixo' }, { nome: 'c<>.jpg', dados: JPG(20) }, { nome: 'd.jpg', dados: JPG(30) }, { nome: 'e.jpg', dados: JPG(40) }] });
   let r = await p;
@@ -142,7 +142,7 @@ async function novo(versao = 'agente 1.15.0 · editor 2.30.0') {
 }
 { // previsão das tarefas normais e descrição
   const P = await novo();
-  for (let i = 0; i < 6; i++) { const p = P.T({ texto: 'COMANDO: preparo listar --pasta gravacoes' }); let l = []; for (let k = 0; k < 20 && !l.length; k++) l = await P.poll(); off += 4 * 60e3; await P.fim(l[0].id, 'ok'); await p; }
+  for (let i = 0; i < 6; i++) { const p = P.T({ texto: 'COMANDO: preparo folha --arquivo a' }); let l = []; for (let k = 0; k < 20 && !l.length; k++) l = await P.poll(); off += 4 * 60e3; await P.fim(l[0].id, 'ok'); await p; }
   const n = await P.T({ texto: 'escreva algo' });
   conf('comando de segundos não estraga a previsão das tarefas com IA (nem entra na base das parecidas)', n.id && /^não sei prever/.test(n.previsao) && !(P.m.get('pcBase') || []).length, n);
   const g = await P.ferramenta('gasto_pc', {}, U);

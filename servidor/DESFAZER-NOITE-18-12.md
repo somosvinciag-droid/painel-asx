@@ -128,6 +128,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 23/12: quantos minutos a leitura do valor vale | `TRAVA.LEITURA_MIN` | Sim |
 | — | 24/12: "COMANDO: programa subcomando" roda no PC sem abrir a IA (agente 1.15.0+) | `COMANDO.ligado` | Sim |
 | — | 24/12: as figuras (JPG) do comando voltam para a conversa; ficam guardadas 24 h | `COMANDO.FIGURAS` | Sim |
+| — | 24/12: comando mal escrito, que não existe ou que o PC não sabe volta na hora, sem criar tarefa | `COMANDO.GUIA` | Sim |
 | — | 24/12: limite em minutos do comando comum | `COMANDO.LIMITE_MIN` | Sim |
 | — | 24/12: limite em minutos do comando pesado (preparo) | `COMANDO.LIMITE_PESADO_MIN` | Sim |
 | — | 24/12: "manutenção do PC" (5 min) só quando o objetivo é o próprio PC, não por palavra solta como "disco" no fim do pedido | `TIPO.OBJETIVO` | Sim |
@@ -136,6 +137,9 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: previsão em faixa pelas tarefas parecidas, ou "não sei prever" | `TIPO.FAIXA` | Sim |
 | — | 24/12: comando demorado roda no PC sem a IA acordada; a mesma conversa volta quando ele acaba | `SOLTO.ligado` | Sim |
 | — | 24/12: a tarefa que terminou esperando ele largar o mouse volta sozinha em 10 min (PC com conector antigo) | `ESPERA_USO.VOLTA` | Sim |
+| — | 24/12: quem espera na fila diz por quem, por quê e quanto falta (ver_tarefa_pc e estado_pc) | `FILA.DIZ` | Sim |
+| — | 24/12: "baixar verba", "NÃO: ..." e "Minhas instalações" não tiram a tarefa das abas; pedido no Edge já nasce na tela | `FILA.NAVEGADOR` | Sim |
+| — | 24/12: urgente que volta da aba para a tela pede a vez na hora | `FILA.URGENTE` | Sim |
 | — | 24/12: volta extra só quando pode mudar a resposta (desliga tudo daqui para baixo, menos perguntas) | `VOLTAS.ligado` | Sim |
 | — | 24/12: não insiste em leitura que veio quase inteira quando o pedido já diz "senão escreva não li" | `VOLTAS.LACUNA` | Sim |
 | — | 24/12: não insiste quando já contou 3 caminhos ou parou num QR code | `VOLTAS.TENTOU` | Sim |
@@ -148,3 +152,9 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: resposta de fato (qual conta, Chrome, pasta) vai junto do próximo pedido igual | `JA_DISSE.ligado` | Sim |
 | — | 25/12: teto no tamanho do pedido (16 KB sem chave, 24 MB com chave) e 4 códigos de ligar PC por endereço de internet | `PORTA.ligado` | Sim |
 | — | 24/12: senha, código, chave, cartão e link com chave não saem no celular, no painel, nas listas nem no arquivo (o PC e o ver_tarefa_pc com id recebem inteiro) | `TAPAR.ligado` | Sim |
+| — | 24/12: limite certo na primeira para tarefa pesada (muitos vídeos, navegador + vídeo, montar versão, espera escrita no pedido) | `LIMITE_CERTO.ligado` | Sim |
+| — | 24/12: "não consegui" por bloqueio (site barrou, login, código, limite, permissão): diz onde parou e quem resolve, e avisa o próximo pedido | `BLOQUEIO.ligado` | Sim |
+| — | 24/12: só a parte de não insistir no bloqueio | `BLOQUEIO.INSISTIR` | Sim |
+| — | 24/12: deu certo e faltou um pedaço: a volta pede só o pedaço | `BLOQUEIO.ITEM` | Sim |
+| — | 24/12: a linha "Parou em: ..." no começo da entrega | `BLOQUEIO.LINHA` | Sim |
+| — | 24/12: o aviso no próximo pedido para o mesmo site neste PC (dura `BLOQUEIO.HORAS`, 6) | `BLOQUEIO.AVISO` | Sim |
