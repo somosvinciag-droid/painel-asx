@@ -104,6 +104,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | Conserto | O que faz | Interruptor | Sem publicar? |
 |---|---|---|---|
 | 1 | O revisor confere uma vez: achou erro, corrige e entrega (antes, até 2 conferidas) | `REVISOR.UMA_VEZ` | Sim |
+| 1 | 24/12: o parecer do revisor vale pela 1ª palavra da 1ª linha; na dúvida, não aprova | `REVISOR.PRIMEIRA_PALAVRA` | Sim |
 | 2a | Tarefa de tela começa com pelo menos 20 min | `CONSERTOS.NAVEGADOR_MIN` | Sim (número) |
 | 2b | Tarefa de arquivo começa com pelo menos 10 min | `CONSERTOS.ARQUIVOS_MIN` | Sim (número) |
 | 2c | O nome da pasta "Claude no PC" no pedido não vira manutenção (5 min, fora das abas) | `CONSERTOS.CAMINHO` | Sim |
@@ -143,6 +144,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: volta extra só quando pode mudar a resposta (desliga tudo daqui para baixo, menos perguntas) | `VOLTAS.ligado` | Sim |
 | — | 24/12: não insiste em leitura que veio quase inteira quando o pedido já diz "senão escreva não li" | `VOLTAS.LACUNA` | Sim |
 | — | 24/12: não insiste quando já contou 3 caminhos ou parou num QR code | `VOLTAS.TENTOU` | Sim |
+| — | 24/12: "1 anúncio em análise" em tarefa só de leitura é a resposta, não faz o PC voltar | `VOLTAS.SITUACAO` | Sim |
 | — | 24/12: não pede print de tarefa que só olhou | `VOLTAS.PRINT` | Sim |
 | — | 24/12: revisor marca [ERRO]/[FALTOU]; detalhe de forma não volta ao PC | `VOLTAS.FORMA` | Sim |
 | — | 24/12: erro que se conserta com o que já foi lido sai corrigido na própria revisão | `VOLTAS.UMA_VOLTA` | Sim |
@@ -161,3 +163,4 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: o aviso no próximo pedido para o mesmo site neste PC (dura `BLOQUEIO.HORAS`, 6) | `BLOQUEIO.AVISO` | Sim |
 | — | 24/12: PC que cai, volta ou manda o fim duas vezes: tarefa não fica presa nem é feita duas vezes | `SEM_DONO.ligado` | Sim |
 | — | 25/12: mistura de clientes: nome junto, plural, site, arquivo, endereço e telefone escritos de outro jeito; tarefa de outro cliente citada pelo id | `MISTURA.ligado` | Sim |
+| — | 24/12: correção do revisor que volta só o remendo, ou cai no meio, não apaga o relatório pronto | `REVISOR.NAO_APAGA` | Sim |

@@ -12,6 +12,7 @@
 // Desligar: ajustar_pc { interruptor: "PERG_VELHA.ligado" ou "JA_DISSE.ligado", valor: false }.
 import { naoEncerra, soNaoLeu, chaveReceita, pareceDeslogado, curto, dataHora, diaBR, lerPergunta, temDinheiro } from './esteira.js';
 import { dizSoLe, parteQueFalta, linhasDe } from './voltas.js';
+import { salvarNaQueda } from './revisao_salva.js';
 export const PERG_VELHA = { ligado: true, PARECIDA: 0.25, IGUAIS: 5, FALTA_MAX: 0.34 };
 export const JA_DISSE = { ligado: true, CHAVE: 'pcJaDisse', DIAS: 45, MAX: 120, USAR: 3 };
 const sa = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -79,6 +80,7 @@ export function fecharSemMotivo(t, m, agora = Date.now()) {
   t.estado = 'cancelada';
   t.semMotivo = { em: agora, prova: m.prova, ...(m.por ? { por: m.por } : {}) };
   t.resposta = (NAO_PRECISA + m.prova + '.\nFechei sozinho; nada foi mudado e nada foi para o PC. Se ainda quiser, mande uma tarefa nova. A pergunta era: ' + String(t.resposta || '')).slice(0, 20000);
+  salvarNaQueda(t);   // 24/12: a pergunta era da correção: o relatório pronto vai junto
   t.progresso = (t.progresso || []).concat(NAO_PRECISA + curto(m.prova, 200)).slice(-40);
   t.atualizado = agora;
   delete t.aguardando; delete t.continuar; delete t.item; delete t.palpite; delete t.aposta;

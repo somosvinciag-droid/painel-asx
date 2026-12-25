@@ -13,6 +13,7 @@
 import { taparTudo } from './tapar.js';
 import { TIPO, ehDoPc, trabalhoDe, limitePesada } from './tipo.js';
 import { motivoAcabou, fecharSemMotivo } from './perguntas.js';   // 24/12
+import { salvarNaQueda } from './revisao_salva.js';
 export const LIMITES_MIN = { arquivos: 2, leitura: 8, tela: 15, video: 30, manutencao: 5 };
 export const LIMITE_MAX_MIN = 45;     // o limite de sempre do agente (e o da continuação automática)
 // 22/12, 3 consertos liberados pelo Leonardo ("PCs, os 3 concertos. Conserta tudo aí"). Cada um desliga sozinho com
@@ -30,13 +31,15 @@ export const CONSERTOS = { CAMINHO: true, NAVEGADOR_MIN: 20, ARQUIVOS_MIN: 10, F
   NAO_PERDE: true, UMA_CONFERIDA: true };
 const numerosDe = x => [...new Set(String(x || '').split(/\n\s*(?:COMO FIZ|TEMPOS|ARQUIVOS):/i)[0].match(/\d[\d.,:/]*\d/g) || [])];
 export const TITULO_ANTES = 'O QUE JÁ TINHA RESPONDIDO ANTES DE CONFERIR (se algo for diferente, vale o de cima):';
+// Só o que veio agora: as decisões (volta, print, conferir) não olham a entrega de antes que ficou embaixo.
+export const semAntes = x => String(x || '').split(TITULO_ANTES)[0];
 // A resposta depois da conferência, com a de antes junto quando a nova perdeu conteúdo.
 export function semPerder(antes, nova) {
   const a = String(antes || '').trim(), n = String(nova || '').trim();
   if (!CONSERTOS.NAO_PERDE || !a || !n || a === n || n.includes(a)) return nova;
   const na = numerosDe(a), sumiram = na.filter(x => !n.includes(x)).length;
   const perdeu = (a.length > 300 && n.length < a.length / 2) || (na.length >= 3 && sumiram > na.length / 2);
-  return perdeu ? (n + '\n\n' + TITULO_ANTES + '\n' + a).slice(0, 20000) : nova;
+  return perdeu ? (n + '\n\n' + TITULO_ANTES + '\n' + a.split(TITULO_ANTES).map(x => x.trim()).join('\n\n')).slice(0, 20000) : nova;
 }
 // Tira caminhos do Windows, a pasta do conector e nomes de arquivo (texto já sem acento e minúsculo).
 export function semCaminhos(t) {
@@ -887,10 +890,10 @@ export function parouPeloMouse(texto) {
   const f2 = fim.replace(/\bnao (falta|faltam|faltou)\b[^.;\n]*|\bnada pendente\b|\b(nenhuma?|sem) (coisa )?pendente\w*|\bnao (deu|fiz) (nenhum\w*|erro|problema|mudanca)\b[^.;\n]*/g, ' ');
   return (ELE_LARGAR.test(f2) && /\b(mouse|teclado|pc|computador|tela)\b/.test(f2)) || (USANDO_PC.test(f2) && INACABADA.test(f2));
 }
-export function pareceEsperando(texto) { return ESPERA_FORA.test(lerEspera(texto)) || parouPeloMouse(texto); }
+export function pareceEsperando(texto) { texto = semAntes(texto); return ESPERA_FORA.test(lerEspera(texto)) || parouPeloMouse(texto); }
 // A frase da resposta que diz o que estava esperando (vai na continuação: "confira se isto terminou").
 export function oqueEsperava(texto) {
-  const partes = String(texto || '').split(/(?<=[.!?\n])\s+/);
+  const partes = semAntes(texto).split(/(?<=[.!?\n])\s+/);
   const achou = partes.find(x => ESPERA_FORA.test(lerEspera(x))) || (parouPeloMouse(texto) ? partes.slice(-2).join(' ') : null);
   return achou ? curto(achou, 200) : 'o que você estava esperando';
 }
@@ -994,6 +997,7 @@ export function encerrarPergunta(t, agora = Date.now(), porVoce = false) {
   t.estado = 'cancelada';
   t.resposta = (porVoce ? 'Encerrada por você ("Deixar pra lá" no aviso).' : 'Encerrada sozinha: ficou 24 h esperando resposta.') +
     ' O que já tinha sido feito continua feito. Para continuar, mande uma tarefa nova. A pergunta era: ' + String(t.resposta || '').slice(0, 1500);
+  salvarNaQueda(t);   // 24/12: a pergunta era da correção: o relatório pronto vai junto
   t.atualizado = agora;
   delete t.aguardando; delete t.continuar; delete t.item;
   if (porVoce) t.deixou = true;

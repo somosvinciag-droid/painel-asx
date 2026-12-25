@@ -80,6 +80,8 @@ import { fichas, acharFicha, citados, deOutros, textoFicha, ferramentaFicha, sem
 import { MISTURA, mudaCoisaDeCliente, clientesCitados, erroMistura, erroVarios, LINHA_SEM_CLIENTE, AVISO_SEM_CLIENTE } from './mistura.js';   // 25/12
 export { MISTURA };
 import { REVISOR, maxRevisoes, precisaRevisar, textoRevisao, textoCorrecao, lerRevisao } from './revisor.js';
+import { salvarCorrecao, salvarNaQueda } from './revisao_salva.js';   // 24/12: a correção não apaga o relatório
+import { juntarVolta, semAntes } from './volta_junta.js';   // 24/12: a volta "terminou?" não apaga a entrega
 import { CONSERTOS, semPerder, TITULO_ANTES, perguntaFalsa, semAbaSoDela, classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, chaveDoDeslogado, LOGIN_LUGAR, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, castigoAba, LIBERADO, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
 // 22/12: as ideias que o Leonardo escolheu (cada uma com interruptor próprio). Ver ideias.js.
 import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, textoPasso, textoProva, foiRuim, sinaisDe, VERSAO_IDEIAS } from './ideias.js';
@@ -115,6 +117,7 @@ function semAcento(x) {
 // DESISTIU: resposta que entrega os pontos. DO_LEONARDO: parada legítima que é dele (não adianta insistir).
 const DESISTIU = /\bnao (consegui\w*|encontr(ei|amos|ou|ado|ada|ados|adas)\b|achei|localizei|foi possivel|e possivel|da\b|deu\b|tenho acesso|tem acesso|existe)|\bimpossivel\b|\bsem acesso\b/;
 const DO_LEONARDO = /senha|\bsms\b|\b2fa\b|dois fatores|duas etapas|captcha|nao sou um robo|pagamento|\bcartao|\bpagar\b|aceit\w* (os |as )?termos|termos de (uso|servico)|criar (uma )?conta|criacao de conta|\bcodigo (de )?(verificacao|seguranca|confirmacao|autenticacao|acesso|login|enviado|que (chegou|foi enviado))|\bcodigo (por|via|no|do|pelo) (sms|e-?mail|celular|whatsapp|app|aplicativo)/;
+import { esperaDeFora, oqueEspera } from './situacao.js';   // 24/12: "em análise" em relatório é resposta, não espera
 export function desistiu(resposta) { const r = semAcento(resposta); return DESISTIU.test(r) && !DO_LEONARDO.test(r); }
 const TEXTO_INTEIRA = 'A sua próxima resposta SUBSTITUI a anterior: entregue de novo a resposta inteira, com todos os itens e números do pedido, já corrigida. Seja direto.';
 const TEXTO_INSISTIR = 'Antes de dizer que não dá: tente mais 2 caminhos DIFERENTES dos que já tentou (ex.: outro menu, a busca, outra pasta, ' +
@@ -244,9 +247,9 @@ const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA
 export const INTERR_SIM = ['SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
-  'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado',
+  'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado', 'REVISOR.NAO_APAGA',
   'ESPERA_USO.ligado', 'ESPERA_USO.VOLTA', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
-  'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
+  'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'REVISOR.PRIMEIRA_PALAVRA', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA', 'COMANDO.ligado', 'COMANDO.FIGURAS', 'COMANDO.GUIA', 'TIPO.OBJETIVO', 'TIPO.PESADA', 'TIPO.FAIXA',
   'VOLTAS.ligado', 'VOLTAS.LACUNA', 'VOLTAS.TENTOU', 'VOLTAS.PRINT', 'VOLTAS.FORMA', 'VOLTAS.UMA_VOLTA', 'VOLTAS.CONTAR', 'VOLTAS.CUSTO_SESSAO', 'VOLTAS.GASTO_CERTO', 'PERG_VELHA.ligado', 'JA_DISSE.ligado', 'PORTA.ligado', 'TAPAR.ligado', 'LIMITE_CERTO.ligado',
   'BLOQUEIO.ligado', 'BLOQUEIO.INSISTIR', 'BLOQUEIO.ITEM', 'BLOQUEIO.LINHA', 'BLOQUEIO.AVISO', 'SEM_DONO.ligado', 'MISTURA.ligado'];
@@ -265,6 +268,7 @@ const interrAlvo = n => { const [o, c] = n.split('.'); return [INTERR_OBJ[o], c]
 import { FILA, textoEspera, anotarEspera, textoEsperou } from './fila_motivo.js';   // 24/12: a fila diz por quem espera
 import { porqueTela } from './esteira.js';
 INTERR_OBJ.FILA = FILA; INTERR_SIM.push('FILA.DIZ', 'FILA.NAVEGADOR', 'FILA.URGENTE');
+INTERR_SIM.push('VOLTAS.SITUACAO');   // situacao.js
 // Padrão do código (lido ao carregar o módulo, antes de qualquer mudança).
 export const INTERR_PADRAO = Object.fromEntries([...INTERR_SIM, ...Object.keys(INTERR_NUM)].map(n => { const [o, c] = interrAlvo(n); return [n, o[c]]; }));
 const INTERR_APLICADO = new Map();   // nome -> { antes, valor } (o que este módulo mudou por último)
@@ -1265,7 +1269,7 @@ export class ParteDoPC {
           await this.s.put('pcFila:' + id, fila.slice(-20));
         } else {
           t.estado = 'erro'; delete t.voltar;
-          if (!fecharComAntes(t)) { t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.'; soltarPrint(t); }
+          if (!fecharComAntes(t)) { t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.'; soltarPrint(t); salvarNaQueda(t); }
           else await contarMadrugada(this.s, 'volta', 1, agora);   // 33BM
           t.atualizado = agora;
           perdidas.push(t);
@@ -1280,7 +1284,7 @@ export class ParteDoPC {
         mudou = true;
       } else if (t.estado === 'rodando' && agora - this.sinal(t) > PC_PERDIDA_MS) {
         t.estado = 'erro'; delete t.voltar;
-        t.resposta = 'O conector do PC reiniciou (ou o PC desligou) no meio desta tarefa e ela parou. O que já tinha sido feito continua feito; confira e mande de novo o que faltar.'; soltarAntes(t);
+        t.resposta = 'O conector do PC reiniciou (ou o PC desligou) no meio desta tarefa e ela parou. O que já tinha sido feito continua feito; confira e mande de novo o que faltar.'; soltarAntes(t); salvarNaQueda(t);
         t.atualizado = agora;
         perdidas.push(t);
         mudou = true;
@@ -1331,7 +1335,7 @@ export class ParteDoPC {
       const t = lista.find(y => y.id === x.id);
       if (t && t.estado === 'fila' && x.tipo !== 'cancelar') {
         t.estado = 'erro'; delete t.voltar;
-        if (!fecharComAntes(t)) { t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.'; soltarPrint(t); }
+        if (!fecharComAntes(t)) { t.resposta = 'A tarefa ficou guardada mais de 6 horas com o PC desligado e venceu. Mande de novo.'; soltarPrint(t); salvarNaQueda(t); }
         else await contarMadrugada(this.s, 'volta', 1, agora);   // 33BM
         t.atualizado = agora;
         mudou = true;
@@ -1514,6 +1518,9 @@ export class ParteDoPC {
     // ao aviso, ao ver_tarefa_pc e à revisão). Sem print (erro/pergunta da volta) a tarefa fica feita, com a nota.
     // Revisor AW: a pausa automática no meio da volta do print também fecha como feita (não vira "Continuo?" que, com
     // "Não" ou 24 h, deixava a entrega escondida em antesPrint). Cancelada por ele: segue cancelada, com a entrega.
+    // 24/12: a volta "terminou?" (esperava algo de fora) só traz a novidade: ela em cima, a entrega de antes embaixo.
+    const daVolta = antesV !== undefined && t.antesPrint === undefined && !t.rev && !!(t.voltar && t.voltar.conferindo) && !(t.provou > t.voltar.conferindo);
+    if (daVolta && estado === 'feita' && t.estado === 'feita') t.resposta = juntarVolta(antesV, t.resposta);
     const pausaPrint = t.antesPrint !== undefined && estado === 'cancelada' && !!t.pausada && !t.cancelou && !t.ceder && !t.empurrar && !t.rev;
     const voltouPrint = t.antesPrint !== undefined && ((estado !== 'cancelada' && t.estado !== 'cancelada') || pausaPrint);
     if (voltouPrint) {
@@ -1561,7 +1568,7 @@ export class ParteDoPC {
       t.estado = 'pergunta';   // o PC não mandou a sessão: não dá para continuar de onde parou
       t.resposta = 'Fiquei sem passo novo, parei para mudar de caminho e o PC não mandou como continuar de onde parei. O que já fiz continua feito. Recomeço do início? 1) Sim 2) Não';
     }
-    if (Array.isArray(c.arquivos)) t.arquivos = [...new Set((voltouPrint ? (t.arquivos || []) : []).concat(c.arquivos.map(x => String(x).slice(0, 300))))].slice(0, 20);   // AT: o print soma
+    if (Array.isArray(c.arquivos)) t.arquivos = [...new Set((voltouPrint || (daVolta && CONSERTOS.NAO_PERDE) ? (t.arquivos || []) : []).concat(c.arquivos.map(x => String(x).slice(0, 300))))].slice(0, 20);   // AT: o print soma
     delete t.item;
     t.atualizado = Date.now();
     // 18/12: erro passageiro (rede, timeout, 429, 5xx) → tenta de novo UMA vez sozinho, sem avisar.
@@ -1641,7 +1648,7 @@ export class ParteDoPC {
       return json({ ok: true, conferindo: true });
     }
     // 31AP: mexeu na tela e não mandou print → pede o print UMA vez (peso leve, sem mudar nada), antes da revisão.
-    if (this.devePrint(t, estado, pausou || cedeu || empurrado) && pode('print')) {
+    if (this.devePrint(t, estado, pausou || cedeu || empurrado, daVolta ? c.arquivos : t.arquivos) && pode('print')) {
       t.pediuPrint = Date.now(); contarAuto(t); abrirVolta(t, 'print');
       t.antesPrint = String(t.resposta || '').slice(0, 19000);   // Revisor AT: a entrega de verdade (a volta só traz o print)
       t.estado = 'fila';
@@ -1664,7 +1671,7 @@ export class ParteDoPC {
       if (falhou.length) t.resposta = (t.resposta + '\n\n(Prova que ainda não passou: ' + falhou.map(x => x.regra).join('; ') + ')').slice(0, 20000);
     }
     // 18/12: entregou "aguardando" algo de fora (e ainda há volta): a revisão fica para a entrega final.
-    const espera = t.estado === 'feita' && !t.rev && this.podeVoltar(t) && pareceEsperando(t.resposta);
+    const espera = t.estado === 'feita' && !t.rev && this.podeVoltar(t) && esperaDeFora(t);
     const aindaVolta = espera && (!t.voltar || t.voltar.vezes < VIGIA.VOLTAR_MIN.length) && autoPode(t, 'voltar');
     // 18/12 (conserto 3): revisor. Enquanto revisa, a tarefa segue "rodando" e nada é avisado.
     if (teto.length) t.tetoPend = [...new Set([...(t.tetoPend || []), ...teto])];   // 32AS: a nota sai depois da revisão
@@ -1704,7 +1711,7 @@ export class ParteDoPC {
       }
     }
     // Confere de novo depois da revisão também (a entrega final revisada pode seguir "aguardando").
-    const volta = continuou ? null : this.marcarVolta(t, t.estado === 'feita' && !t.rev && this.podeVoltar(t) && pareceEsperando(t.resposta));
+    const volta = continuou ? null : this.marcarVolta(t, t.estado === 'feita' && !t.rev && this.podeVoltar(t) && esperaDeFora(t));
     if (volta && volta.teto) teto.push('voltar');
     // 32AS: bateu o teto → entrega como está (feita/erro/pergunta), com a nota, e anota "muitas voltas" no o que melhorar.
     const barrou = [...new Set([...(t.tetoPend || []), ...teto])];
@@ -1717,6 +1724,7 @@ export class ParteDoPC {
       t.progresso = (t.progresso || []).concat(notaT.replace(/\.$/, '') + ' (teto: ' + t.tetoAuto.barrou.join(', ') + ').').slice(-PC_MAX_LINHAS);
     }
     if (!continuou && !(volta && volta.min) && !ehComando(t)) marcarParada(t, pc);   // 24/12: "Parou em: ..." na 1ª linha
+    if (daVolta && t.estado === 'erro') t.resposta = juntarVolta(antesV, t.resposta);   // a volta deu erro: o que já estava feito aparece junto
     if (t.estado === 'pergunta' && !t.pergDesde) t.pergDesde = Date.now();
     if (CRONO.PERGUNTA_FORA && t.estado === 'pergunta' && !t.comecou) t.comecou = comecoAte(t, t.pergDesde);   // 32AY
     // Com volta marcada o cronômetro só fecha na entrega final (a espera entre as voltas conta como espera).
@@ -1799,15 +1807,15 @@ export class ParteDoPC {
     if (t.estado === 'pergunta') {
       const r = semAcento(t.resposta);
       if (temDinheiro(t.texto + '\n' + (t.resposta || '')) || TOQUE_PERIGO.test(semAcento(t.texto)) || TOQUE_PERIGO.test(r)) return false;
-      if (ESCOLHA_DELE.test(r) || pareceEsperando(t.resposta)) return false;
+      if (ESCOLHA_DELE.test(r) || esperaDeFora(t)) return false;
       if (t.urgente || !PERG_ONDE.test(r) || PERG_LICENCA.test(r) || PERG_SIM_NAO.test(r)) return false;
     }
     // Revisor 24P (bug 3): "não foi possível ainda: aguardando análise" é espera de fora → a volta sozinha cuida
     // (insistir aqui podia subir o anúncio de novo, duplicado).
-    if (t.estado === 'feita' && pareceEsperando(t.resposta) && this.podeVoltar(t)) return false;   // (erro não volta: insiste)
+    if (t.estado === 'feita' && esperaDeFora(t) && this.podeVoltar(t)) return false;   // (erro não volta: insiste)
     if (t.pasta === 'editor' || t.tipo === 'manutencao' || t.soCaminho || t.tipo === 'video') return false;
-    if (!desistiu(t.resposta)) return false;
-    const porque = porQueNaoInsistir(t) || parouNoBloqueio(t);   // 24/12
+    if (!desistiu(semAntes(t.resposta))) return false;
+    const porque = porQueNaoInsistir({ ...t, resposta: semAntes(t.resposta) }) || parouNoBloqueio(t);   // 24/12
     if (porque) linhaT(t, 'Não mandei tentar de novo: ' + porque + '.');
     return !porque;
   }
@@ -1815,26 +1823,28 @@ export class ParteDoPC {
   // 28Z: conferir o negativo só em feita, com sessão, 1 vez; nunca depois do insistir, na revisão, editor, vídeo,
   // manutenção, arquivo que só lista, parada do Leonardo (senha etc.), espera de fora, sem_conferir/sem_insistir/sem_ceder/sem_pausa.
   deveConferir(t, estado, parouSozinha) {
+    t = { ...t, resposta: semAntes(t.resposta) };
     if (!CONFERIR_NEGATIVO.ligado || estado !== 'feita' || t.estado !== 'feita') return false;
     if (parouSozinha || t.rev || t.cancelou || t.insistiu || t.conferiuNegativo || !t.sessao) return false;
     if (t.sem_conferir || t.sem_insistir || t.sem_ceder || t.sem_pausa) return false;
     if (t.pasta === 'editor' || t.tipo === 'manutencao' || t.soCaminho || t.tipo === 'video') return false;
     if (t.tipo === 'arquivos' && /\blist(a|e|ar|em|agem)\b/.test(semAcento(t.texto))) return false;
-    if (DO_LEONARDO.test(semAcento(t.resposta)) || (pareceEsperando(t.resposta) && this.podeVoltar(t))) return false;
+    if (DO_LEONARDO.test(semAcento(t.resposta)) || (esperaDeFora(t) && this.podeVoltar(t))) return false;
     return negativoSemProva(t.resposta) && !parouNoBloqueio(t);
   }
 
   // 31AP: print cobrado só em feita de tela (tipo "tela", não editor/vídeo/manutenção/arquivo/só leitura) que mexeu em
   // algo, com sessão, 1 vez; nunca depois do insistir/conferir negativo, na revisão, espera de fora, parada do Leonardo,
   // com sem_print, ou quando a resposta diz que não mudou nada.
-  devePrint(t, estado, parouSozinha) {
+  devePrint(t, estado, parouSozinha, arquivos = t.arquivos) {
+    t = { ...t, resposta: semAntes(t.resposta) };
     if (!PRINT_PROVA.ligado || estado !== 'feita' || t.estado !== 'feita') return false;
     if (parouSozinha || t.rev || t.cancelou || t.insistiu || t.conferiuNegativo || t.pediuPrint || !t.sessao || t.sem_print) return false;
     if (!this.usaTela(t) || t.soCaminho || t.tipo !== 'tela' || t.pasta === 'editor' || soLeitura(t.texto) || soOlhou(t)) return false;
     if (!pedeAcao(t.texto) && !MEXEU.test(semAcento(t.resposta))) return false;
     if (parouNoBloqueio(t) && !MEXEU.test(semAcento(t.resposta))) return false;   // 24/12: parou no bloqueio e não mexeu em nada
-    if (DO_LEONARDO.test(semAcento(t.resposta)) || (pareceEsperando(t.resposta) && this.podeVoltar(t))) return false;
-    return semPrintDoQueMexeu(t.resposta, t.arquivos);
+    if (DO_LEONARDO.test(semAcento(t.resposta)) || (esperaDeFora(t) && this.podeVoltar(t))) return false;
+    return semPrintDoQueMexeu(t.resposta, arquivos);
   }
 
   // 18/12: retentar só erro que parece passageiro, 1 vez; nunca em pausa/cedeu/revisor/cancelada, urgente que já
@@ -1869,7 +1879,7 @@ export class ParteDoPC {
     }
     const min = VIGIA.VOLTAR_MIN[feitas];
     const agora = Date.now();
-    t.voltar = { em: agora + min * 60e3, vezes: feitas + 1, oque: oqueEsperava(t.resposta), desde: agora };
+    t.voltar = { em: agora + min * 60e3, vezes: feitas + 1, oque: oqueEspera(t), desde: agora };
     linha('Esperando algo de fora: confiro de novo sozinho em ' + min + ' min (volta ' + (feitas + 1) + ' de ' + VIGIA.VOLTAR_MIN.length + ').');
     return { min, vezes: feitas + 1 };
   }
@@ -1916,7 +1926,12 @@ export class ParteDoPC {
 
   // ---------------------------------------------------------------- revisor (conserto 3)
   // Devolve o item a mandar ao PC (revisão ou correção) ou null quando a tarefa segue o caminho normal.
+  // 24/12: voltou só o remendo, ou caiu no meio: a entrega pronta vai junto, com a pendência (revisao_salva.js).
   async revisar(t, pc, g) {
+    const antes = t.rev && { ...t.rev, veio: t.resposta }, item = await this.revisarPasso(t, pc, g);
+    return salvarCorrecao(t, antes) ? null : item;
+  }
+  async revisarPasso(t, pc, g) {
     if (!t.revisar || t.estado === 'cancelada') return null;
     const r = t.rev;
     if (r && g) r.gasto = Math.round(((r.gasto || 0) + g.custo_usd) * 10000) / 10000;
@@ -1950,7 +1965,10 @@ export class ParteDoPC {
     }
     // fase revisar: voltou o parecer do revisor
     const p = t.estado === 'feita' ? (lerParecer(t.resposta) || lerRevisao(t.resposta)) : null;
-    if (!p) { fechar('Revisão não rodou direito; entreguei como veio'); return null; }
+    if (!p) {   // 24/12: parecer que não diz claro "APROVADO" nunca vira aprovada; a nota conta qual dos dois foi
+      fechar(t.estado === 'feita' && String(t.resposta || '').trim() && REVISOR.PRIMEIRA_PALAVRA !== false ? 'Revisão: o parecer não ficou claro; entreguei como veio, SEM aprovação. Confira antes de usar' : 'Revisão não rodou direito; entreguei como veio');
+      return null;
+    }
     if (p.aprovado) { fechar('Revisão: aprovada' + (r.revisoes > 1 ? ' depois de 1 correção' : '')); return null; }
     if (!REVISOR.UMA_VEZ && r.revisoes >= REVISOR.MAX_REVISOES) { fechar('Revisão: depois de ' + r.revisoes + ' voltas ainda falta conferir: ' + p.itens.slice(0, 600)); return null; }
     if (p.corrigida && corrigidaServe(r.entrega, p.corrigida)) {   // 24/12: já veio corrigida, inteira
