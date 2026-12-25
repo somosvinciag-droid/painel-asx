@@ -152,6 +152,13 @@ console.log('F) não vira chuva');
   conf('voltou: tudo chega em até 6 toques, não 25', saiu.length <= 6 && [...Array(25).keys()].every(i => saiu.some(a => new RegExp('Coisa ' + i + '(\\D|$)').test(a.message) || /mais \d+/.test(a.message))), saiu.map(a => a.message.slice(0, 80))); }
 { const w = mundo(as(14)); w.modo = 429; for (let i = 0; i < 6; i++) await w.avisa('Comum ' + i, 'x', { tarefa: 't' + i }); await w.avisa('Anúncio gastando R$ 80', 'Dinheiro em jogo: pergunta', { tarefa: 'grana', prioridade: 4 }); w.modo = 'ok'; await w.anda(10);
   conf('no monte atrasado, o de dinheiro sai sozinho e primeiro', w.cel.length >= 2 && w.cel[0].sequence_id === 'pc-grana' && /R\$ 80/.test(w.cel[0].message), w.cel.map(a => a.message)); }
+{ // 25/12: cota do dia acabou à noite, 17 presos por horas, volta às 8h20
+  const w = mundo(as(0)); w.modo = 429; for (let i = 0; i < 17; i++) { await w.avisa(i % 5 === 2 ? 'Verba de R$ ' + i + ',00 na campanha ' + i : 'Coisa ' + i, 'Aviso ' + i, { tarefa: 'v' + i, prioridade: 4 }); await w.anda(10); }
+  while (relogio < as(8, 20)) await w.anda(1); await w.avisa('Verba nova de R$ 70', 'Agora', { tarefa: 'novo', prioridade: 4 });
+  const de = w.cel.length; w.modo = 'ok'; await w.anda(60); const s = w.cel.slice(de), r = s.filter(a => /atrasaram \(17\)/.test(a.title));
+  conf('17 presos a noite toda: 1 resumo só, e o de agora sozinho', s.length === 2 && r.length === 1 && s.some(a => /R\$ 70/.test(a.message)), s.map(a => a.title));
+  conf('no resumo, dinheiro vem em cima e o aviso toca', r[0] && /^• Aviso 2: Verba/.test(r[0].message) && r[0].priority === 4 && r[0].message.length < 3500, r.map(a => a.message.slice(0, 200)));
+  await w.anda(120); conf('o resumo não repete', w.cel.slice(de).filter(a => /atrasaram/.test(a.title)).length === 1); }
 { const w = mundo(as(14)); w.modo = 500; await w.anda(5); await w.avisa('Campanha gastando R$ 90', 'Dinheiro em jogo'); await w.anda(60); const n = w.pedidos; w.modo = 'ok'; await w.anda(5);
   conf('dinheiro preso há 1 h: chega em até 5 min depois que o ntfy volta, com no máximo 15 tentativas', w.tem(/R\$ 90/).length === 1 && n <= 15, { n, c: w.cel.length }); }
 { const w = mundo(as(14)); w.modo = b => /ruim/.test(b.message) ? 400 : 'ok'; await w.avisa('ruim', 'x'); await w.avisa('bom', 'y'); await w.anda(30);

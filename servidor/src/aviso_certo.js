@@ -1,12 +1,12 @@
 // Aviso certo e vigia do vigia (S5, 24/12). Antes: o aviso ficava marcado como "já avisado" ANTES de sair; se o ntfy
 // recusava (429, 500, tempo esgotado) ele sumia calado. E um erro num passo do vigia derrubava todos os avisos da volta.
 // Agora: (1) o que não saiu fica guardado (pcAvisoFila) e é tentado de novo com esperas cada vez maiores, no máximo uma
-// rodada por vez para todos; quando o ntfy volta, dinheiro e perguntas saem primeiro e o resto vai junto num aviso só;
+// rodada por vez para todos; quando o ntfy volta, dinheiro e perguntas recentes saem primeiro e o resto (e tudo com mais de 1 h) vai junto num aviso só;
 // (2) cada passo do vigia é isolado (esteira.js) e passo quebrado há 10 min vira 1 aviso (no máximo 1 a cada 6 h);
 // (3) se o relógio de 1 em 1 minuto parar, a fala dos PCs faz a volta no lugar dele e avisa; estado_pc mostra a saúde.
 // Desligar tudo: ajustar_pc interruptor "AVISO_CERTO.ligado" valor false (volta a ser como antes).
 import { deMadrugada } from './esteira.js';
-export const AVISO_CERTO = { ligado: true, TEMPO_MS: 10e3, ESPERAS_MIN: [1, 2, 5, 10, 20, 30], GRANA_MIN: 5, VALE_MS: 12 * 3600e3, BOTAO_MS: 90 * 60e3,
+export const AVISO_CERTO = { ligado: true, TEMPO_MS: 10e3, ESPERAS_MIN: [1, 2, 5, 10, 20, 30], GRANA_MIN: 5, VALE_MS: 12 * 3600e3, BOTAO_MS: 90 * 60e3, VELHO_MS: 60 * 60e3,
   MAX: 60, SOLTOS: 4, LINHAS: 15, PARADO_MS: 10 * 60e3, NO_LUGAR_MS: 2 * 60e3, CERTEZA: 3, REPETE_MS: 6 * 3600e3 };
 const FILA = 'pcAvisoFila', SAUDE = 'pcVigiaSaude', MIN = 60e3;
 const liga = () => AVISO_CERTO.ligado !== false;
@@ -69,9 +69,12 @@ export async function soltarPresos(P, agora = Date.now()) {
   const prontos = f.itens.filter(i => !i.indo || agora - i.indo > MIN);   // indo há mais de 1 min = o servidor reiniciou no meio
   const nota = i => i.grana ? 2 : i.estado === 'pergunta' ? 1 : 0;
   prontos.sort((a, b) => nota(b) - nota(a) || a.em - b.em);
-  const sos = prontos.length <= AVISO_CERTO.SOLTOS ? prontos : prontos.filter(nota).slice(0, AVISO_CERTO.SOLTOS), resto = prontos.filter(i => !sos.includes(i));
+  // 25/12: a cota do dia acabou e 17 ficaram presos por horas. O que atrasou mais de 1 h não toca um por um: vai num resumo só, com
+  // dinheiro e pergunta em cima. Só o recente (e, se forem muitos, só dinheiro e pergunta) ainda sai sozinho.
+  const velho = i => prontos.length > 1 && agora - i.em > AVISO_CERTO.VELHO_MS, novo = prontos.filter(i => !velho(i));
+  const sos = prontos.length <= AVISO_CERTO.SOLTOS ? novo : novo.filter(nota).slice(0, AVISO_CERTO.SOLTOS), resto = prontos.filter(i => !sos.includes(i));
   const rodada = sos.map(i => { const o = { ...i.o, repique: true }; if (agora - i.em > AVISO_CERTO.BOTAO_MS) delete o.actions; return { i: [i], texto: i.texto, titulo: i.titulo, o }; });
-  if (resto.length) rodada.push({ i: resto, titulo: 'Avisos que atrasaram (' + resto.length + ')', o: { repique: true, prioridade: 3, seq: 'atrasados-' + resto[0].em },
+  if (resto.length) rodada.push({ i: resto, titulo: 'Avisos que atrasaram (' + resto.length + ')', o: { repique: true, prioridade: resto.some(nota) ? 4 : 3, seq: 'atrasados-' + Math.min(...resto.map(i => i.em)) },
     texto: resto.slice(0, AVISO_CERTO.LINHAS).map(i => '• ' + i.titulo.slice(0, 50) + ': ' + i.texto.replace(/\s+/g, ' ').slice(0, 110)).join('\n') +
       (resto.length > AVISO_CERTO.LINHAS ? '\n• e mais ' + (resto.length - AVISO_CERTO.LINHAS) + ' (peça ao Claude: o que terminou nos PCs)' : '') });
   const fora = new Set(); let caiu = false, saiu = 0;
