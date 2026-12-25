@@ -1,7 +1,7 @@
 // Painel ASX — conector entre o Claude do Leonardo e a central do carro. (publicado por conector.yml)
 // Também leva tarefas para o PC dele (pc.js: /pc/* e as ferramentas *_pc).
 import { ParteDoPC, PC_FERRAMENTAS, PC_INSTRUCOES } from './pc.js';
-import { AVISO_CERTO } from './aviso_certo.js';
+import { AVISO_CERTO, motivoNtfy } from './aviso_certo.js';
 import { vigiaCampanhas, ferramentaVigia, VIGIA_FERRAMENTAS } from './vigia.js';
 import { tapar, taparTudo } from './tapar.js';
 import { ParteDoRobo, ROBO_FERRAMENTAS, ROBO_INSTRUCOES } from './robo.js';
@@ -272,7 +272,8 @@ export class Central {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(corpo)
     });
-    return r.ok ? { ok: true, ...(corpo.message !== texto || corpo.title !== titulo ? { nota: 'Escondi uma senha, código ou chave no aviso (ele passa por um serviço de fora). Se ele precisa do valor, diga aqui na conversa.' } : {}) } : { erro: 'ntfy respondeu ' + r.status, status: r.status };
+    return r.ok ? { ok: true, ...(corpo.message !== texto || corpo.title !== titulo ? { nota: 'Escondi uma senha, código ou chave no aviso (ele passa por um serviço de fora). Se ele precisa do valor, diga aqui na conversa.' } : {}) } 
+      : { erro: 'ntfy respondeu ' + r.status + (AVISO_CERTO.ligado !== false ? await motivoNtfy(r) : ''), status: r.status };
   }
 
   async alarm() {
