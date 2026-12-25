@@ -12,7 +12,8 @@
 //    inteiro numa chave só, sem partir. Voltam para a conversa como imagem do MCP.
 //
 // Desligar: ajustar_pc { interruptor: "COMANDO.ligado", valor: false } (ou "COMANDO.FIGURAS" só para as figuras).
-import { acharFicha, citados, fichas } from './fichas.js';
+import { acharFicha, citados, deOutros, fichas } from './fichas.js';
+import { MISTURA, erroVarios } from './mistura.js';
 
 export const COMANDO = { ligado: true, FIGURAS: true, GUIA: true, LIMITE_MIN: 5, LIMITE_PESADO_MIN: 20, VERSAO_MIN: '1.15.0' };
 export const FIGURA = { MAX: 3, KB: 400, HORAS: 24, GUARDADAS: 60, INDICE: 'pcFigs' };
@@ -62,6 +63,11 @@ export const ParteComando = {
       if (!f && Object.keys(todas).length) return { erro: 'Não há ficha do cliente "' + pedido + '". Fichas: ' + Object.values(todas).map(x => x.nome).join(', ') + '.' };
       if (f) t.cliente = f.nome;
     } else if (!pedido) { const c = citados(todas, texto); if (c.length === 1) t.cliente = c[0].nome; }
+    // 25/12: comando que monta vídeo não junta material de dois clientes (listar e procurar continuam livres).
+    if (MISTURA.ligado && PESADOS.includes(cmd.programa) && a.cliente_confirmado !== true && a.cliente_confirmado !== 'true') {
+      const n = t.cliente ? [t.cliente].concat(deOutros(todas, texto, t.cliente).map(o => o.cliente)) : citados(todas, texto).map(f => f.nome);
+      if (n.length > 1) { await this.anotarProblema('cliente_misturado', t); return { erro: erroVarios(n) }; }
+    }
     if (a.origem) t.origem = String(a.origem).slice(0, 60);
     const lista = await this.tarefas();
     lista.push(t);

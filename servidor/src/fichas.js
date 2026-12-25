@@ -13,6 +13,8 @@
 //   do PC anexa a ficha de todo cliente citado no texto, e isso misturaria de novo).
 // - No fim (resultado): se a resposta traz nome ou sinal de outro cliente, aviso no celular e campo "conferente".
 
+import { nomeDeOutroJeito, dadoDeOutroJeito, donasDoDado, fichaUnica } from './mistura.js';   // 25/12: nome junto, plural, site, arquivo; endereço e telefone escritos de outro jeito
+
 export function semAcento(x) {
   return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
@@ -56,13 +58,14 @@ export function acharFicha(todas, nome) {
   const k = slug(nome);
   if (!k) return null;
   if (todas[k]) return todas[k];
-  return Object.values(todas).find(f => [f.nome].concat(f.apelidos || []).some(a => slug(a) === k)) || null;
+  return fichaUnica(todas, nome, Object.values(todas).find(f => [f.nome].concat(f.apelidos || []).some(a => slug(a) === k)) || null);
 }
 
-// Clientes citados no texto (por nome ou apelido).
+// Clientes citados no texto (por nome ou apelido; sem nenhum nome, pelo dado que é só daquele cliente).
 export function citados(todas, texto) {
   const t = semAcento(texto);
-  return Object.values(todas).filter(f => [f.nome].concat(f.apelidos || []).some(a => temPalavra(t, a)));
+  const nomes = Object.values(todas).filter(f => [f.nome].concat(f.apelidos || []).some(a => temPalavra(t, a)) || nomeDeOutroJeito(todas, f, texto));
+  return nomes.length ? nomes : donasDoDado(todas, texto, x => temSinal(t, digitos(texto), x));
 }
 
 // O que de OUTROS clientes aparece no texto: [{ cliente, achou }].
@@ -70,11 +73,12 @@ export function deOutros(todas, texto, cliente) {
   const t = semAcento(texto);
   const dig = digitos(texto);
   const meu = cliente ? slug(cliente) : '';
+  const minha = Object.values(todas).find(f => slug(f.nome) === meu);
   const out = [];
   for (const f of Object.values(todas)) {
     if (slug(f.nome) === meu) continue;
-    const nome = [f.nome].concat(f.apelidos || []).find(a => temPalavra(t, a));
-    const sinal = (f.sinais || []).find(x => temSinal(t, dig, x));
+    const nome = [f.nome].concat(f.apelidos || []).find(a => temPalavra(t, a)) || nomeDeOutroJeito(todas, f, texto, minha);
+    const sinal = (f.sinais || []).find(x => temSinal(t, dig, x)) || dadoDeOutroJeito(f, texto, minha);
     if (nome || sinal) out.push({ cliente: f.nome, achou: sinal || nome });
   }
   return out;
@@ -111,6 +115,7 @@ export async function ferramentaFicha(s, a) {
   const muda = ['texto', 'apelidos', 'sinais'].some(k => a[k] !== undefined);
   if (!muda) return f ? { cliente: f.nome, apelidos: f.apelidos || [], sinais: f.sinais || [], texto: f.texto || '', atualizada: new Date(f.atualizado || 0).toISOString() } : { erro: 'Não achei ficha de "' + nome + '". Fichas: ' + Object.values(todas).map(x => x.nome).join(', ') };
   if (!f) {
+    if (Object.values(todas).some(x => (x.apelidos || []).some(y => slug(y) === slug(nome)))) return { erro: 'O apelido "' + nome + '" está em mais de uma ficha. Diga o nome do cliente: ' + Object.values(todas).map(x => x.nome).join(', ') + '.' };
     if (Object.keys(todas).length >= 40) return { erro: 'Já há 40 fichas.' };
     f = { nome: nome.slice(0, 40), apelidos: [], sinais: [], texto: '' };
   }
@@ -120,7 +125,9 @@ export async function ferramentaFicha(s, a) {
   f.atualizado = Date.now();
   // Um sinal que também está em outra ficha não serve para separar: avisa.
   const repetidos = (f.sinais || []).filter(x => Object.values(todas).some(o => slug(o.nome) !== slug(f.nome) && (o.sinais || []).some(y => semAcento(y) === semAcento(x))));
+  const alheio = deOutros(todas, f.apelidos.join('\n') + '\n' + f.texto, f.nome);   // 25/12: ficha com nome ou dado de outro cliente iria junto em toda tarefa
   todas[slug(f.nome)] = f;
   await s.put('fichas', todas);
-  return { ok: true, cliente: f.nome, apelidos: f.apelidos, sinais: f.sinais.length, ...(repetidos.length ? { aviso: 'Estes dados estão também na ficha de outro cliente (confira com o Leonardo): ' + repetidos.join(' · ') } : {}) };
+  return { ok: true, cliente: f.nome, apelidos: f.apelidos, sinais: f.sinais.length, ...(repetidos.length || alheio.length ? { aviso: [repetidos.length ? 'Estes dados estão também na ficha de outro cliente (confira com o Leonardo): ' + repetidos.join(' · ') : '',
+    alheio.length ? 'Esta ficha cita outro cliente (confira se não misturou): ' + alheio.map(o => o.cliente + ' (' + o.achou + ')').join('; ') : ''].filter(Boolean).join('. ') } : {}) };
 }

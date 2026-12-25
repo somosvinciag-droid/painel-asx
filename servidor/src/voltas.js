@@ -10,10 +10,11 @@
 //          (linha TEMPOS, hora que o servidor tem, print não aberto) fica anotado, sem volta. Na dúvida, é erro.
 //  UMA_VOLTA: erro que se conserta com o que já foi lido sai corrigido na própria revisão ("CORRIGI:"), sem outra ida ao PC.
 //  CONTAR: guarda minutos e custo de cada volta (antes não ficava em lugar nenhum).
+//  GASTO_CERTO (25/12): a tarefa conta 1 vez (as voltas vão à parte), mostra o total dela, e os tokens desempatam a conta da conversa.
 //  CUSTO_SESSAO: o PC manda o custo ACUMULADO da conversa; somar inteiro a cada volta contava a mesma tarefa 2 ou 3 vezes.
 // NÃO muda: revisão de dinheiro/entrega, conferente de cliente, provas, "confira de outros 2 jeitos" de quem afirma algo.
 // Desligar: ajustar_pc { interruptor: "VOLTAS.<nome>", valor: false }; tudo: VOLTAS.ligado = false.
-export const VOLTAS = { ligado: true, LACUNA: true, TENTOU: true, PRINT: true, FORMA: true, UMA_VOLTA: true, CONTAR: true, CUSTO_SESSAO: true, MIN_NUMEROS: 8, MAX_FALTA: 0.34 };
+export const VOLTAS = { ligado: true, LACUNA: true, TENTOU: true, PRINT: true, FORMA: true, UMA_VOLTA: true, CONTAR: true, CUSTO_SESSAO: true, GASTO_CERTO: true, MIN_NUMEROS: 8, MAX_FALTA: 0.34 };
 const on = k => VOLTAS.ligado !== false && VOLTAS[k] !== false;
 const sa = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -102,16 +103,57 @@ export function corrigidaServe(antes, nova) {
 }
 
 // ---- medida
-// Custo desta rodada: o PC manda o acumulado da conversa (resultado de `claude -p --resume`).
+// Custo desta rodada. Desde a 2.1.277 o `claude -p --resume` devolve o total ACUMULADO da conversa (antes, só o da rodada);
+// o total só fica guardado quando ele fecha direito (documentação oficial: agent-sdk/cost-tracking).
 // Só desconta na MESMA conversa: outra sessão (tentou de novo do zero) começa do zero. "estimado" (o PC parou à força e
 // calculou só aquela rodada) entra inteiro e não vira a base da próxima. Tarefa que já estava aberta quando isto subiu
 // não tem custoAcum: vale o último gasto guardado nela.
-export function custoDaRodada(t, g, estimado = false) {
+// 25/12 (GASTO_CERTO): `bruto` = o que o PC mandou. Os tokens são só da rodada, então dizem quando descontar é impossível.
+export function custoDaRodada(t, g, estimado = false, bruto = null) {
   const migrada = t.custoAcum === undefined, acum = migrada ? (t.gasto && t.gasto.custo_usd) || 0 : t.custoAcum;
-  const continua = !estimado && acum > 0 && (migrada || t.custoSessao === (t.sessao || '')) && g.custo_usd >= acum;
-  if (estimado) { if (migrada) { t.custoAcum = acum; t.custoSessao = t.sessao || ''; } }
-  else { t.custoAcum = g.custo_usd; t.custoSessao = t.sessao || ''; }
-  return on('CUSTO_SESSAO') && continua ? Math.round((g.custo_usd - acum) * 10000) / 10000 : g.custo_usd;
+  const mesma = migrada || t.custoSessao === (t.sessao || ''), continua = !estimado && acum > 0 && mesma && g.custo_usd >= acum;
+  if (estimado) { if (migrada) { t.custoAcum = acum; t.custoSessao = t.sessao || ''; } return g.custo_usd; }
+  if (on('GASTO_CERTO') && on('CUSTO_SESSAO') && !g.custo_usd) return 0;   // caiu no meio e mandou custo 0: a base continua a de antes
+  const antigas = mesma ? t.custoAntes || [] : [], juntou = mesma && t.custoJuntou === true;
+  t.custoAcum = g.custo_usd; t.custoSessao = t.sessao || '';
+  if (on('GASTO_CERTO')) { t.custoAntes = (acum > 0 && mesma ? antigas.concat(acum) : []).slice(-6); t.custoJuntou = !!(bruto && bruto.partes > 1); }
+  if (!on('CUSTO_SESSAO')) return g.custo_usd;
+  const r4 = x => Math.round(x * 10000) / 10000, padrao = continua ? r4(g.custo_usd - acum) : g.custo_usd;
+  const fx = on('GASTO_CERTO') ? faixaPelosTokens(bruto) : null;
+  if (fx && !(acum > 0 && mesma) && !(bruto.partes > 1)) t.tabelaFora = g.custo_usd < fx.min * 0.9;   // a 1ª volta não cabe: a tabela de preço está velha
+  const f = acum > 0 && mesma && !t.tabelaFora ? fx : null;
+  if (!f) return padrao;
+  const cabe = x => x >= f.min * 0.9 && x <= f.max * 1.2;
+  if (continua ? padrao >= f.min * 0.9 : cabe(padrao)) return padrao;
+  const outra = [...antigas].reverse().concat(0).filter(b => b <= g.custo_usd).map(b => r4(g.custo_usd - b)).find(cabe);   // voltou a um total mais velho, ou do zero
+  if (outra !== undefined) return outra;
+  return !continua && juntou ? r4(Math.min(g.custo_usd, f.max)) : padrao;   // o agente somou partes na dúvida e a base ficou alta: vale o máximo dos tokens
+}
+// O mínimo e o máximo que os tokens desta rodada custam, em US$ (entrada, saída, cache lido por milhão; cache novo = 1,25 a 2 x a
+// entrada). Tabela pública de 25/12/2026, a mesma do agente; Haiku acima de 100 mil custa 5 x. Só desempata: nunca vira o gasto sozinha.
+const PRECO = { fable: [8, 40, 0.2], opus: [4, 20, 0.2], sonnet: [2, 10, 0.1], haiku: [0.1, 0.5, 0.01] };
+export function faixaPelosTokens(b) {
+  const n = k => (b && Number.isFinite(+b[k]) && +b[k] > 0 ? +b[k] : 0), e = n('entrada'), s = n('saida'), cn = n('cache_novo'), cl = n('cache_lido');
+  if (!(e + s + cn + cl)) return null;
+  const nomes = Object.keys(PRECO).filter(k => String(b.modelo || '').toLowerCase().includes(k));
+  if (!nomes.length) return null;   // modelo que não conheço: não desempato
+  const conta = (p, x, c) => (e * p[0] + s * p[1] + cn * p[0] * c + cl * p[2]) * x / 1e6;
+  return { min: Math.min(...nomes.map(k => conta(PRECO[k], 1, 1.25))), max: Math.max(...nomes.map(k => conta(PRECO[k], k === 'haiku' ? 5 : 1, 2))) };
+}
+// O total da tarefa: soma das voltas (o custo é só o novo de cada uma). O modelo é o da última.
+export function somarNaTarefa(t, g, custo) {
+  const a = t.gasto;
+  if (!on('GASTO_CERTO') || !a) return { ...g, custo_usd: on('GASTO_CERTO') ? custo : g.custo_usd };
+  const s = k => (a[k] || 0) + (g[k] || 0);
+  return { custo_usd: Math.round((a.custo_usd + custo) * 10000) / 10000, rodadas: s('rodadas'), segundos: s('segundos'), tokens: s('tokens'), tokens_novos: s('tokens_novos'), modelo: g.modelo || a.modelo };
+}
+// A tarefa entra 1 vez em cada soma (total, PC, cliente, tipo); as voltas seguintes só somam o custo. true = primeira vez.
+export function contaTarefa(t, chave) {
+  if (!on('GASTO_CERTO')) return true;
+  t.contada = Array.isArray(t.contada) ? t.contada : t.contada ? ['*'] : [];
+  if (t.contada.includes('*') || t.contada.includes(chave)) return false;
+  t.contada.push(chave);
+  return true;
 }
 export function anotarVolta(t, g, custo, agora = Date.now()) {
   if (!on('CONTAR')) return;

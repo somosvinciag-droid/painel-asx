@@ -148,6 +148,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: erro que se conserta com o que já foi lido sai corrigido na própria revisão | `VOLTAS.UMA_VOLTA` | Sim |
 | — | 24/12: minutos e custo de cada volta em ver_tarefa_pc (voltas_extras) | `VOLTAS.CONTAR` | Sim |
 | — | 24/12: custo acumulado da conversa não é somado de novo a cada volta | `VOLTAS.CUSTO_SESSAO` | Sim |
+| — | 25/12: a tarefa conta 1 vez (voltas à parte), mostra o total dela, e os tokens desempatam a conta da conversa | `VOLTAS.GASTO_CERTO` | Sim |
 | — | 24/12: pergunta de leitura sem motivo sai da lista com a prova | `PERG_VELHA.ligado` | Sim |
 | — | 24/12: resposta de fato (qual conta, Chrome, pasta) vai junto do próximo pedido igual | `JA_DISSE.ligado` | Sim |
 | — | 25/12: teto no tamanho do pedido (16 KB sem chave, 24 MB com chave) e 4 códigos de ligar PC por endereço de internet | `PORTA.ligado` | Sim |
@@ -158,3 +159,5 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: deu certo e faltou um pedaço: a volta pede só o pedaço | `BLOQUEIO.ITEM` | Sim |
 | — | 24/12: a linha "Parou em: ..." no começo da entrega | `BLOQUEIO.LINHA` | Sim |
 | — | 24/12: o aviso no próximo pedido para o mesmo site neste PC (dura `BLOQUEIO.HORAS`, 6) | `BLOQUEIO.AVISO` | Sim |
+| — | 24/12: PC que cai, volta ou manda o fim duas vezes: tarefa não fica presa nem é feita duas vezes | `SEM_DONO.ligado` | Sim |
+| — | 25/12: mistura de clientes: nome junto, plural, site, arquivo, endereço e telefone escritos de outro jeito; tarefa de outro cliente citada pelo id | `MISTURA.ligado` | Sim |

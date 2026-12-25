@@ -2,6 +2,7 @@
 import { tirarProibidos, tirarFalsoArquivo } from '../src/fila_motivo.js';
 import { analisar } from '../src/bloqueio.js';
 import { entender } from '../src/comando_guia.js';
+import { mudaCoisaDeCliente } from '../src/mistura.js';
 const sa = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 let certos = 0, total = 0;
 const conf = (n, ok, d = '') => { total++; certos += !!ok; if (!ok) console.log('ERRO', n, JSON.stringify(d)); };
@@ -14,5 +15,8 @@ for (const t of ['Não encontrei onde o cliente pediu o código de barras.', 'N�
 for (const t of ['- COMANDO: preparo leve --arquivo a.mp4\n- COMANDO: preparo leve --arquivo b.mp4', '> COMANDO: pc estado\nisso aí que ele mandou falhou, descobre o motivo'])
   { const r = entender(t); conf('com mais pedido embaixo, quem lê é a IA', !r, r); }
 conf('sozinho e enfeitado continua comando', !!entender('> COMANDO: pc estado'));
+for (const t of ['Veja o gasto das duas contas na Meta; atualize a página antes de ler', 'Atualize a página do Google Ads e leia o saldo dos dois', 'Para trocar de conta use o menu do topo', 'Atualize a planilha de pagamentos com os 2 clientes', 'Coloque os lembretes na agenda', 'Ponha cada vídeo na pasta dele no Drive'])
+  conf('arrumar coisa dele não é mexer em cliente: ' + t, !mudaCoisaDeCliente(t));
+for (const t of ['Troque a foto do perfil no Instagram', 'Atualize a página do Facebook com a foto nova', 'Atualize o anúncio na Meta com o vídeo novo']) conf('mexer em cliente continua visto: ' + t, mudaCoisaDeCliente(t));
 console.log(`Casos do juiz: ${certos} de ${total} certos`);
 if (certos !== total) process.exit(1);
