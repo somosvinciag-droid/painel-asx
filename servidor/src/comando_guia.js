@@ -13,7 +13,7 @@ import { COMANDO, conheceComando, versaoAgente, lerComando } from './comando.js'
 
 export const LISTA_DE = [1, 16, 0];   // versão do agente de onde esta lista foi copiada (conector/comandos.py, PROGRAMAS)
 export const LISTA = {
-  pc: { estado: '', arquivos: '--pasta videos|toledo|tarefas|caminho [--texto palavras] [--dias N]', ler: '--arquivo caminho' },
+  pc: { estado: '', arquivos: '--pasta videos|toledo|tarefas|caminho [--texto palavras] [--dias N]', ler: '--arquivo caminho', entrar: '' },
   acervo: { resumo: '[--cliente X]', buscar: '[--cliente X] [--texto palavras] [--nunca-usada]', usados: '--cliente X', prontos: '--cliente X', falas: '--cliente X --texto palavra', atualizar: '' },
   preparo: { info: '--arquivo caminho', folha: '--arquivo caminho', quadros: '--arquivo caminho --em 1,5', texto: '--arquivo caminho', som: '--arquivo caminho', corte: '--arquivo caminho --trecho 4,8-8,2', leve: '--arquivo caminho', transcrever: '--arquivo caminho', placa: '' },
   pedido: { preparar: '--cliente X --frase "..."', responder: '<id> --respostas "..."', estado: '<id>', material: '<id>', lista: '' },

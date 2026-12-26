@@ -105,8 +105,9 @@ export { SEM_DONO };
 import { MAGRO, enxugar, magraDaLista, listaMagra, listaCurta } from './magro.js';
 export { MAGRO };
 import { PERG_VELHA, JA_DISSE, motivoAcabou, fatoRespondido, guardarFato, linhaJaDisse } from './perguntas.js';
+import { LOGIN_PC, METODOS_LOGIN_PC } from './login_pc.js';   // 26/12: login do Claude em cada PC
 import { AVISO_CERTO, mandarCerto, passada, relogioParado, saudeVigia } from './aviso_certo.js';   // S5: aviso não se perde; vigia do vigia
-export { AVISO_CERTO };
+export { AVISO_CERTO, LOGIN_PC };
 import { FILA_MEMORIA, motivoMemoria, vigiarMemoria } from './fila_memoria.js';   // 25/12: fila parada com a memória cheia
 export { FILA_MEMORIA };   // a conferência dos interruptores acha o objeto por aqui
 
@@ -249,8 +250,8 @@ export function limparAviso(resposta, n = AVISO_LIMPO.MAX) {
 export const INTERRUPTORES = { ligado: true, CHAVE: 'pcInterruptores' };
 const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA_PERDIDA, CRONO, LIMITE_REAL, PRINT_PROVA, DEIXAR, OUTRO_PC,
   CONSERTOS, REVISOR, MEMORIA, PASSOU, CURTAS, ARQUIVO, LOGIN_LUGAR, ESPERA_USO, BOM_DIA, NOVIDADES, NTFY_SEQ, CONFERIR_NEGATIVO, CONTINUACAO, LENTAS, ABAS, PAINEL, RECEITAS, AVISO_LIMPO, LIBERADO,
-  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO, SOLTO, VOLTAS, PERG_VELHA, JA_DISSE, PORTA, TAPAR, LIMITE_CERTO, BLOQUEIO, SEM_DONO, MISTURA, MAGRO, AVISO_CERTO, FILA_MEMORIA };
-export const INTERR_SIM = ['AVISO_CERTO.ligado', 'SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
+  IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, TRAVA, COMANDO, TIPO, SOLTO, VOLTAS, PERG_VELHA, JA_DISSE, PORTA, TAPAR, LIMITE_CERTO, BLOQUEIO, SEM_DONO, MISTURA, MAGRO, AVISO_CERTO, LOGIN_PC, FILA_MEMORIA };
+export const INTERR_SIM = ['LOGIN_PC.ligado', 'AVISO_CERTO.ligado', 'SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
   'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado', 'REVISOR.NAO_APAGA',
@@ -1209,9 +1210,11 @@ export class ParteDoPC {
     // 28AA: o agente que sabe trabalhar em abas separadas diz quantas (0 a 4). Sem o campo: só a trava da tela.
     if (Number.isInteger(c.ram_pct) && c.ram_pct >= 0 && c.ram_pct <= 100) info.ram_pct = c.ram_pct;   // 23/12: para dizer por que a tarefa espera
     if (Number.isInteger(c.abas) && c.abas >= 0) info.abas = Math.min(ABAS.MAX, c.abas);
+    if (c.login && typeof c.login === 'object') info.temLogin = true;   // 26/12: este agente confere o próprio login
     const vistoAntes = await this.s.get('pcVisto:' + pc.id);   // 24/12: ficou 6 h fora → o que esperava vence pela hora do pedido
     if (SEM_DONO.ligado && vistoAntes && Date.now() - vistoAntes >= PC_GUARDADA_MS) await this.s.put('pcSumiu:' + pc.id, Date.now());
     await this.s.put({ ['pcVisto:' + pc.id]: Date.now(), ['pcInfo:' + pc.id]: { ...info, recebido: Date.now() } });
+    if (info.temLogin) try { await this.notarLogin(pc, c.login); } catch (e) { /* o login nunca segura a entrega */ }
     // 32AV: o agente pode dizer no "aviso" que está esperando o uso humano; conta para a tarefa dona da tela.
     if (typeof info.aviso === 'string' && falaDeEsperaUso(info.aviso)) {
       const lista = await this.tarefas();
@@ -1457,6 +1460,7 @@ export class ParteDoPC {
     // vez) não mata a continuação nem soma o gasto 2 vezes. Só com gasto de verdade (tokens): rodada nova nunca tem o
     // mesmo gasto. Desligar: CONTINUACAO.ligado = false.
     const gFim = this.limparGasto(c.gasto);
+    try { await this.notarLoginDoFim(pc, estado, c.resposta, gFim); } catch (e) { /* idem */ }
     const chaveFim = CONTINUACAO.ligado !== false && gFim && gFim.tokens > 0
       ? JSON.stringify([estado, String(c.resposta ?? '').slice(0, 2000), c.sessao || '', !!c.limite_tipo, gFim]) : null;
     if ((chaveFim && t.fimVisto === chaveFim) || (CONTINUACAO.ligado !== false && fimRepetido(t, c, estado))) {
@@ -2539,7 +2543,7 @@ export class ParteDoPC {
         pcs.push({
           id: pc.id, nome_windows: pc.nome, apelido: pc.apelido || null, principal: !!pc.principal,
           ...(pcDele(pc) ? {} : { de_outra_pessoa: true }),   // 33BI
-          online, ultimo_contato: hora(visto), info: taparTudo(await this.s.get('pcInfo:' + pc.id)) || null,
+          online, ultimo_contato: hora(visto), info: (await this.loginDoPc(pc, taparTudo(await this.s.get('pcInfo:' + pc.id)))) || null,
           ...(DISCO.ligado ? { disco: await (async () => { const d = await this.discoDe(pc.id); return d ? { gb_livres: d.gb, visto: hora(d.em), baixo: d.gb < DISCO.MIN_GB } : null; })() } : {}),   // 33BG
           ...(await this.situacaoTela(pc.id, tarefas))
         });
@@ -2924,6 +2928,7 @@ ParteDoPC.prototype.vigiar = async function (agora, ...resto) {
 };
 
 Object.assign(ParteDoPC.prototype, ParteComando, ParteComandoGuia);   // 24/12: comando.js
+Object.assign(ParteDoPC.prototype, METODOS_LOGIN_PC);   // 26/12: login_pc.js
 Object.assign(ParteDoPC.prototype, ParteIdeias);   // 22/12: ideias.js
 
 export const PC_INSTRUCOES =
