@@ -164,6 +164,7 @@ Tudo de uma vez: `git revert` do commit dos 3 consertos e publicar. No PC (agent
 | — | 24/12: PC que cai, volta ou manda o fim duas vezes: tarefa não fica presa nem é feita duas vezes | `SEM_DONO.ligado` | Sim |
 | — | 25/12: mistura de clientes: nome junto, plural, site, arquivo, endereço e telefone escritos de outro jeito; tarefa de outro cliente citada pelo id | `MISTURA.ligado` | Sim |
 | — | 24/12: correção do revisor que volta só o remendo, ou cai no meio, não apaga o relatório pronto | `REVISOR.NAO_APAGA` | Sim |
+| — | 26/12: revisão pausada por girar em falso recomeça limpa, uma vez (antes caía em série e a tarefa virava "o conector reiniciou") | `REVISOR.LIMPA_PAUSA` | Sim |
 | — | 24/12: respostas magras, gasto da tarefa inteira e dado sensível fora das listas (tudo) | `MAGRO.ligado` | Sim |
 | — | 25/12: tarefa guardada vence na hora certa, com o motivo e 1 aviso | `VENCE.ligado` | Sim |
 | — | 24/12: listar, estado, gasto e ver sem campo vazio, zero, normal ou repetido | `MAGRO.FORMA` | Sim |

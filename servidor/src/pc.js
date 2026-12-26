@@ -254,7 +254,7 @@ const INTERR_OBJ = { SILENCIO, SEM_PERGUNTAR, AUTO, DISCO, PC_DONO, VIGIA, VOLTA
 export const INTERR_SIM = ['LOGIN_PC.ligado', 'AVISO_CERTO.ligado', 'SOLTO.ligado', 'SILENCIO.ligado', 'SILENCIO.RECENTE_SO_DELE', 'SEM_PERGUNTAR.ligado', 'SEM_PERGUNTAR.SEM_TELA', 'SEM_PERGUNTAR.ESPERA_NAO_CONTA', 'SEM_PERGUNTAR.SO_DELE_DORMINDO',
   'AUTO.ligado', 'DISCO.ligado', 'DISCO.SO_COM_CONTEXTO', 'VIGIA.ENCERRA_ANTIGA', 'VIGIA.GUARDA_SO_PERGUNTA', 'VIGIA.SO_LEITURA_PERGUNTA',
   'VIGIA.EMPURRAO', 'VIGIA.PERG_ACORDADO', 'VIGIA.PC_CHEIO', 'VIGIA.MADRUGADA_QUIETA', 'VOLTA_PERDIDA.ligado', 'CRONO.PERGUNTA_FORA', 'CRONO.USO_FORA',
-  'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado', 'REVISOR.NAO_APAGA',
+  'LIMITE_REAL.ligado', 'LIMITE_REAL.VIDEO', 'LIMITE_REAL.PREVISAO', 'LIMITE_REAL.CONTINUACAO', 'PRINT_PROVA.ligado', 'PRINT_PROVA.ABA', 'DEIXAR.ligado', 'OUTRO_PC.ligado', 'REVISOR.NAO_APAGA', 'REVISOR.LIMPA_PAUSA',
   'ESPERA_USO.ligado', 'ESPERA_USO.VOLTA', 'BOM_DIA.ligado', 'NOVIDADES.ligado', 'NTFY_SEQ.ligado', 'CONFERIR_NEGATIVO.ligado', 'CONTINUACAO.ligado', 'LENTAS.ligado',
   'MEMORIA.ligado', 'PASSOU.ligado', 'CURTAS.ligado', 'ARQUIVO.ligado', 'LOGIN_LUGAR.ligado', 'CONSERTOS.CAMINHO', 'CONSERTOS.FILA', 'CONSERTOS.FALSA', 'CONSERTOS.FALSA_ANTIGA', 'CONSERTOS.NAO_PERDE', 'CONSERTOS.UMA_CONFERIDA', 'VIGIA.LEITURA_FECHA', 'REVISOR.UMA_VEZ', 'REVISOR.PRIMEIRA_PALAVRA', 'ABAS.ligado', 'PAINEL.ligado', 'RECEITAS.LIGADAS', 'AVISO_LIMPO.ligado', 'ABAS.VOLTA_TELA', 'LIBERADO.ligado',
   'IDEIAS.ligado', 'PASSO.ligado', 'CEDO.ligado', 'CEDO.AGIR', 'PALPITE.ligado', 'SEMPRE.ligado', 'APOSTA.ligado', 'PROVA.ligado', 'SONHO.ligado', 'COLEGA.ligado', 'TREINO.ligado', 'CONTRA.ligado', 'MUDOU.ligado', 'METODOS.ligado', 'TRAVA.ligado', 'TRAVA.BARRA', 'COMANDO.ligado', 'COMANDO.FIGURAS', 'COMANDO.GUIA', 'TIPO.OBJETIVO', 'TIPO.PESADA', 'TIPO.FAIXA',
@@ -1556,6 +1556,9 @@ export class ParteDoPC {
     // 18/12 (conserto 4): a "cancelada" que veio da pausa automática (não foi o Leonardo) vira pergunta.
     const pausou = !!(t.pausada && t.estado === 'cancelada' && estado === 'cancelada' && !t.cancelou);
     let girou = false;
+    // 26/12: a marca da pausa ficava na tarefa e derrubava cada revisão seguinte no 1º passo (7 seguidas numa leitura); o fim
+    // repetido era ignorado e, 3 min depois, a tarefa virava "o conector reiniciou". Agora a revisão recomeça limpa, uma vez.
+    if (pausou && t.rev && REVISOR.LIMPA_PAUSA !== false) { delete t.pausada; delete t.semNovo; delete t.vistos; t.revGirou = (t.revGirou || 0) + 1; }
     if (pausou) {
       const ultimo = t.resposta ? '\nÚltimo texto do PC: ' + t.resposta.slice(0, 300) : '';
       // a correção girou em falso: a versão reprovada não sai como veio; vai a pendência, sem o que o revisor mandou tirar
@@ -1974,6 +1977,7 @@ export class ParteDoPC {
     };
     if (!r) {                                   // primeira entrega: guarda e manda revisar
       if (t.estado !== 'feita' || !t.sessao) return null;
+      if (REVISOR.LIMPA_PAUSA !== false && t.revGirou > 1) { linha('A revisão parou 2 vezes: não reviso de novo.'); return null; }
       t.rev = { entrega: t.resposta, revisoes: 1, fase: 'revisar' };
       t.estado = 'rodando';
       linha('Entrega pronta: revisando antes de entregar (revisão 1 de ' + maxRevisoes() + ', modelo menor).');

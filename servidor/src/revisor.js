@@ -17,6 +17,7 @@ const ENTREGA = /legenda|\bpost(ar|agem|s)?\b|publica|an[uú]ncio|campanha|or[c�
 
 import { soLeitura } from './esteira.js';
 REVISOR.NAO_APAGA = true;   // 24/12: a correção não apaga o relatório (revisao_salva.js)
+REVISOR.LIMPA_PAUSA = true;   // 26/12: pausa no meio da revisão: recomeça limpa uma vez (antes caía no 1º passo, em série)
 
 // revisar: true/false manda; senão, automático pela palavra do pedido (só em tarefa que mexe em algo).
 export function precisaRevisar(a, texto, tipo) {
