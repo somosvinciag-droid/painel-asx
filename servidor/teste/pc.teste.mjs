@@ -161,7 +161,11 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   let r = await vezes('Só leitura, não apague nada. Mostre as últimas linhas do resumo.');
   conf('7b só leitura: 1 entrega + 12 de novo, e só então desiste', r.n === 13 && r.v.estado === 'erro' && /12 tentativas/.test(r.v.resposta), r);
   r = await vezes('Baixe os arquivos da pasta de testes.');
-  conf('7b pedido comum: continua em 3', r.n === 4 && r.v.estado === 'erro' && /3 tentativas/.test(r.v.resposta), r);
+  conf('7b só arquivos, sem cliente nem dinheiro: 12', r.n === 13 && /12 tentativas/.test(r.v.resposta), r);
+  r = await vezes('Suba o orçamento da campanha para R$ 40.', { valor_atual: 'R$ 30,00', lido_em: '14h10', objetivo: 'visitas no site' });
+  conf('7b dinheiro, mesmo sem tela: não insiste além de 3', r.n <= 4, r);
+  r = await vezes('Abra a página de testes e clique em salvar.', { tela: true });
+  conf('7b pedido de tela: continua em 3', r.n === 4 && r.v.estado === 'erro' && /3 tentativas/.test(r.v.resposta), r);
   r = await vezes('Só leitura do painel e depois pause a campanha.');
   conf('7b diz só leitura mas manda pausar: continua em 3', r.n === 4 && /3 tentativas/.test(r.v.resposta || ''), r);
 }
