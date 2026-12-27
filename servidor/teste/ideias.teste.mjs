@@ -2,6 +2,7 @@
 // Clientes e textos inventados: este repositório é público.
 import * as M from '../src/pc.js';
 import * as I from '../src/ideias.js';
+import { TRAVA as TRAVA_VALOR } from '../src/trava.js'; TRAVA_VALOR.BARRA = false;   // 27/12: a trava do valor (vale desde 26/12 15h) tem teste próprio (trava.teste.mjs); aqui ela só avisa
 const { ParteDoPC } = M;
 let off = 0; const realNow = Date.now;
 const BASE = (() => { const d = new Date(realNow()); d.setUTCHours(13, 0, 0, 0); return d.getTime() - realNow(); })();   // 10 h de Brasília

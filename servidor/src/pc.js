@@ -32,6 +32,7 @@ const PC_MAX_PCS = 6;
 // das tarefas que tem a cada busca (sinal de vida); tarefa que ele diz que não tem mais é resolvida em minutos.
 const PC_TELA_MORTA_MS = 50 * 60 * 1000;
 const PC_REENTREGAR_MS = 90 * 1000;        // entregue há mais que isso e o PC diz que não tem: manda de novo
+const PC_REENTREGAS = 3, PC_REENTREGAS_NET = 12;   // 27/12: internet ruim perdia 3 entregas seguidas em 6 min e a tarefa morria; só vale no pedido de só leitura, o resto continua em 3
 const PC_PERDIDA_MS = 3 * 60 * 1000;       // rodando e o PC diz que não tem há mais que isso: erro (não segura a tela)
 const PC_GUARDADA_MS = 6 * 60 * 60 * 1000; // tarefa guardada com o PC desligado vale 6 h
 const ABERTAS = ['fila', 'rodando', 'pergunta'];
@@ -84,7 +85,7 @@ import { salvarCorrecao, salvarNaQueda } from './revisao_salva.js';   // 24/12: 
 import { juntarVolta, semAntes } from './volta_junta.js';   // 24/12: a volta "terminou?" não apaga a entrega
 import { CONSERTOS, semPerder, TITULO_ANTES, perguntaFalsa, semAbaSoDela, classificar, conferirMapa, ehVideo, ehUrgente, vigiar, dadosPainel, painelHtml, limiteTravou, curto, idade, diaBR, LIMITE_MAX_MIN, soLeitura, VIGIA, esperandoVaga, filaVaga, pcCheio, REGRAS_TELA, temDinheiro, lerPergunta, pareceEsperando, oqueEsperava, textoVoltar, textoEmpurrao, semPassoDesdeEmpurrao, RECEITAS, chaveReceita, lerComoFiz, receitaSegura, textoReceitas, citaConhecido, PROBLEMAS, PROBLEMAS_DIAS, PROBLEMAS_MAX, chaveProblema, resumoProblemas, LOGINS, LOGINS_DESLOGADO_MS, LOGINS_OK_OUTRO_MS, LOGINS_MAX, pareceDeslogado, chaveDoDeslogado, LOGIN_LUGAR, nomeLogin, horaMin, dataHora, LINHA_DESLOGADO, LENTAS, chaveLenta, ondeLenta, metaLenta, resumoLentas, costumaLevar, LIMITE_REAL, limiteReal, chaveLimite, ABAS, castigoAba, LIBERADO, abasN, soNavegador, chaveAba, grupoAba, textoAba, OUTRO_PC, pcDele, CONTINUACAO, continuacaoParada, continuacaoDesde, pedeAcao, encerrarPergunta, ESPERA_USO, falaDeEsperaUso, SEM_PERGUNTAR, pedeSemPerguntar, soContinuar, soEspera, SILENCIO, deMadrugada, tocaDeNoite, DISCO, lerDisco, numDisco, gbTexto, linhaDisco, tirarLinhaDisco, DISCO_LINHA_INI, costumaReal, contarMadrugada, BOM_DIA, PC_DONO, PAINEL } from './esteira.js';
 // 22/12: as ideias que o Leonardo escolheu (cada uma com interruptor próprio). Ver ideias.js.
-import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, textoPasso, textoProva, foiRuim, sinaisDe, VERSAO_IDEIAS } from './ideias.js';
+import { ParteIdeias, IDEIAS, PASSO, CEDO, PALPITE, SEMPRE, APOSTA, PROVA, SONHO, COLEGA, TREINO, CONTRA, MUDOU, METODOS, podeRepetir, textoPasso, textoProva, foiRuim, sinaisDe, VERSAO_IDEIAS } from './ideias.js';
 // 23/12: trava do valor atual nos pedidos que mudam lance, verba ou campanha. Ver trava.js.
 import { TRAVA, conferirTrava } from './trava.js';
 // 24/12 (S5): senha, código, chave, cartão e link com chave não saem no celular, no painel, nas listas nem no arquivo.
@@ -1245,7 +1246,7 @@ export class ParteDoPC {
 
   // Agente 1.7.0+: a cada busca ele diz quais tarefas tem (rodando, esperando vaga ou com o fim guardado).
   //  - tem: sinal de vida (tarefa calada num comando longo não é dada por morta);
-  //  - entregue e ele não tem: a entrega se perdeu (internet caiu na resposta) → manda de novo, até 3 vezes;
+  //  - entregue e ele não tem: a entrega se perdeu (internet caiu na resposta) → manda de novo, até 3 vezes (12 no pedido de só leitura);
   //  - rodando e ele não tem mais: o conector reiniciou no meio → erro, para não segurar a tela nem ficar "rodando" para sempre.
   async conferirIds(id, ids) {
     const lista = await this.tarefas();
@@ -1281,7 +1282,8 @@ export class ParteDoPC {
       }
       if (!t.entregue || t.contra) continue;
       if (t.estado === 'fila' && agora - t.entregue > PC_REENTREGAR_MS) {
-        if ((t.reentregas || 0) < 3) {
+        const maxEntregas = !t.urgente && podeRepetir(t) ? PC_REENTREGAS_NET : PC_REENTREGAS;
+        if ((t.reentregas || 0) < maxEntregas) {
           t.reentregas = (t.reentregas || 0) + 1;
           const denovo = itemDeNovo(t, t.item || comecaAgora(this.itemNova(t), t, sumiuEm, agora));
           t.entregue = 0;
@@ -1290,7 +1292,7 @@ export class ParteDoPC {
           await this.s.put('pcFila:' + id, fila.slice(-20));
         } else {
           t.estado = 'erro'; delete t.voltar;
-          if (!fecharComAntes(t)) { t.resposta = 'O PC não recebeu a tarefa depois de 3 tentativas. Mande de novo.'; soltarPrint(t); salvarNaQueda(t); }
+          if (!fecharComAntes(t)) { t.resposta = `O PC não recebeu a tarefa depois de ${maxEntregas} tentativas. Mande de novo.`; soltarPrint(t); salvarNaQueda(t); }
           else await contarMadrugada(this.s, 'volta', 1, agora);   // 33BM
           t.atualizado = agora;
           perdidas.push(t);

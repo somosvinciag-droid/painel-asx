@@ -152,6 +152,19 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   conf('continuação perdida: também é mandada de novo', (await ver(P2, g.id)).andamento.some(x => /de novo/.test(x)));
   off = 0;
 }
+{ // 7b (27/12) internet ruim: o pedido de só leitura insiste 12 vezes; o resto continua parando na 3ª
+  const vezes = async (texto, extra = {}) => {
+    const P = await setup(); const t = await T(P, { texto, pc: G, tela: false, ...extra }); let n = 0;
+    for (let i = 0; i < 40 && (await ver(P, t.id)).estado === 'fila'; i++) { if (ids(await poll(P, K2, { ids: [] })).some(x => x.includes(t.id))) n++; off += 100e3; }
+    const v = await ver(P, t.id); off = 0; return { n, v };
+  };
+  let r = await vezes('Só leitura, não apague nada. Mostre as últimas linhas do resumo.');
+  conf('7b só leitura: 1 entrega + 12 de novo, e só então desiste', r.n === 13 && r.v.estado === 'erro' && /12 tentativas/.test(r.v.resposta), r);
+  r = await vezes('Baixe os arquivos da pasta de testes.');
+  conf('7b pedido comum: continua em 3', r.n === 4 && r.v.estado === 'erro' && /3 tentativas/.test(r.v.resposta), r);
+  r = await vezes('Só leitura do painel e depois pause a campanha.');
+  conf('7b diz só leitura mas manda pausar: continua em 3', r.n === 4 && /3 tentativas/.test(r.v.resposta || ''), r);
+}
 { // 8 esquecer um PC
   const P = await setup();
   const g = await T(P, { texto: 'G velha', pc: G, tela: false });

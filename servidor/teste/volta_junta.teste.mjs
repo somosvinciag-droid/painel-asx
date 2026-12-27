@@ -3,6 +3,7 @@
 import * as M from '../src/pc.js';
 import * as E from '../src/esteira.js';
 import { IDEIAS } from '../src/ideias.js';
+import { TRAVA as TRAVA_VALOR } from '../src/trava.js'; TRAVA_VALOR.BARRA = false;   // 27/12: a trava do valor (vale desde 26/12 15h) tem teste próprio (trava.teste.mjs); aqui ela só avisa
 const { juntarVolta } = await import('../src/volta_junta.js').catch(() => ({ juntarVolta: (a, n) => n }));   // na base não existe: os casos falham
 IDEIAS.ligado = false;
 const rst = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => rst(f, Math.max(1, ms / 1000));

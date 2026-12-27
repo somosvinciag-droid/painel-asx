@@ -5,6 +5,7 @@ import { VOLTAS } from '../src/voltas.js';
 import { esperaDeFora, oqueEspera, pedidoSoDeLeitura } from '../src/situacao.js';
 import { pareceEsperando } from '../src/esteira.js';
 import { IDEIAS } from '../src/ideias.js';
+import { TRAVA as TRAVA_VALOR } from '../src/trava.js'; TRAVA_VALOR.BARRA = false;   // 27/12: a trava do valor (vale desde 26/12 15h) tem teste próprio (trava.teste.mjs); aqui ela só avisa
 IDEIAS.ligado = false;
 const rst = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => rst(f, Math.max(1, ms / 1000));
 const enc = new TextEncoder();

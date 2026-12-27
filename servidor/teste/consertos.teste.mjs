@@ -6,6 +6,7 @@ import { REVISOR } from '../src/revisor.js';
 import { IDEIAS } from '../src/ideias.js';
 IDEIAS.ligado = false;
 import { TIPO as T24 } from '../src/tipo.js';
+import { TRAVA as TRAVA_VALOR } from '../src/trava.js'; TRAVA_VALOR.BARRA = false;   // 27/12: a trava do valor (vale desde 26/12 15h) tem teste próprio (trava.teste.mjs); aqui ela só avisa
 if (!process.env.COM_TIPO) Object.assign(T24, { OBJETIVO: false, PESADA: false, FAIXA: false });   // 24/12: tem o arquivo dele (tipo.teste.mjs)
 const { ParteDoPC } = M, C = E.CONSERTOS;
 const rst = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => rst(f, Math.max(1, ms / 1000));
