@@ -1223,7 +1223,7 @@ export class ParteDoPC {
       const t = dono && lista.find(x => x.id === dono.id);
       if (t && (t.estado === 'rodando' || (t.estado === 'fila' && t.entregue))) { const m = this.marcarUso(t); if ((await this.anotarEsperaUso(t, pc.id)) || m) await this.gravarTarefas(lista); }
     }
-    if (Array.isArray(c.ids)) await this.conferirIds(pc.id, c.ids.slice(0, 200).map(String));
+    if (Array.isArray(c.ids)) await this.conferirIds(pc.id, c.ids.slice(0, 200).map(String), c.rodando === 0);
     await this.liberarTela(pc.id);  // solta a tela de tarefa morta e começa a próxima que esperava
     const prontos = await this.tirarDaFila(pc.id);
     const paraEle = l => c.solto === true ? l : l.map(({ solto, ...x }) => x);   // 24/12: só o agente que sabe soltar recebe o campo
@@ -1248,7 +1248,7 @@ export class ParteDoPC {
   //  - tem: sinal de vida (tarefa calada num comando longo não é dada por morta);
   //  - entregue e ele não tem: a entrega se perdeu (internet caiu na resposta) → manda de novo, até 3 vezes (12 no de só leitura e no de arquivos sem cliente);
   //  - rodando e ele não tem mais: o conector reiniciou no meio → erro, para não segurar a tela nem ficar "rodando" para sempre.
-  async conferirIds(id, ids) {
+  async conferirIds(id, ids, parado = false) {
     const lista = await this.tarefas();
     const agora = Date.now();
     const tem = new Set(ids);
@@ -1260,7 +1260,11 @@ export class ParteDoPC {
       const cancelar = (t.pc || 'pc1') === id && tem.has(t.id) && !fila.some(x => x.id === t.id) ? cancelarDeNovo(t, agora) : null;   // 24/12
       if (cancelar) { fila.push(cancelar); await this.s.put('pcFila:' + id, fila.slice(-20)); mudou = true; }
       if ((t.pc || 'pc1') !== id || !['fila', 'rodando'].includes(t.estado) || t.aguardando) continue;
-      if (tem.has(t.id)) {
+      // 27/12: o PC diz que "tem" só porque ainda guarda o fim ANTIGO (o recibo se perdeu na internet); a continuação também se
+      // perdeu e a tarefa ficava "na fila" por horas, segurando a tela. Nada rodando lá + fim velho repetido = manda de novo.
+      const velho = t.fimVelho || (/mesmo fim de antes/.test((t.progresso || []).at(-1) || '') ? t.atualizado || 1 : 0);
+      const presa = parado && t.estado === 'fila' && velho && t.entregue && agora - Math.max(t.entregue, velho) > PC_REENTREGAR_MS;
+      if (tem.has(t.id) && !presa) {
         if (agora - (t.vivo || 0) > 60 * 1000 || faltaSinal(t)) { t.vivo = agora; mudou = true; }
         continue;
       }
@@ -1442,6 +1446,7 @@ export class ParteDoPC {
       }
     }
     if (t.estado === 'fila') t.estado = 'rodando';
+    delete t.fimVelho;
     t.atualizado = Date.now();
     let trocou = false;
     try { trocou = await this.olharCedo(t, linha); } catch (e) { trocou = false; }   // 22/12 (112)
@@ -1466,11 +1471,13 @@ export class ParteDoPC {
     const chaveFim = CONTINUACAO.ligado !== false && gFim && gFim.tokens > 0
       ? JSON.stringify([estado, String(c.resposta ?? '').slice(0, 2000), c.sessao || '', !!c.limite_tipo, gFim]) : null;
     if ((chaveFim && t.fimVisto === chaveFim) || (CONTINUACAO.ligado !== false && fimRepetido(t, c, estado))) {
+      if (t.estado === 'fila') t.fimVelho = Date.now();
       t.progresso = (t.progresso || []).concat('O PC mandou de novo o mesmo fim de antes: ignorei (a tarefa segue como estava).').slice(-PC_MAX_LINHAS);
       await this.gravarTarefas(lista);
       return json({ ok: true, ignorado: true });
     }
     if (chaveFim) t.fimVisto = chaveFim; else delete t.fimVisto;
+    delete t.fimVelho;
     // 22/12: tarefa interna do servidor (agente do contra, madrugada): fecha calada, sem aviso, pergunta nem revisor.
     if (t.interna) {
       if (gFim) { t.gasto = gFim; await this.somarGasto(pc.id, t, gFim); }

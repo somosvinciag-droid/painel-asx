@@ -169,6 +169,22 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
   r = await vezes('Só leitura do painel e depois pause a campanha.');
   conf('7b diz só leitura mas manda pausar: continua em 3', r.n === 4 && /3 tentativas/.test(r.v.resposta || ''), r);
 }
+{ // 7c (27/12) o PC ainda guarda o fim antigo (o recibo se perdeu) e a continuação também se perdeu: antes ficava "na fila" por horas
+  const cena = async (repete, rodando, comecou) => {
+    const P = await setup(); const g = await T(P, { texto: 'G', pc: G, tela: false }); await poll(P, K2, { ids: [], rodando: 0 });
+    const fim = () => P.rota(req({ id: g.id, estado: 'pergunta', resposta: 'Continuo?', sessao: 's'.repeat(12), gasto: { custo_usd: 0.1, rodadas: 2, entrada: 100, saida: 50 } }, K2), '/pc/resultado', U);
+    await fim(); await F(P, 'responder_tarefa_pc', { id: g.id, texto: 'sim' });
+    let n = ids(await poll(P, K2, { ids: [g.id], rodando })).length;           // saiu, e a resposta se perdeu no caminho
+    off += 5e3; if (repete) { await fim(); await fim(); } if (comecou) await and(P, K2, g.id);
+    for (let i = 0; i < 8; i++) { off += 50e3; n += ids(await poll(P, K2, { ids: [g.id], rodando })).length; }
+    const v = await ver(P, g.id); off = 0; return { n, v };
+  };
+  let r = await cena(true, 0);
+  conf('7c fim velho repetido e nada rodando no PC: a continuação sai de novo', r.n > 1 && r.v.andamento.some(x => /mandando de novo/.test(x)), r);
+  r = await cena(true, 1); conf('7c com outra rodando no PC: espera, não manda', r.n === 1, r);
+  r = await cena(false, 0); conf('7c sem fim repetido: acredita no PC, como antes', r.n === 1, r);
+  r = await cena(true, 0, true); conf('7c a continuação já começou: não manda de novo', r.n === 1 && r.v.estado === 'rodando', r);
+}
 { // 8 esquecer um PC
   const P = await setup();
   const g = await T(P, { texto: 'G velha', pc: G, tela: false });
