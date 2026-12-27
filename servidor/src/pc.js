@@ -1264,6 +1264,7 @@ export class ParteDoPC {
       // perdeu e a tarefa ficava "na fila" por horas, segurando a tela. Nada rodando lá + fim velho repetido = manda de novo.
       const velho = t.fimVelho || (/mesmo fim de antes/.test((t.progresso || []).at(-1) || '') ? t.atualizado || 1 : 0);
       const presa = parado && t.estado === 'fila' && velho && t.entregue && agora - Math.max(t.entregue, velho) > PC_REENTREGAR_MS;
+      if (presa) t.fimVelho = velho;   // perdeu de novo no caminho: continua valendo até a nova rodada dar sinal
       if (tem.has(t.id) && !presa) {
         if (agora - (t.vivo || 0) > 60 * 1000 || faltaSinal(t)) { t.vivo = agora; mudou = true; }
         continue;
