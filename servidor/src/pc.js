@@ -1262,7 +1262,7 @@ export class ParteDoPC {
       if ((t.pc || 'pc1') !== id || !['fila', 'rodando'].includes(t.estado) || t.aguardando) continue;
       // 27/12: o PC diz que "tem" só porque ainda guarda o fim ANTIGO (o recibo se perdeu na internet); a continuação também se
       // perdeu e a tarefa ficava "na fila" por horas, segurando a tela. Nada rodando lá + fim velho repetido = manda de novo.
-      const velho = t.fimVelho || (/mesmo fim de antes/.test((t.progresso || []).at(-1) || '') ? t.atualizado || 1 : 0);
+      const velho = t.fimVelho || (/mesmo fim de antes/.test((t.progresso || []).filter(x => !/mandando de novo\.$/.test(x)).at(-1) || '') ? t.atualizado || 1 : 0);
       const presa = parado && t.estado === 'fila' && velho && t.entregue && agora - Math.max(t.entregue, velho) > PC_REENTREGAR_MS;
       if (presa) t.fimVelho = velho;   // perdeu de novo no caminho: continua valendo até a nova rodada dar sinal
       if (tem.has(t.id) && !presa) {

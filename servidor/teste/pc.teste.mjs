@@ -176,7 +176,7 @@ const L = 'PC do Leonardo', G = 'PC Gabriela';
     await fim(); await F(P, 'responder_tarefa_pc', { id: g.id, texto: 'sim' });
     let n = ids(await poll(P, K2, { ids: [g.id], rodando })).length;           // saiu, e a resposta se perdeu no caminho
     off += 5e3; if (repete) { await fim(); await fim(); } if (comecou) await and(P, K2, g.id);
-    if (antiga) { const l = await P.tarefas(); delete l.find(x => x.id === g.id).fimVelho; await P.gravarTarefas(l); }   // presa antes desta versão
+    if (antiga) { const l = await P.tarefas(); const y = l.find(x => x.id === g.id); delete y.fimVelho; y.progresso.push('O PC não recebeu a tarefa: mandando de novo.'); await P.gravarTarefas(l); }   // presa antes desta versão
     for (let i = 0; i < 8; i++) { off += 50e3; n += ids(await poll(P, K2, { ids: [g.id], rodando })).length; }
     const v = await ver(P, g.id); off = 0; return { n, v };
   };
